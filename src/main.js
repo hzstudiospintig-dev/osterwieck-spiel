@@ -19,12 +19,12 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: !HANDY, powerPrefe
 
 // ---------- Bildqualität: vier Stufen, das Spiel regelt selbst herunter, wenn es ruckelt ----------
 // scharf = Bildpunkte je Bildschirmpunkt · schatten = Auflösung der Schattenkarte (0 = aus)
-// feld = Umkreis in Metern, in dem Schatten fallen · nebel = Sichtweite in Metern
+// feld = Umkreis in Metern, in dem Schatten fallen · weit = Sichtweite in Metern (so weit wird die Welt geladen)
 const STUFEN = [
-	{ name: 'minimal', scharf: 0.85, schatten: 0, feld: 0, nebel: 800 },
-	{ name: 'niedrig', scharf: 1.1, schatten: 1024, feld: 70, nebel: 1100 },
-	{ name: 'mittel', scharf: 1.5, schatten: 2048, feld: 110, nebel: 1800 },
-	{ name: 'hoch', scharf: 2, schatten: 4096, feld: 150, nebel: 2600 },
+	{ name: 'minimal', scharf: 0.85, schatten: 0, feld: 0, weit: 320 },
+	{ name: 'niedrig', scharf: 1.1, schatten: 1024, feld: 70, weit: 450 },
+	{ name: 'mittel', scharf: 1.5, schatten: 2048, feld: 110, weit: 650 },
+	{ name: 'hoch', scharf: 2, schatten: 4096, feld: 150, weit: 1000 },
 ];
 const wunschStufe = STUFEN.findIndex(s => s.name === PARAM.get('q')); // ?q=niedrig legt die Stufe fest
 let stufe = wunschStufe >= 0 ? wunschStufe : (HANDY ? 2 : 3);
@@ -175,8 +175,8 @@ async function starteWelt() {
 		const { Welt } = await import('./welt_amt.js');
 		welt = new Welt(scene, camera, renderer, { sonne, himmelLicht });
 		el('lade').hidden = false;
-		await welt.lade();
 		welt.qualitaet(STUFEN[stufe]);
+		await welt.lade();
 	}
 	for (let i = 0; i < FUHRPARK.length; i++) autos.push(new Auto(i, scene));
 	ich.figur = baueFigur(ich.look);

@@ -1,5 +1,7 @@
-// Die scharfe Spielwelt: Häuser aus dem amtlichen 3D-Gebäudemodell (echte Lage, Höhe, Dachform),
-// Straßen, Wasser, Flächen und Bäume aus OpenStreetMap. Fassaden, Fenster und Dächer werden erzeugt.
+// Die scharfe Spielwelt aus Amtsdaten, in Kacheln zu 250 m, die beim Laufen und Fahren nachgeladen werden:
+// Häuser aus dem amtlichen 3D-Gebäudemodell (echte Lage, Höhe, Dachform, Dachfarbe aus dem Luftbild),
+// Gelände aus dem amtlichen Höhenmodell, Boden aus dem amtlichen Luftbild, Straßen, Wasser und Bäume
+// aus OpenStreetMap. Fassaden, Fenster und Dachziegel werden erzeugt. Daten baut werkzeug/baue_stadt.py.
 // Koordinaten: x = Osten, y = Höhe, z = Süden. Ursprung = Kreuzung an der Ilse.
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
@@ -29,12 +31,21 @@ class Sammler {
 		g.setAttribute('color', new THREE.Float32BufferAttribute(this.farbe, 3));
 		g.setIndex(this.idx);
 		const m = new THREE.Mesh(g, material); m.receiveShadow = schatten; m.castShadow = wirft;
+		m.visible = this.idx.length > 0; // leere Gitter kosten sonst unnötig Zeichenaufrufe
 		return m;
 	}
 }
 
 // Malt ein Muster auf eine kleine Leinwand und macht daraus eine kachelbare Oberfläche.
+const musterLager = new Map();
 function muster(breite, hoehe, male, renderer) {
+	const marke = breite + 'x' + hoehe + male.toString();
+	if (musterLager.has(marke)) return musterLager.get(marke);
+	const t = maleMuster(breite, hoehe, male, renderer); t.userData.geteilt = true;
+	musterLager.set(marke, t);
+	return t;
+}
+function maleMuster(breite, hoehe, male, renderer) {
 	const c = document.createElement('canvas'); c.width = breite; c.height = hoehe;
 	male(c.getContext('2d'), breite, hoehe);
 	const t = new THREE.CanvasTexture(c);
@@ -54,32 +65,43 @@ const GEFACH = [0xf3efe4, 0xf0e6c8, 0xe7d3a1, 0xf5f2ea].map(F);
 const DACH = [0xa8452f, 0xb5523a, 0x9a3c2a, 0xbb5a3c, 0x7a4a38, 0x5a5350, 0x444446, 0xa64a33].map(F);
 const WEISS = F(0xffffff);
 
+const nr = (i, j) => (i + 512) * 1024 + (j + 512); // Kachel-Nummer aus Spalte und Zeile
+
 export class Welt {
 	constructor(scene, camera, renderer, { sonne, himmelLicht } = {}) {
 		this.scene = scene; this.camera = camera; this.renderer = renderer; this.sonne = sonne; this.himmelLicht = himmelLicht;
 		this.geladen = false; this.echteSchatten = true; this.radius = 430;
-		this.h0 = 0; this.raster = null; this.zellen = new Map(); this.staemme = [];
+		this.h0 = 0; this.K = 250; this.zellen = new Map();
+		this.kacheln = new Map();      // Kachel-Nummer → { i, j, zustand, gruppe, h, staemme, wege, zellen }
+		this.bauSchlange = [];         // geladene Kacheln, die noch gebaut werden müssen (eine pro Bild)
+		this.unterwegs = 0; this.weit = 650; this.fein = true; this.letztePflege = 0;
+		this.ziel = scene; this.akt = null;
 		this._ziel = new THREE.Vector3();
 	}
 
 	async lade() {
-		const antwort = await fetch('daten/welt/probe.json');
-		if (!antwort.ok) throw new Error('Weltdaten fehlen (daten/welt/probe.json).');
+		const antwort = await fetch('daten/stadt/index.json');
+		if (!antwort.ok) throw new Error('Weltdaten fehlen (daten/stadt/index.json).');
 		const d = await antwort.json();
-		this.daten = d; this.raster = d.raster; this.radius = d.radius - 20; this.quellenText = d.quellen;
-		this.h0 = this.rohHoehe(0, 0);
+		this.index = d; this.K = d.kachel; this.h0 = d.h0; this.radius = d.halb - 30; this.quellenText = d.quellen;
+		this.nK = d.halb / d.kachel;
 		this.baueLicht();
-		this.baueBoden(d);
-		this.baueHaeuser(d.haeuser);
-		this.baueWege(d);
-		this.baueGruen(d);
+		// weite Fläche außen herum, damit der Rand nicht ins Leere fällt
+		const aussen = new THREE.Mesh(new THREE.PlaneGeometry(30000, 30000), new THREE.MeshStandardMaterial({ color: 0x6f8752, roughness: 1 }));
+		aussen.rotation.x = -Math.PI / 2; aussen.position.y = Math.min(...d.grob.h) / 100 - 3; aussen.receiveShadow = true; this.scene.add(aussen);
+		// die Kacheln rund um die Mitte müssen stehen, bevor es losgeht
+		this.pflege(0, 0, true);
+		await new Promise(fertig => { const warte = () => { this.pflege(0, 0, true); this.baueNaechste(); if (this.bereit(0, 0)) fertig(); else setTimeout(warte, 30); }; warte(); });
 		this.geladen = true;
 	}
 
 	// ---------- Schnittstelle zum Spiel ----------
 	update() {
+		if (!this.sonne || !this.index) return;
+		// Kacheln rund um die Kamera nachladen, weit entfernte wieder abbauen
+		this.pflege(this.camera.position.x, this.camera.position.z);
+		this.baueNaechste();
 		// Der Schattenbereich wandert mit der Kamera mit.
-		if (!this.sonne || !this.geladen) return;
 		this.camera.getWorldDirection(this._ziel).multiplyScalar(40).add(this.camera.position);
 		const s = 1.0; // auf ganze Meter runden, damit die Schatten nicht flimmern
 		this._ziel.set(Math.round(this._ziel.x / s) * s, 0, Math.round(this._ziel.z / s) * s);
@@ -88,7 +110,7 @@ export class Welt {
 		this.sonne.position.copy(this._ziel).addScaledVector(this.sonnenRichtung, 320);
 		this.sonne.target.updateMatrixWorld();
 	}
-	// Bildqualität umstellen (Stufen stehen in main.js): Schatten-Auflösung, Schatten-Umkreis, Sichtweite.
+	// Bildqualität umstellen (Stufen stehen in main.js): Schatten, Sichtweite (= wie weit Kacheln geladen werden), Bodenbild-Schärfe.
 	qualitaet(q) {
 		const s = this.sonne;
 		if (s) {
@@ -98,17 +120,94 @@ export class Welt {
 				const k = s.shadow.camera; k.left = -q.feld; k.right = q.feld; k.top = q.feld; k.bottom = -q.feld; k.updateProjectionMatrix();
 			}
 		}
-		if (this.scene.fog) { this.scene.fog.far = q.nebel; this.scene.fog.near = Math.min(500, q.nebel * 0.3); }
+		this.weit = q.weit; this.fein = q.schatten >= 2048;
+		if (this.scene.fog) { this.scene.fog.far = q.weit * 1.05; this.scene.fog.near = q.weit * 0.45; }
 	}
-	rohHoehe(x, z) {
-		const r = this.raster, n = r.n;
-		const fx = THREE.MathUtils.clamp((x + r.halb) / r.schritt, 0, n - 1.001), fz = THREE.MathUtils.clamp((z + r.halb) / r.schritt, 0, n - 1.001);
-		const i = Math.floor(fx), j = Math.floor(fz), a = fx - i, b = fz - j, h = r.h;
-		return (h[j * n + i] * (1 - a) + h[j * n + i + 1] * a) * (1 - b) + (h[(j + 1) * n + i] * (1 - a) + h[(j + 1) * n + i + 1] * a) * b;
+
+	// ---------- Kacheln laden, bauen, abbauen ----------
+	gibtEs(i, j) { return i >= -this.nK && i < this.nK && j >= -this.nK && j < this.nK; }
+	pflege(px, pz, sofort = false) {
+		const jetzt = performance.now();
+		if (!sofort && jetzt - this.letztePflege < 300) return;
+		this.letztePflege = jetzt;
+		const K = this.K, ci = Math.floor(px / K), cj = Math.floor(pz / K), reich = Math.ceil(this.weit / K);
+		const wunsch = [];
+		for (let i = ci - reich; i <= ci + reich; i++) for (let j = cj - reich; j <= cj + reich; j++) {
+			if (!this.gibtEs(i, j)) continue;
+			const d = Math.hypot((i + 0.5) * K - px, (j + 0.5) * K - pz);
+			if (d <= this.weit + K * 0.5 && !this.kacheln.has(nr(i, j))) wunsch.push({ i, j, d });
+		}
+		wunsch.sort((a, b) => a.d - b.d);
+		for (const w of wunsch) { if (this.unterwegs >= 4) break; this.hole(w.i, w.j); }
+		for (const t of [...this.kacheln.values()]) {
+			if (t.zustand !== 'da') continue;
+			if (Math.hypot((t.i + 0.5) * K - px, (t.j + 0.5) * K - pz) > this.weit + K * 1.6) this.entferne(t);
+		}
 	}
-	boden(x, z) { return { y: this.rohHoehe(x, z) - this.h0 }; }
-	bereit() { return this.geladen; }
-	laedt() { return !this.geladen; }
+	async hole(i, j) {
+		const t = { i, j, nr: nr(i, j), zustand: 'laedt', gruppe: null, h: null, staemme: [], wege: [], zellen: new Set() };
+		this.kacheln.set(t.nr, t); this.unterwegs++;
+		try {
+			const antwort = await fetch(`daten/stadt/k_${i}_${j}.json`);
+			if (!antwort.ok) throw new Error('Kachel fehlt');
+			t.daten = await antwort.json(); t.h = t.daten.h; t.wege = t.daten.wege;
+			t.zustand = 'daten'; this.bauSchlange.push(t);
+		} catch (e) { console.warn('Kachel', i, j, e); this.kacheln.delete(t.nr); }
+		this.unterwegs--;
+	}
+	// Baut höchstens eine Kachel pro Aufruf, die nächste zur Kamera zuerst (damit das Bild nicht stockt).
+	baueNaechste() {
+		if (!this.bauSchlange.length) return;
+		const K = this.K, px = this.geladen ? this.camera.position.x : 0, pz = this.geladen ? this.camera.position.z : 0;
+		let best = 0, nah = Infinity;
+		this.bauSchlange.forEach((t, n) => { const d = Math.hypot((t.i + 0.5) * K - px, (t.j + 0.5) * K - pz); if (d < nah) { nah = d; best = n; } });
+		const t = this.bauSchlange.splice(best, 1)[0], d = t.daten;
+		t.gruppe = new THREE.Group(); this.ziel = t.gruppe; this.akt = t;
+		t.zustand = 'da'; // ab jetzt liefert boden() die genauen Höhen dieser Kachel
+		this.baueBoden(t);
+		this.baueHaeuser(d.haeuser);
+		this.baueWege({ wege: d.wege, wasser: d.wasser, zaeune: d.zaeune, flaechen: [] });
+		this.baueGruen({ baeume: d.baeume, flaechen: [] });
+		this.scene.add(t.gruppe);
+		t.daten = null; this.ziel = this.scene; this.akt = null;
+	}
+	entferne(t) {
+		this.scene.remove(t.gruppe);
+		t.gruppe.traverse(o => {
+			if (!o.isMesh) return;
+			o.geometry.dispose();
+			if (o.material.map && !o.material.map.userData.geteilt) o.material.map.dispose();
+			o.material.dispose();
+		});
+		for (const k of t.zellen) { const rest = this.zellen.get(k)?.filter(e => e.kachel !== t.nr); if (rest?.length) this.zellen.set(k, rest); else this.zellen.delete(k); }
+		this.kacheln.delete(t.nr);
+	}
+
+	// Geländehöhe: aus der geladenen Kachel (alle 5 m ein Wert), sonst aus dem groben Raster (alle 50 m).
+	hoehe(x, z) {
+		const K = this.K, i = Math.floor(x / K), j = Math.floor(z / K), t = this.kacheln.get(nr(i, j));
+		if (t && t.zustand === 'da') {
+			const sch = this.index.schritt, n = K / sch + 1, h = t.h;
+			const fx = Math.min((x - i * K) / sch, n - 1.001), fz = Math.min((z - j * K) / sch, n - 1.001);
+			const a = Math.floor(fx), b = Math.floor(fz), u = fx - a, v = fz - b, o = b * n + a;
+			return ((h[o] * (1 - u) + h[o + 1] * u) * (1 - v) + (h[o + n] * (1 - u) + h[o + n + 1] * u) * v) / 100;
+		}
+		const g = this.index.grob, n = g.n, h = g.h, halb = this.index.halb;
+		const fx = THREE.MathUtils.clamp((x + halb) / g.schritt, 0, n - 1.001), fz = THREE.MathUtils.clamp((z + halb) / g.schritt, 0, n - 1.001);
+		const a = Math.floor(fx), b = Math.floor(fz), u = fx - a, v = fz - b, o = b * n + a;
+		return ((h[o] * (1 - u) + h[o + 1] * u) * (1 - v) + (h[o + n] * (1 - u) + h[o + n + 1] * u) * v) / 100;
+	}
+	boden(x, z) { return { y: this.hoehe(x, z) }; }
+	// Stehen die Kachel an dieser Stelle und ihre acht Nachbarn?
+	bereit(x = 0, z = 0) {
+		if (!this.index) return false;
+		const ci = Math.floor(x / this.K), cj = Math.floor(z / this.K);
+		for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
+			if (this.gibtEs(i, j) && this.kacheln.get(nr(i, j))?.zustand !== 'da') return false;
+		}
+		return true;
+	}
+	laedt() { return !this.geladen || this.unterwegs > 0 || this.bauSchlange.length > 0; }
 	quellen() { return this.quellenText || ''; }
 
 	// Steht an (x, z) ein Haus oder ein Baumstamm im Weg? r = Abstand, den man halten muss.
@@ -129,7 +228,8 @@ export class Welt {
 				if (drin) return haus;
 			}
 		}
-		for (const s of this.staemme) if (Math.abs(s[0] - x) < 1.5 && Math.abs(s[1] - z) < 1.5 && Math.hypot(s[0] - x, s[1] - z) < r + 0.3) return s;
+		const hier = this.kacheln.get(nr(Math.floor(x / this.K), Math.floor(z / this.K)));
+		if (hier) for (const s of hier.staemme) if (Math.abs(s[0] - x) < 1.5 && Math.abs(s[1] - z) < 1.5 && Math.hypot(s[0] - x, s[1] - z) < r + 0.3) return s;
 		return null;
 	}
 	// Verdeckt ein Haus die Sicht auf diesen Punkt? (für die Kamera)
@@ -141,12 +241,13 @@ export class Welt {
 	// Stellplätze am Straßenrand nahe der Mitte: [{x, y, z, richtung}]. Erst Autos, dann Startpunkte für Spieler.
 	stellplaetze(anzahl) {
 		const kandidaten = [];
-		for (const w of this.daten.wege) {
+		const wege = []; for (const t of this.kacheln.values()) if (t.zustand === 'da') wege.push(...t.wege);
+		for (const w of wege) {
 			if (!['residential', 'unclassified', 'service', 'living_street'].includes(w.k) || w.b < 3) continue;
 			const p = w.p;
 			for (let i = 0; i < p.length - 2; i += 2) {
 				const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], l = Math.hypot(dx, dz);
-				if (l < 9) continue;
+				if (l < 9 || Math.hypot(p[i], p[i + 1]) > 320) continue;
 				for (let s = 5; s < l - 4; s += 8) {
 					const rx = -dz / l, rz = dx / l; // quer zur Straße
 					const seite = (kandidaten.length % 2) ? 1 : -1;
@@ -167,7 +268,7 @@ export class Welt {
 	}
 	sucheFlaechen(cx, cz, anzahl) { return this.stellplaetze(anzahl); }
 	zuLatLon(pos) { // grobe Umrechnung für Anzeige/Tests
-		const m = this.daten.mitte;
+		const m = this.index.mitte;
 		return { lat: m.lat - pos.z / 111320, lon: m.lon + pos.x / (111320 * Math.cos(m.lat * Math.PI / 180)) };
 	}
 
@@ -191,31 +292,30 @@ export class Welt {
 		u.sunPosition.value.copy(this.sonnenRichtung);
 		this.scene.add(himmel);
 		this.scene.background = null;
-		this.scene.fog = new THREE.Fog(0xbfd3e4, 500, 2600);
+		this.scene.fog = new THREE.Fog(0xbfd3e4, this.weit * 0.45, this.weit * 1.05);
 	}
 
-	// ---------- Boden ----------
-	baueBoden(d) {
-		const r = d.raster, n = r.n, s = new Sammler(), gruen = F(0xffffff);
-		for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-			const x = -r.halb + i * r.schritt, z = -r.halb + j * r.schritt;
-			s.ecke(x, r.h[j * n + i] - this.h0 - 0.1, z, 0, 1, 0, x / 5, z / 5, gruen);
+	// ---------- Boden: Gelände der Kachel, darauf das Luftbild ----------
+	baueBoden(t) {
+		const K = this.K, sch = this.index.schritt, n = K / sch + 1, x0 = t.i * K, z0 = t.j * K;
+		const pos = new Float32Array(n * n * 3), uv = new Float32Array(n * n * 2), idx = [];
+		for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) {
+			const o = b * n + a;
+			pos[o * 3] = x0 + a * sch; pos[o * 3 + 1] = t.h[o] / 100 - 0.08; pos[o * 3 + 2] = z0 + b * sch;
+			uv[o * 2] = a / (n - 1); uv[o * 2 + 1] = 1 - b / (n - 1);   // Bild oben = Norden
 		}
-		for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
-			const a = j * n + i; s.idx.push(a, a + n, a + 1, a + 1, a + n, a + n + 1);
-		}
-		const gras = muster(256, 256, (x, w, h) => {
-			x.fillStyle = '#5f8a3c'; x.fillRect(0, 0, w, h);
-			const z = zufall('gras');
-			for (let i = 0; i < 2600; i++) { x.fillStyle = ['#557f36', '#6a9643', '#4f7a33', '#73a04a'][i % 4]; x.fillRect(z() * w, z() * h, 2, 3 + z() * 4); }
-			koerne(x, w, h, 14);
-		}, this.renderer);
-		const boden = s.gitter(new THREE.MeshStandardMaterial({ map: gras, roughness: 1, vertexColors: true }));
-		boden.geometry.computeVertexNormals();
-		this.scene.add(boden);
-		// weite Fläche außen herum, damit der Rand nicht ins Leere fällt
-		const aussen = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), new THREE.MeshStandardMaterial({ color: 0x6a8f49, roughness: 1 }));
-		aussen.rotation.x = -Math.PI / 2; aussen.position.y = -0.6; aussen.receiveShadow = true; this.scene.add(aussen);
+		for (let b = 0; b < n - 1; b++) for (let a = 0; a < n - 1; a++) { const o = b * n + a; idx.push(o, o + n, o + 1, o + 1, o + n, o + n + 1); }
+		const g = new THREE.BufferGeometry();
+		g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx);
+		g.computeVertexNormals();
+		const mat = new THREE.MeshStandardMaterial({ color: 0x6f8752, roughness: 1 });
+		new THREE.TextureLoader().load(`daten/stadt/b_${t.i}_${t.j}${this.fein ? '' : '_k'}.jpg`, bild => {
+			if (!this.kacheln.has(t.nr)) { bild.dispose(); return; } // Kachel ist schon wieder weg
+			bild.colorSpace = THREE.SRGBColorSpace; bild.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+			mat.map = bild; mat.color.set(0xffffff); mat.needsUpdate = true;
+		});
+		const m = new THREE.Mesh(g, mat); m.receiveShadow = true;
+		this.ziel.add(m);
 	}
 
 	// ---------- Häuser ----------
@@ -275,7 +375,9 @@ export class Welt {
 			const altstadt = Math.hypot(h.m[0], h.m[1] + 240) < 340;
 			const istFach = !klein && !garage && h.a < 280 && h.h < 9.8 && z() < (altstadt ? 0.55 : 0.07);
 			const wandFarbe = istFach ? GEFACH[Math.floor(z() * GEFACH.length)] : (klein || garage ? PUTZ[3 + Math.floor(z() * 3)] : PUTZ[Math.floor(z() * PUTZ.length)]);
-			const dachFarbe = h.a > 600 ? F(0x6d6d70) : DACH[Math.floor(z() * DACH.length)];
+			const zufallsDach = h.a > 600 ? F(0x6d6d70) : DACH[Math.floor(z() * DACH.length)];
+			// echte Dachfarbe aus dem Luftbild, etwas aufgehellt (das Ziegelmuster dunkelt ab)
+			const dachFarbe = h.c ? new THREE.Color().setRGB(h.c[0] / 255, h.c[1] / 255, h.c[2] / 255, THREE.SRGBColorSpace).multiplyScalar(1.25) : zufallsDach;
 			const ziel = istFach ? fach : putz;
 			// die längste Wand bekommt die Haustür bzw. das Garagentor
 			let laengste = null; for (const w of h.w) if (w.e - w.u > 1.9 && (!laengste || w.b > laengste.b)) laengste = w;
@@ -334,20 +436,20 @@ export class Welt {
 				}
 			}
 			for (const fl of h.d) {
-				const basis = dach.n, eben = fl.n[1] > 0.985, farbe = eben ? F(0x8a8a8c) : dachFarbe;
+				const basis = dach.n, eben = fl.n[1] > 0.985, farbe = eben && !h.c ? F(0x8a8a8c) : dachFarbe;
 				for (let i = 0, j = 0; i < fl.p.length; i += 3, j += 2) dach.ecke(fl.p[i], fl.p[i + 1] - this.h0, fl.p[i + 2], fl.n[0], fl.n[1], fl.n[2], fl.uv[j] / 1.25, fl.uv[j + 1] / 1.25, farbe);
 				for (let i = 0; i < fl.t.length; i += 3) dach.dreieck(basis + fl.t[i], basis + fl.t[i + 1], basis + fl.t[i + 2]);
 			}
 			// für Zusammenstöße und Kamera vormerken
 			let box = [Infinity, Infinity, -Infinity, -Infinity];
 			for (const ring of h.f) for (let i = 0; i < ring.length; i += 2) { box[0] = Math.min(box[0], ring[i]); box[1] = Math.min(box[1], ring[i + 1]); box[2] = Math.max(box[2], ring[i]); box[3] = Math.max(box[3], ring[i + 1]); }
-			const eintrag = { f: h.f, box, oben: h.g - this.h0 + h.h + 4 };
+			const eintrag = { f: h.f, box, oben: h.g - this.h0 + h.h + 4, kachel: this.akt.nr };
 			for (let cx = Math.floor((box[0] - 2) / 20); cx <= Math.floor((box[2] + 2) / 20); cx++) for (let cz = Math.floor((box[1] - 2) / 20); cz <= Math.floor((box[3] + 2) / 20); cz++) {
-				const k = cx + ',' + cz; if (!this.zellen.has(k)) this.zellen.set(k, []); this.zellen.get(k).push(eintrag);
+				const k = cx + ',' + cz; if (!this.zellen.has(k)) this.zellen.set(k, []); this.zellen.get(k).push(eintrag); this.akt.zellen.add(k);
 			}
 		}
 		const M = THREE.MeshStandardMaterial;
-		this.scene.add(
+		this.ziel.add(
 			putz.gitter(new M({ map: putzTex, vertexColors: true, roughness: 0.95 }), true, true),
 			fach.gitter(new M({ map: fachTex, vertexColors: true, roughness: 0.9 }), true, true),
 			dach.gitter(new M({ map: dachTex, vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }), true, true),
@@ -361,7 +463,7 @@ export class Welt {
 	band(s, p, b, hoch, farbe, kachel = 3) {
 		const pkt = [];
 		for (let i = 0; i < p.length - 2; i += 2) { // lange Stücke unterteilen, damit das Band dem Gelände folgt
-			const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], teile = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 8));
+			const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], teile = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 4));
 			for (let t = 0; t < teile; t++) pkt.push([p[i] + dx * t / teile, p[i + 1] + dz * t / teile]);
 		}
 		pkt.push([p[p.length - 2], p[p.length - 1]]);
@@ -371,8 +473,9 @@ export class Welt {
 			let dx = c[0] - a[0], dz = c[1] - a[1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
 			if (i) weg += Math.hypot(pkt[i][0] - pkt[i - 1][0], pkt[i][1] - pkt[i - 1][1]);
 			const lx = pkt[i][0] - dz * b / 2, lz = pkt[i][1] + dx * b / 2, rx = pkt[i][0] + dz * b / 2, rz = pkt[i][1] - dx * b / 2;
-			const y = this.boden(pkt[i][0], pkt[i][1]).y + hoch;
-			const li = s.ecke(lx, y, lz, 0, 1, 0, 0, weg / kachel, farbe), re = s.ecke(rx, y, rz, 0, 1, 0, b / kachel, weg / kachel, farbe);
+			// Mitte und Ränder einzeln aufs Gelände legen; am Hang gilt die höhere Seite, damit nichts im Boden versinkt
+			const ym = this.boden(pkt[i][0], pkt[i][1]).y, yl = Math.max(this.boden(lx, lz).y, ym - 0.25), yr = Math.max(this.boden(rx, rz).y, ym - 0.25);
+			const li = s.ecke(lx, yl + hoch + 0.05, lz, 0, 1, 0, 0, weg / kachel, farbe), re = s.ecke(rx, yr + hoch + 0.05, rz, 0, 1, 0, b / kachel, weg / kachel, farbe);
 			if (vorher >= 0) s.idx.push(vorher, li, vorher + 1, vorher + 1, li, re);
 			vorher = li;
 		}
@@ -413,7 +516,7 @@ export class Welt {
 			for (let i = 0; i < f.t.length; i += 3) ziel.dreieck(basis + f.t[i], basis + f.t[i + 1], basis + f.t[i + 2]);
 		}
 		const flach = (tex, extra = {}) => new M({ map: tex, vertexColors: true, roughness: 0.95, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, ...extra });
-		this.scene.add(
+		this.ziel.add(
 			flaeche.gitter(new M({ vertexColors: true, roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })),
 			pflaster.gitter(flach(pflasterTex)), kies.gitter(flach(kiesTex)), asphalt.gitter(flach(asphaltTex)),
 			strich.gitter(new M({ color: 0xf2f2ee, roughness: 0.7, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })),
@@ -434,7 +537,7 @@ export class Welt {
 				mauer.viereck(o(ax, ya + hh, az, qx, qz), o(bx, yb + hh, bz, qx, qz), o(bx, yb + hh, bz, -qx, -qz), o(ax, ya + hh, az, -qx, -qz));
 			}
 		}
-		this.scene.add(mauer.gitter(new M({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }), true, true));
+		this.ziel.add(mauer.gitter(new M({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }), true, true));
 	}
 
 	// Unterbrochene Mittellinie (innerorts 3 m Strich, 6 m Lücke)
@@ -486,9 +589,9 @@ export class Welt {
 				kronen.setMatrixAt(i * 2 + k, m);
 				kronen.setColorAt(i * 2 + k, farbe.setHSL(0.26 + z() * 0.07, 0.42 + z() * 0.15, 0.24 + z() * 0.1));
 			}
-			this.staemme.push(o);
+			this.akt.staemme.push(o);
 		});
 		staemme.castShadow = kronen.castShadow = true; staemme.receiveShadow = kronen.receiveShadow = true;
-		this.scene.add(staemme, kronen);
+		this.ziel.add(staemme, kronen);
 	}
 }
