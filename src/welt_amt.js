@@ -460,13 +460,15 @@ export class Welt {
 
 	// ---------- Straßen, Wege, Wasser, Flächen ----------
 	// Legt ein Band der Breite b entlang einer Linie aufs Gelände.
-	band(s, p, b, hoch, farbe, kachel = 3) {
+	// ys (optional): feste Höhe je Punkt der Linie statt Geländehöhe (Wasser läuft unter Brücken hindurch).
+	// aussen (optional): Breite des Gehweg-Bands darunter; die Fahrbahn liegt dann genau in dessen Ebene.
+	band(s, p, b, hoch, farbe, kachel = 3, ys = null, aussen = b) {
 		const pkt = [];
 		for (let i = 0; i < p.length - 2; i += 2) { // lange Stücke unterteilen, damit das Band dem Gelände folgt
 			const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], teile = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 4));
-			for (let t = 0; t < teile; t++) pkt.push([p[i] + dx * t / teile, p[i + 1] + dz * t / teile]);
+			for (let t = 0; t < teile; t++) pkt.push([p[i] + dx * t / teile, p[i + 1] + dz * t / teile, ys ? ys[i / 2] + (ys[i / 2 + 1] - ys[i / 2]) * t / teile : 0]);
 		}
-		pkt.push([p[p.length - 2], p[p.length - 1]]);
+		pkt.push([p[p.length - 2], p[p.length - 1], ys ? ys[ys.length - 1] : 0]);
 		let weg = 0, vorher = -1;
 		for (let i = 0; i < pkt.length; i++) {
 			const a = pkt[Math.max(0, i - 1)], c = pkt[Math.min(pkt.length - 1, i + 1)];
@@ -474,7 +476,11 @@ export class Welt {
 			if (i) weg += Math.hypot(pkt[i][0] - pkt[i - 1][0], pkt[i][1] - pkt[i - 1][1]);
 			const lx = pkt[i][0] - dz * b / 2, lz = pkt[i][1] + dx * b / 2, rx = pkt[i][0] + dz * b / 2, rz = pkt[i][1] - dx * b / 2;
 			// Mitte und Ränder einzeln aufs Gelände legen; am Hang gilt die höhere Seite, damit nichts im Boden versinkt
-			const ym = this.boden(pkt[i][0], pkt[i][1]).y, yl = Math.max(this.boden(lx, lz).y, ym - 0.25), yr = Math.max(this.boden(rx, rz).y, ym - 0.25);
+			const ym = ys ? pkt[i][2] : this.boden(pkt[i][0], pkt[i][1]).y; let yl = ym, yr = ym;
+			if (!ys) { // Höhe an den Außenrändern messen (nie tiefer als die Mitte), dazwischen gerade verbinden
+				const al = Math.max(this.boden(pkt[i][0] - dz * aussen / 2, pkt[i][1] + dx * aussen / 2).y, ym), ar = Math.max(this.boden(pkt[i][0] + dz * aussen / 2, pkt[i][1] - dx * aussen / 2).y, ym), f = (aussen - b) / (2 * aussen);
+				yl = al + (ar - al) * f; yr = ar + (al - ar) * f;
+			}
 			const li = s.ecke(lx, yl + hoch + 0.05, lz, 0, 1, 0, 0, weg / kachel, farbe), re = s.ecke(rx, yr + hoch + 0.05, rz, 0, 1, 0, b / kachel, weg / kachel, farbe);
 			if (vorher >= 0) s.idx.push(vorher, li, vorher + 1, vorher + 1, li, re);
 			vorher = li;
@@ -498,14 +504,14 @@ export class Welt {
 			const eps = (nr++ % 40) * 0.0006; // winzig unterschiedliche Höhe gegen Flimmern an Kreuzungen
 			if (fahr.includes(w.k)) {
 				if (w.k !== 'unclassified') this.band(pflaster, w.p, w.b + 3.4, -0.05 + eps, grau, 2); // Gehweg beidseitig
-				this.band(asphalt, w.p, w.b, 0.0 + eps, weiss, 4);
+				this.band(asphalt, w.p, w.b, 0.0 + eps, weiss, 4, null, w.k !== 'unclassified' ? w.b + 3.4 : w.b);
 				if (w.k === 'secondary' || w.k === 'primary' || w.k === 'tertiary') this.leitlinie(strich, w.p);
 			} else if (w.k === 'service') this.band(asphalt, w.p, w.b, -0.02 + eps, F(0xd0d0d0), 4);
 			else if (w.k === 'pedestrian') this.band(pflaster, w.p, w.b, -0.01 + eps, weiss, 2);
 			else if (w.k === 'track') this.band(kies, w.p, w.b, -0.03 + eps, F(0xd9c8a8), 2);
 			else this.band(w.o === 'asphalt' ? asphalt : kies, w.p, w.b, -0.03 + eps, w.o === 'asphalt' ? F(0xc8c8c8) : weiss, 2);
 		}
-		for (const g of d.wasser) this.band(wasser, g.p, g.b, -0.06, weiss, 4);
+		for (const g of d.wasser) this.band(wasser, g.p, g.b, -0.06, weiss, 4, g.y);
 		const farben = { wiese: 0x6f9a48, garten: 0x7aa052, feld: 0xb9a56a, wald: 0x47703a, sport: 0x4f9a4a, sand: 0xd8c89a, wasser: 0x3d6f7a };
 		for (const f of d.flaechen) {
 			const fest = f.k === 'parkplatz' || f.k === 'pflaster';
