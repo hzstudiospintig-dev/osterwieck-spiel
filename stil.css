@@ -1,0 +1,143 @@
+:root {
+  --flaeche: rgba(18, 22, 28, 0.82);
+  --rand: rgba(255, 255, 255, 0.14);
+  --text: #f1f3f5;
+  --leise: #aab3bd;
+  --akzent: #ffb02e;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #a9c9ea; color: var(--text);
+  font-family: system-ui, "Segoe UI", sans-serif; overscroll-behavior: none;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+input { -webkit-user-select: text; user-select: text; }
+canvas#spiel { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+/* Menü */
+#menue { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px;
+  background: linear-gradient(180deg, #23384d, #101820); overflow: auto; z-index: 20; }
+.karte { width: min(760px, 100%); background: var(--flaeche); border: 1px solid var(--rand);
+  border-radius: 16px; padding: 22px 24px; }
+h1 { margin: 0; font-size: 30px; letter-spacing: 0.02em; }
+.unter { margin: 4px 0 16px; color: var(--leise); }
+.spalten { display: flex; gap: 20px; flex-wrap: wrap; }
+.felder { flex: 1 1 320px; display: grid; gap: 10px; }
+.feld { display: grid; gap: 5px; font-size: 13px; color: var(--leise); }
+.feld input, #code { background: #0d1116; color: var(--text); border: 1px solid var(--rand);
+  border-radius: 8px; padding: 9px 11px; font: inherit; font-size: 16px; }
+.wahl { display: flex; gap: 6px; flex-wrap: wrap; }
+.wahl button { background: #0d1116; color: var(--text); border: 1px solid var(--rand);
+  border-radius: 8px; padding: 7px 11px; font: inherit; font-size: 14px; cursor: pointer; }
+.wahl button.an { background: var(--akzent); color: #1a1205; border-color: var(--akzent); font-weight: 600; }
+.vorschau { flex: 0 0 300px; border-radius: 12px; overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, #3a4f66, #141b23); }
+.vorschau canvas { display: block; width: 300px; height: 440px; }
+.start { display: flex; gap: 12px; align-items: center; margin-top: 18px; flex-wrap: wrap; }
+button.haupt, #beitreten { background: var(--akzent); color: #1a1205; border: 0; border-radius: 10px;
+  padding: 12px 20px; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
+#beitreten { background: #2b3a49; color: var(--text); font-weight: 600; }
+.beitritt { display: flex; gap: 6px; margin-left: auto; }
+#code { width: 96px; text-transform: uppercase; letter-spacing: 0.12em; text-align: center; }
+.hinweis { min-height: 1.3em; margin: 12px 0 0; color: #ffcf7a; font-size: 14px; }
+
+/* Laden */
+#lade { position: fixed; inset: 0; display: grid; place-items: end center; padding-bottom: 12vh;
+  pointer-events: none; z-index: 15; }
+.ladebox { display: flex; gap: 12px; align-items: center; background: var(--flaeche);
+  border: 1px solid var(--rand); border-radius: 999px; padding: 10px 18px; }
+.kreis { width: 18px; height: 18px; border-radius: 50%; border: 3px solid rgba(255,255,255,0.25);
+  border-top-color: var(--akzent); animation: dreh 0.9s linear infinite; }
+@keyframes dreh { to { transform: rotate(360deg); } }
+
+/* Anzeige im Spiel */
+#hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+#oben { position: absolute; top: 12px; left: 12px; display: grid; gap: 8px; max-width: 320px; }
+#raum, #spieler, #hilfe, #tipp, #tacho { background: var(--flaeche); border: 1px solid var(--rand);
+  border-radius: 10px; padding: 8px 12px; font-size: 13px; }
+#raum { pointer-events: auto; }
+#raum button { margin-left: 8px; background: #2b3a49; color: var(--text); border: 0; border-radius: 6px;
+  padding: 4px 9px; font: inherit; cursor: pointer; }
+#raum b { letter-spacing: 0.12em; color: var(--akzent); }
+#spieler div { padding: 1px 0; }
+#spieler .ich { color: var(--akzent); }
+#hilfe { position: absolute; left: 12px; bottom: 12px; color: var(--leise); max-width: calc(100% - 24px); }
+#hilfe b { color: var(--text); }
+#tipp { position: absolute; left: 50%; bottom: 18vh; transform: translateX(-50%); font-size: 16px; }
+#tipp:empty { display: none; }
+#tacho { position: absolute; right: 16px; bottom: 44px; font-size: 34px; font-weight: 700;
+  font-variant-numeric: tabular-nums; min-width: 120px; text-align: right; }
+#tacho small { font-size: 13px; font-weight: 400; color: var(--leise); margin-left: 6px; }
+
+/* Datenquelle: muss immer sichtbar bleiben */
+#quellen { position: fixed; right: 8px; bottom: 6px; z-index: 30; font-size: 11px; color: #fff;
+  text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; max-width: 70vw; text-align: right; }
+#quellen b { font-size: 14px; margin-right: 6px; }
+
+
+/* ---------- Handy ---------- */
+#touch, #dreh { display: none; }
+#mess { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); background: var(--flaeche);
+  border-radius: 8px; padding: 3px 9px; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Menü auf kleinen Bildschirmen: oben anfangen (scrollbar), Vorschau klein */
+@media (max-width: 700px), (max-height: 520px) {
+  #menue { place-items: start center; padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left)); }
+  .karte { padding: 14px 14px 16px; border-radius: 12px; }
+  h1 { font-size: 22px; }
+  .unter { margin: 2px 0 10px; font-size: 13px; }
+  .spalten { gap: 12px; }
+  .felder { gap: 8px; }
+  .wahl button { padding: 9px 12px; }
+  .start { margin-top: 12px; }
+  button.haupt { flex: 1 1 auto; }
+}
+/* Hochformat: Vorschau als schmaler Streifen über den Feldern */
+@media (max-width: 700px) {
+  .vorschau { flex: 1 1 100%; order: -1; }
+  .vorschau canvas { width: auto; height: 170px; margin: 0 auto; }
+  .beitritt { margin-left: 0; flex: 1 1 100%; }
+  #code { flex: 1 1 auto; }
+}
+/* Querformat am Handy: Felder zweispaltig, Vorschau schmal daneben */
+@media (max-height: 520px) and (min-width: 560px) {
+  .spalten { flex-wrap: nowrap; }
+  .felder { flex: 1 1 0; grid-template-columns: 1fr 1fr; align-content: start; }
+  .feld { align-content: start; }
+  .vorschau { flex: 0 0 140px; align-self: start; order: 0; }
+  .vorschau canvas { width: 140px; height: 205px; }
+  .beitritt { margin-left: auto; flex: 0 1 auto; }
+}
+
+/* Im Spiel: Steuerknüppel, Knöpfe, schlanke Anzeige */
+body.touch #touch { display: block; }
+body.touch #hilfe { display: none; }
+body.touch #oben { top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); gap: 5px; max-width: 46vw; }
+body.touch #raum, body.touch #spieler { padding: 5px 9px; font-size: 12px; }
+body.touch #raum button { padding: 6px 10px; }
+body.touch #tipp { bottom: auto; top: max(8px, env(safe-area-inset-top)); font-size: 13px; padding: 5px 10px; }
+body.touch #tacho { top: max(8px, env(safe-area-inset-top)); right: calc(64px + env(safe-area-inset-right)); bottom: auto;
+  font-size: 24px; min-width: 0; padding: 4px 10px; }
+body.touch #tacho small { font-size: 11px; }
+body.touch #quellen { right: auto; left: 50%; transform: translateX(-50%); bottom: 2px; font-size: 9px; text-align: center; width: max-content; max-width: 60vw; opacity: 0.8; }
+body.touch #mess { top: auto; bottom: 16px; }
+
+#knueppel { position: absolute; left: calc(96px + env(safe-area-inset-left)); top: calc(100% - 96px - env(safe-area-inset-bottom));
+  width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%; pointer-events: none;
+  background: rgba(255, 255, 255, 0.10); border: 2px solid rgba(255, 255, 255, 0.28); opacity: 0.55; }
+#knueppel.an { opacity: 1; }
+#knauf { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px;
+  border-radius: 50%; background: rgba(255, 255, 255, 0.55); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }
+#touch button { position: absolute; pointer-events: auto; touch-action: none; border-radius: 50%;
+  background: rgba(18, 22, 28, 0.55); color: var(--text); border: 2px solid rgba(255, 255, 255, 0.35);
+  font: inherit; font-size: 12px; font-weight: 600; padding: 0; }
+#touch button.an { background: var(--akzent); color: #1a1205; border-color: var(--akzent); }
+#touch button.matt { opacity: 0.35; }
+#tEin { width: 84px; height: 84px; right: calc(22px + env(safe-area-inset-right)); bottom: calc(96px + env(safe-area-inset-bottom)); }
+#tEin:not(.matt) { background: rgba(255, 176, 46, 0.85); color: #1a1205; border-color: var(--akzent); }
+#tRennen, #tBremse { width: 72px; height: 72px; right: calc(112px + env(safe-area-inset-right)); bottom: calc(26px + env(safe-area-inset-bottom)); }
+#touch #tStart { width: 44px; height: 44px; right: calc(10px + env(safe-area-inset-right)); top: max(8px, env(safe-area-inset-top)); font-size: 22px; }
+@media (orientation: portrait) {
+  body.touch #tipp { top: 132px; }
+  body.touch #dreh { display: block; position: absolute; left: 50%; top: 96px; transform: translateX(-50%);
+    background: var(--flaeche); border-radius: 8px; padding: 5px 10px; font-size: 12px; color: var(--leise); white-space: nowrap; }
+}

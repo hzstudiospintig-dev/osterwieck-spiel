@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<!-- Vom Handy-Startbildschirm geöffnet läuft das Spiel ohne Adressleiste. -->
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#101820">
+<title>Osterwieck-Spiel</title>
+<link rel="stylesheet" href="stil.css">
+<!-- Bibliotheken kommen direkt aus dem Netz (kein Installieren nötig). Versionen sind fest. -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+    "3d-tiles-renderer": "https://cdn.jsdelivr.net/npm/3d-tiles-renderer@0.5.4/build/index.js",
+    "3d-tiles-renderer/plugins": "https://cdn.jsdelivr.net/npm/3d-tiles-renderer@0.5.4/build/index.plugins.js"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="spiel"></canvas>
+
+<!-- Start-Menü: Name + Charakter -->
+<div id="menue">
+  <div class="karte">
+    <h1>Osterwieck</h1>
+    <p class="unter">Lauf und fahr durch das echte Osterwieck. Bis zu 6 Spieler.</p>
+    <div class="spalten">
+      <div class="felder">
+        <label class="feld">Name
+          <input id="name" maxlength="16" placeholder="Dein Name" autocomplete="off">
+        </label>
+        <div class="feld">Körpergröße<div class="wahl" data-key="groesse"></div></div>
+        <div class="feld">Haarfarbe<div class="wahl" data-key="haar"></div></div>
+        <div class="feld">Statur<div class="wahl" data-key="statur"></div></div>
+        <div class="feld">Oberteil<div class="wahl" data-key="oberteil"></div></div>
+        <div class="feld">Hose<div class="wahl" data-key="hose"></div></div>
+        <div class="feld">Schuhe<div class="wahl" data-key="schuhe"></div></div>
+      </div>
+      <div class="vorschau"><canvas id="vorschau" width="300" height="440"></canvas></div>
+    </div>
+    <div class="start">
+      <button id="eroeffnen" class="haupt">Spiel eröffnen</button>
+      <div class="beitritt">
+        <input id="code" maxlength="5" placeholder="Code" autocomplete="off">
+        <button id="beitreten">Beitreten</button>
+      </div>
+    </div>
+    <p id="menueHinweis" class="hinweis"></p>
+  </div>
+</div>
+
+<!-- Ladeanzeige -->
+<div id="lade" hidden><div class="ladebox"><div class="kreis"></div><span id="ladeText">Welt wird geladen …</span></div></div>
+
+<!-- Anzeige im Spiel -->
+<div id="hud" hidden>
+  <div id="oben">
+    <div id="raum"></div>
+    <div id="spieler"></div>
+  </div>
+  <div id="tacho" hidden><span id="kmh">0</span><small>km/h</small></div>
+  <div id="tipp"></div>
+  <div id="dreh">Handy quer halten: mehr Übersicht</div>
+  <div id="mess" hidden></div>
+  <!-- Handy-Steuerung: Steuerknüppel links, Knöpfe rechts (nur am Handy sichtbar) -->
+  <div id="touch">
+    <div id="knueppel"><div id="knauf"></div></div>
+    <button id="tEin" type="button">Einsteigen</button>
+    <button id="tRennen" type="button">Rennen</button>
+    <button id="tBremse" type="button" hidden>Bremse</button>
+    <button id="tStart" type="button" aria-label="Zurück zum Start">&#8634;</button>
+  </div>
+  <div id="hilfe">
+    <b>WASD</b> laufen / fahren · <b>Maus ziehen</b> umsehen · <b>Mausrad</b> Kamera näher/weiter · <b>Shift</b> rennen · <b>E</b> ein-/aussteigen · <b>Leertaste</b> Handbremse · <b>R</b> zurück zum Start
+  </div>
+</div>
+
+<!-- Pflichtangabe der Datenquellen -->
+<div id="quellen"><b hidden>Google Maps</b> <span id="quellenText"></span></div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
