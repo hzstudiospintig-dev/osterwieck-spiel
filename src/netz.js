@@ -56,7 +56,9 @@ export class Netz {
 		await new Promise((ok, fehler) => {
 			const peer = new Peer();
 			this.peer = peer;
-			const zeit = setTimeout(() => fehler(new Error('Kein Spiel mit diesem Code gefunden.')), 15000);
+			// Ein falscher Code meldet sich sofort (peer-unavailable, unten). Läuft dagegen die Zeit ab,
+			// gibt es das Spiel, aber die Direktverbindung zwischen den beiden Geräten kommt nicht durch.
+			const zeit = setTimeout(() => fehler(new Error('Verbindung kam nicht zustande. Das Netz (Mobilfunk, Firmen-WLAN) lässt die Direktverbindung nicht durch. Im WLAN noch einmal versuchen.')), 15000);
 			peer.on('error', e => {
 				clearTimeout(zeit);
 				fehler(new Error(e.type === 'peer-unavailable' ? 'Kein Spiel mit diesem Code gefunden.' : 'Verbindung fehlgeschlagen (' + (e.type || e.message) + ').'));
