@@ -11,6 +11,7 @@ import { Sky } from 'three/addons/objects/Sky.js';
 export const START = { x: -898, z: -142 };
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ParkAutos } from './welt_parkautos.js';
+import { Felder } from './welt_felder.js';
 import { Sonderbauten } from './welt_sonderbauten.js';
 
 // ---------- kleine Helfer ----------
@@ -190,6 +191,7 @@ export class Welt {
 		this.baueLicht();
 		this.baueStoffe();
 		this.parkautos = new ParkAutos(this); // geparkte Autos aus dem Luftbild
+		this.felder = new Felder(this); // Bewuchs der Felder (Getreide, Raps, Wiese) in 3D: welt_felder.js
 		this.sonder = new Sonderbauten(this); await this.sonder.lade(); // markante Bauten nach Vorbild (Aral, EDEKA, Baumarkt): welt_sonderbauten.js
 		await this.ladeBaeume();
 		// weite Fläche außen herum, damit der Rand nicht ins Leere fällt
@@ -215,6 +217,7 @@ export class Welt {
 		if (this.poolAlt || Math.hypot(kam.x - this.poolOrt.x, kam.z - this.poolOrt.z) > 5) { this.fuelleBuschPool(); this.fuelleBaumPool(); }
 		this.parkautos?.update(kam);
 		this.sonder?.update();
+		this.felder?.update(kam, this.grasAlt);
 		this.camera.getWorldDirection(this._ziel); this._ziel.y = 0;
 		if (this._ziel.lengthSq() > 1e-6) this._ziel.normalize();
 		const gx = kam.x + this._ziel.x * this.Q.gras * 0.55, gz = kam.z + this._ziel.z * this.Q.gras * 0.55;
@@ -320,6 +323,7 @@ export class Welt {
 			if (d.hd) { let v = 0; for (let n = 0; n < roh.length; n++) { v += roh[n]; h[n] = v; } } else h.set(roh);
 			t.daten = d; t.h = h; t.wege = d.wege; t.laternen = d.laternen || [];
 			if (d.gras) { const b = atob(d.gras), g = new Uint8Array(b.length); for (let n = 0; n < b.length; n++) g[n] = b.charCodeAt(n); t.gras = g; t.grasV = d.grasVersatz || [0, 0]; }
+			this.felder?.lies(t, d);
 			t.zustand = 'daten'; this.bauSchlange.push(t);
 		} catch (e) { console.warn('Kachel', i, j, e); this.kacheln.delete(t.nr); }
 		this.unterwegs--;
@@ -1491,6 +1495,7 @@ export class Welt {
 			if (dd > R) continue;
 			const t = this.kacheln.get(nr(Math.floor(x / K), Math.floor(z / K)));
 			if (!t || t.zustand !== 'da' || !t.gras) continue;
+			if (this.felder?.artBei(t, x, z)) continue; // dort steht der Bewuchs des Felds (welt_felder.js)
 			const sp = Math.floor((x - t.i * K - t.grasV[0]) / 2), ze = Math.floor((z - t.j * K - t.grasV[1]) / 2);
 			if (sp < 0 || ze < 0 || sp >= 125 || ze >= 125) continue;
 			const wert = t.gras[ze * 125 + sp];
