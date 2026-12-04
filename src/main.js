@@ -91,7 +91,19 @@ let kneif = 0;                      // letzter Abstand der zwei Zoom-Finger
 canvas.addEventListener('pointerdown', e => {
 	try { canvas.setPointerCapture(e.pointerId); } catch { /* geht auch ohne */ }
 	if (e.pointerType === 'touch') { touch.aktiviere(); pad.ruhe(); if (touch.nimm(e)) return; }
+	// PC: ein Klick fängt die Maus (Zeiger verschwindet, Umsehen ohne Gedrückthalten wie in GTA); Esc gibt sie frei
+	if (e.pointerType === 'mouse' && zustand === 'spiel' && document.pointerLockElement !== canvas && canvas.requestPointerLock) {
+		try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch { /* Browser ohne Mausfang: Ziehen geht weiter */ }
+	}
+	if (document.pointerLockElement === canvas) return;
 	blicke.set(e.pointerId, { x: e.clientX, y: e.clientY }); kneif = 0;
+});
+// Gefangene Maus: jede Bewegung dreht die Kamera
+document.addEventListener('mousemove', e => {
+	if (document.pointerLockElement === canvas && zustand === 'spiel') dreheKamera(e.movementX, e.movementY);
+});
+document.addEventListener('pointerlockchange', () => {
+	if (document.pointerLockElement === canvas) kurzTipp('Maus gefangen · Esc = Maus frei', 2500);
 });
 function zeigerWeg(e) { touch.loese(e); blicke.delete(e.pointerId); kneif = 0; }
 canvas.addEventListener('pointerup', zeigerWeg);
