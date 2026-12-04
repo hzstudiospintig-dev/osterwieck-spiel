@@ -6,7 +6,8 @@ import { baueKarosserie, setzeSpiegelung } from './fahrzeuge/karosserie.js';
 import { MODELLE } from './fahrzeuge/modelle.js';
 
 // Die sechs Autos im Spiel: Modell, Lackfarbe, Kennzeichen (HZ = Landkreis Harz). Die Reihenfolge ist bei allen
-// Spielern gleich (Fahrzeug-Nummer im Netz) – nur hinten anfügen, nie umsortieren.
+// Spielern gleich (sie ist die „Art“ eines Autos im Netz und im Fahrzeug-Menü) – nur hinten anfügen, nie umsortieren.
+// Jedes Auto steht einmal fest in der Welt (Kennung = Platz in dieser Liste); weitere holt man sich per Fahrzeug-Menü.
 // antrieb = Grundcharakter (siehe ANTRIEB unten), fahr = Abweichungen davon für dieses Auto.
 export const FUHRPARK = [
 	{ modell: 'golf7', typ: 'kompakt', farbe: 0x666b72, metallic: true, name: 'Golf 7 R-Line grau', kz: 'HZ OW 101', antrieb: 'front', fahr: { kraft: 1.05, traege: 0.95 } },
@@ -76,6 +77,14 @@ function schalte(f, an) {
 	for (const m of f.licht.hinten) m.emissiveIntensity = an ? LICHT_AN.hinten : LICHT_AUS.hinten;
 }
 export function registriereFahrzeug(f) { fahrzeuge.add(f); schalte(f, lichtAn); }
+// Ein Fahrzeug verschwindet (geholtes Fahrzeug wird entfernt): Licht und Hupe abmelden. Der echte Lichtkegel
+// bleibt in der Szene (siehe pflegeFahrzeugLicht), er hängt nur nicht mehr an diesem Fahrzeug.
+export function meldeFahrzeugAb(f) {
+	fahrzeuge.delete(f);
+	if (strahler && strahler.parent === f.gruppe) { strahler.intensity = 0; (f.gruppe.parent || f.gruppe).add(strahler, strahler.target); }
+	const h = hupen.get(f);
+	if (h) { h.laut.gain.setTargetAtTime(0, ton.currentTime, 0.02); h.quellen.forEach(o => o.stop(ton.currentTime + 0.15)); hupen.delete(f); }
+}
 // Licht aller Fahrzeuge an oder aus. Standard: aus.
 export function setzeFahrzeugLicht(an) {
 	lichtAn = !!an;
@@ -115,10 +124,12 @@ const reifen = winkel => Math.sin(1.5 * Math.atan(12.4 * winkel));
 const hilf = new THREE.Vector3(), hilfQ = new THREE.Quaternion(), hilfQ2 = new THREE.Quaternion(), HOCH = new THREE.Vector3(0, 1, 0);
 
 // Ein Auto in der Welt: Position, Richtung, Tempo und wer am Steuer sitzt.
+// id = feste Kennung im Netz (bleibt, solange es das Auto gibt) · opt.art = welches Auto aus FUHRPARK (Standard: id) ·
+// opt.kz = eigenes Kennzeichen (für geholte Autos) · opt.glanz = Klarlack
 export class Auto {
-	constructor(index, scene, opt = {}) {
-		this.index = index;
-		this.spec = FUHRPARK[index];
+	constructor(id, scene, opt = {}) {
+		this.id = id; this.art = opt.art ?? id;
+		this.spec = opt.kz ? { ...FUHRPARK[this.art], kz: opt.kz } : FUHRPARK[this.art];
 		this.modell = baueAuto(this.spec, !!opt.glanz);
 		this.gruppe = this.modell.gruppe;
 		this.gruppe.rotation.order = 'YXZ';
@@ -161,6 +172,15 @@ export class Auto {
 	uebernimm() {
 		this.gruppe.position.copy(this.pos);
 		this.gruppe.rotation.set(-this.nick, this.richtung, this.wank);
+	}
+
+	// Das Auto verschwindet aus der Welt (nur geholte Autos). Die Formen teilen sich alle Autos eines Modells,
+	// frei werden nur die eigenen Teile: Lampen und Kennzeichen.
+	entferne() {
+		meldeFahrzeugAb(this);
+		this.gruppe.removeFromParent();
+		for (const m of [...this.licht.vorn, ...this.licht.hinten]) m.dispose();
+		this.gruppe.traverse(o => { if (o.material?.map?.isCanvasTexture && o.material.isMeshBasicMaterial) { o.material.map.dispose(); o.material.dispose(); } });
 	}
 
 	// Fahrphysik für das Auto, das der eigene Spieler lenkt. Vereinfachtes Reifenmodell (Einspurmodell):

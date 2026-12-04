@@ -3,7 +3,7 @@
 // Mitfahren und der Abgleich übers Netz für beide gleich laufen.
 import * as THREE from 'three';
 import { baueSchatten } from './figur.js';
-import { profilKoerper, registriereFahrzeug, LICHT_AUS } from './autos.js';
+import { profilKoerper, registriereFahrzeug, meldeFahrzeugAb, LICHT_AUS } from './autos.js';
 
 // Landeplatz nahe der Aral-Tankstelle (Ole 04.12.): ca. 170 m südlich, ebene freie Fläche, 21 m neben einem Zufahrtsweg
 export const LANDEPLATZ = { x: -868, z: -312, drehung: 1.08, halb: 11 };
@@ -99,8 +99,8 @@ export function baueHeli() {
 
 // Ein Hubschrauber in der Welt. Platz 0 ist der Pilot.
 export class Heli {
-	constructor(index, scene) {
-		this.index = index; this.istHeli = true;
+	constructor(id, scene) {
+		this.id = id; this.istHeli = true; // id = feste Kennung im Netz
 		this.spec = { typ: 'heli', name: 'Hubschrauber' };
 		this.modell = baueHeli();
 		this.gruppe = this.modell.gruppe;
@@ -131,6 +131,13 @@ export class Heli {
 	uebernimm() {
 		this.gruppe.position.copy(this.pos);
 		this.gruppe.rotation.set(this.neig, this.richtung, this.wank);
+	}
+
+	// Der Heli verschwindet aus der Welt (nur geholte Helis): Formen und Farben wieder freigeben.
+	entferne() {
+		meldeFahrzeugAb(this);
+		this.gruppe.removeFromParent();
+		this.gruppe.traverse(o => { if (o.isMesh && !o.userData.fleck) { o.geometry.dispose(); o.material.dispose(); } });
 	}
 
 	// Worauf würde der Heli an (x, z) aufsetzen? Gelände, Landeplatz oder ein Dach. null = Welt fehlt dort.

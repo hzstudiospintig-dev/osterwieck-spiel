@@ -127,6 +127,34 @@ export function laternenImUmkreis(x, z, r) {
 	return aus;
 }
 
+// Sitzplätze im Umkreis r um (x, z) für die Hinsetz-Funktion: [{ x, y, z, richtung, art }], nächster zuerst.
+// (x, y, z) = Mitte der Sitzfläche (y = Oberkante Sitz), richtung = Blickrichtung der sitzenden Person in Radiant wie bei
+// der Figur (rotation.y; 0 = +z/Süden, π/2 = +x/Osten), art = 'bank' | 'picknick' | 'haltestelle'. Dazu abstand (Meter)
+// und geschaetzt (true = Lage nicht aus OSM, nur aus der Angabe an der Haltestelle). Eine Bank hat 3 Plätze (ohne Lehne 2),
+// ein Picknicktisch 4, ein Wartehäuschen 3. Der Sitzpunkt liegt in der Sperrfläche der Bank (blockiert() meldet dort die Bank).
+export function sitzplaetzeImUmkreis(x, z, r) {
+	const w = aktuelleWelt, aus = [];
+	if (!w || !w.index) return aus;
+	const K = w.K;
+	for (let i = Math.floor((x - r) / K); i <= Math.floor((x + r) / K); i++) for (let j = Math.floor((z - r) / K); j <= Math.floor((z + r) / K); j++) {
+		const t = w.kacheln.get(nr(i, j));
+		if (!t || !t.sitze) continue;
+		for (const s of t.sitze) { const d = Math.hypot(s.x - x, s.z - z); if (d <= r) aus.push({ ...s, abstand: d }); }
+	}
+	return aus.sort((a, b) => a.abstand - b.abstand);
+}
+
+// Sitzgelegenheiten (Daten: "sitze" je Kachel aus OSM, siehe werkzeug/baue_stadt.py). Je Art: Sitzpunkte [quer, längs, gedreht]
+// im eigenen Maß (Blick = +z), Sperrflächen [x0, z0, x1, z1, Höhe] für blockiert().
+const SITZ_HOCH = 0.46;
+const SITZ_ART = [
+	{ name: 'bank', art: 'bank', sitze: [[-0.56, 0, 0], [0, 0, 0], [0.56, 0, 0]], sperre: [[-0.92, -0.3, 0.92, 0.24, 1.0]] },
+	{ name: 'bankOhne', art: 'bank', sitze: [[-0.42, 0, 0], [0.42, 0, 0]], sperre: [[-0.82, -0.22, 0.82, 0.22, 0.6]] },
+	{ name: 'tisch', art: 'picknick', sitze: [[-0.45, -0.66, 0], [0.45, -0.66, 0], [-0.45, 0.66, 1], [0.45, 0.66, 1]], sperre: [[-0.92, -0.8, 0.92, 0.8, 0.9]] },
+	{ name: 'haus', art: 'haltestelle', sitze: [[-0.8, -0.38, 0], [0, -0.38, 0], [0.8, -0.38, 0]], sperre: [[-1.75, -0.78, 1.75, -0.66, 2.5], [-1.75, -0.78, -1.63, 0.6, 2.5], [1.63, -0.78, 1.75, 0.6, 2.5], [-1.25, -0.6, 1.25, -0.18, 0.7]] },
+	{ name: 'schild', art: null, sitze: [], sperre: [] },
+];
+
 export class Welt {
 	constructor(scene, camera, renderer, { sonne, himmelLicht } = {}) {
 		this.scene = scene; this.camera = camera; this.renderer = renderer; this.sonne = sonne; this.himmelLicht = himmelLicht;
@@ -274,6 +302,7 @@ export class Welt {
 			if (t.buesche) { t.buesche.visible = d < this.Q.busch; t.buesche.geometry = d > this.Q.buschNah ? this.S.buschWeit : this.S.buschGeo; } // weiter weg die einfachste Form
 			if (t.masten) t.masten.visible = d < 300;
 			if (t.fleck) t.fleck.visible = d < 260;
+			if (t.sitzGitter) for (const g of t.sitzGitter) g.visible = d < 240;
 			if (t.autosFern) for (const g of t.autosFern) g.visible = d < this.Q.autoWeit;
 			// Gelände feiner oder gröber zeichnen, je nach Abstand (höchstens eine Kachel je Durchgang)
 			if (!umgebaut && this.geladen && t.boden && this.bodenStufe(t, px, pz) !== t.stufe) { this.formeBoden(t, this.bodenStufe(t, px, pz)); umgebaut = true; }
@@ -313,6 +342,7 @@ export class Welt {
 		this.baueLaternen(t);
 		this.parkautos?.baueKachel(t, d.autos);
 		this.sonder?.baueKachel(t);
+		this.baueSitze(t, d.sitze); // nach Häusern, Autos und Sonderbauten: was dort im Weg stünde, entfällt
 		this.scene.add(t.gruppe);
 		t.daten = null; this.ziel = this.scene; this.akt = null;
 		this.poolAlt = true; this.grasAlt = true;
@@ -759,6 +789,78 @@ export class Welt {
 		S.lichtSchein = new THREE.PointsMaterial({ map: T.schein, color: 0xffc27a, size: 2.6, sizeAttenuation: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false, visible: false });
 		S.lichtFleck.userData.geteilt = S.lichtSchein.userData.geteilt = true;
 		S.fleckGeo = new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2); S.fleckGeo.userData.geteilt = true;
+		this.baueSitzFormen();
+	}
+	// Parkbank (Holzlatten, Metallfüße), Bank ohne Lehne, Picknicktisch, Wartehäuschen und Haltestellenschild: je eine Form aus
+	// Kästen mit Farbe je Ecke, ein gemeinsames Material ohne Bild und ohne Glühen (nachts nur vom Mond-/Himmelslicht beleuchtet).
+	// Eigene Maße: Blick der sitzenden Person = +z, Füße reichen 0,3 m in den Boden (am Hang schwebt nichts).
+	baueSitzFormen() {
+		const S = this.S, holz = [0x9c6b3f, 0x8f6038, 0xa57446], metall = 0x2b2e30, stahl = 0x8d979b;
+		const form = teile => {
+			const lp = [], ln = [], lc = [];
+			for (const [g, hex] of teile) { const n = g.index ? g.toNonIndexed() : g, c = F(hex); lp.push(...n.attributes.position.array); ln.push(...n.attributes.normal.array); for (let i = 0; i < n.attributes.position.count; i++) lc.push(c.r, c.g, c.b); g.dispose(); }
+			const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(ln, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(lc, 3));
+			geo.computeBoundingSphere(); geo.userData.geteilt = true; return geo;
+		};
+		// Kasten: Breite (x), Höhe (y), Tiefe (z), Mitte; kipp = Neigung um die Querachse (Lehne)
+		const k = (b, h, t, x, y, z, hex, kipp = 0) => { const g = new THREE.BoxGeometry(b, h, t); if (kipp) g.rotateX(kipp); g.translate(x, y, z); return [g, hex]; };
+		const fuss = (x, tief0, tief1, lehne) => { // Seitenteil einer Bank: Füße, Träger unter dem Sitz, mit Lehne auch Armlehne und Lehnenstütze
+			const a = [k(0.05, SITZ_HOCH + 0.27, 0.05, x, (SITZ_HOCH - 0.33) / 2, tief1 - 0.03, metall), k(0.05, 0.04, tief1 - tief0, x, SITZ_HOCH - 0.045, (tief0 + tief1) / 2, metall)];
+			if (lehne) a.push(k(0.05, 1.22, 0.05, x, 0.31, tief0 - 0.02, metall, -0.14), k(0.05, 0.2, 0.05, x, SITZ_HOCH + 0.1, tief1 - 0.03, metall), k(0.06, 0.035, tief1 - tief0 + 0.04, x, SITZ_HOCH + 0.2, (tief0 + tief1) / 2 - 0.02, metall));
+			else a.push(k(0.05, SITZ_HOCH + 0.27, 0.05, x, (SITZ_HOCH - 0.33) / 2, tief0 + 0.03, metall));
+			return a;
+		};
+		const latten = (breit, z0, z1, zahl, y = SITZ_HOCH - 0.0175) => Array.from({ length: zahl }, (_, n) => { const w = (z1 - z0) / zahl; return k(breit, 0.035, w - 0.02, 0, y, z0 + w * (n + 0.5), holz[n % 3]); });
+		S.sitzGeo = {
+			bank: form([...latten(1.8, -0.2, 0.22, 4), ...[0, 1, 2].map(n => k(1.8, 0.1, 0.03, 0, SITZ_HOCH + 0.2 + n * 0.135, -0.245 - n * 0.02, holz[(n + 1) % 3], -0.14)), ...fuss(-0.74, -0.2, 0.22, true), ...fuss(0.74, -0.2, 0.22, true)]),
+			bankOhne: form([...latten(1.6, -0.2, 0.2, 4), ...fuss(-0.64, -0.2, 0.2, false), ...fuss(0.64, -0.2, 0.2, false)]),
+			tisch: form([...latten(1.8, -0.38, 0.38, 4, 0.75), ...latten(1.8, -0.8, -0.52, 2), ...latten(1.8, 0.52, 0.8, 2),
+				...[-0.62, 0.62].flatMap(x => [k(0.07, 0.07, 1.6, x, SITZ_HOCH - 0.07, 0, holz[1]), k(0.07, 1.06, 0.07, x, 0.2, -0.27, holz[1], 0.2), k(0.07, 1.06, 0.07, x, 0.2, 0.27, holz[1], -0.2), k(0.07, 0.06, 0.7, x, 0.7, 0, holz[1])])]),
+			// Wartehäuschen 3,5 × 1,5 m, vorn offen: Pflasterplatte, vier Pfosten, Rückwand und Seiten (unten Blech, oben helle Scheibe), Dach, Bank
+			haus: form([k(3.7, 0.36, 1.8, 0, -0.14, 0, 0x9a9790), ...[-1.69, 1.69].flatMap(x => [k(0.08, 2.6, 0.08, x, 1.0, -0.72, metall), k(0.08, 2.6, 0.08, x, 1.0, 0.6, metall)]),
+				k(3.3, 0.8, 0.04, 0, 0.55, -0.72, 0x5f6e74), k(3.3, 1.2, 0.03, 0, 1.55, -0.72, 0xb4c9d0), k(3.3, 0.05, 0.05, 0, 0.95, -0.72, metall),
+				...[-1.69, 1.69].flatMap(x => [k(0.04, 0.8, 1.24, x, 0.55, -0.06, 0x5f6e74), k(0.03, 1.2, 1.24, x, 1.55, -0.06, 0xb4c9d0)]),
+				k(3.8, 0.09, 1.95, 0, 2.34, 0.05, 0x3a3f42, 0.05), k(3.8, 0.12, 0.05, 0, 2.3, 1.0, 0x2f6b3c),
+				...latten(2.5, -0.56, -0.2, 3), ...[-1.1, 0, 1.1].map(x => k(0.05, SITZ_HOCH + 0.1, 0.05, x, SITZ_HOCH / 2 - 0.08, -0.38, stahl))]),
+			// Haltestellenschild: Mast, gelbe Scheibe mit grünem Rand und grünem H (beidseitig, quer zur Straße), Fahrplankasten
+			schild: form([[new THREE.CylinderGeometry(0.03, 0.03, 3.0, 8).translate(0, 1.2, 0), stahl],
+				[new THREE.CylinderGeometry(0.27, 0.27, 0.02, 20).rotateZ(Math.PI / 2).translate(0, 2.42, 0), 0x1f7a3a], [new THREE.CylinderGeometry(0.225, 0.225, 0.034, 20).rotateZ(Math.PI / 2).translate(0, 2.42, 0), 0xf2c200],
+				k(0.044, 0.24, 0.045, 0, 2.42, -0.075, 0x1f7a3a), k(0.044, 0.24, 0.045, 0, 2.42, 0.075, 0x1f7a3a), k(0.044, 0.045, 0.15, 0, 2.42, 0, 0x1f7a3a),
+				k(0.05, 0.42, 0.32, 0.03, 1.45, 0, 0xe8e8e2), k(0.06, 0.46, 0.36, 0.02, 1.45, 0, metall)]),
+		};
+		S.sitz = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.05 }); S.sitz.userData.geteilt = true;
+	}
+	// Sitzgelegenheiten einer Kachel: je Art ein Sammelgitter (höchstens 5 Zeichenaufrufe, meist 0–2), Sitzpunkte für
+	// sitzplaetzeImUmkreis(), Sperrflächen für blockiert() (klein: Bank, Tisch, Wände des Wartehäuschens; Schild = Mast).
+	baueSitze(t, liste) {
+		t.sitze = [];
+		if (!liste || !liste.length) return;
+		const w = this, m = new THREE.Matrix4(), q = new THREE.Quaternion(), ort = new THREE.Vector3(), eins = new THREE.Vector3(1, 1, 1);
+		t.sitzGitter = [];
+		SITZ_ART.forEach((A, art) => {
+			const da = liste.filter(s => s[3] === art && !this.blockiert(s[0], s[1], 0.3)); // nicht in Häuser, Sonderbauten oder geparkte Autos
+			if (!da.length) return;
+			const g = new THREE.InstancedMesh(this.S.sitzGeo[A.name], this.S.sitz, da.length);
+			da.forEach((s, n) => {
+				const x = s[0], z = s[1], r = s[2] * Math.PI / 180, sin = Math.sin(r), cos = Math.cos(r);
+				let y = this.hoehe(x, z);
+				if (art === 3) for (const [a, b] of [[-1.7, -0.7], [1.7, -0.7], [-1.7, 0.7], [1.7, 0.7]]) y = Math.max(y, this.hoehe(x + a * cos + b * sin, z - a * sin + b * cos) - 0.12); // Platte am Hang nicht eingraben
+				m.compose(ort.set(x, y, z), q.setFromAxisAngle(OBEN, r), eins); g.setMatrixAt(n, m);
+				for (const [a, b, gedreht] of A.sitze) t.sitze.push({ x: x + a * cos + b * sin, y: y + SITZ_HOCH + (art === 3 ? 0.04 : 0), z: z - a * sin + b * cos, richtung: Math.atan2(gedreht ? -sin : sin, gedreht ? -cos : cos), art: A.art, geschaetzt: !!s[4] });
+				if (art === 4) t.staemme.push([x, z]);
+				for (const [x0, z0, x1, z1, hoch] of A.sperre) {
+					const ring = [];
+					for (const [a, b] of [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]) ring.push(x + a * cos + b * sin, z - a * sin + b * cos);
+					const box = [Math.min(ring[0], ring[2], ring[4], ring[6]), Math.min(ring[1], ring[3], ring[5], ring[7]), Math.max(ring[0], ring[2], ring[4], ring[6]), Math.max(ring[1], ring[3], ring[5], ring[7])];
+					const eintrag = { f: [ring], box, oben: y + hoch, kachel: t.nr, sitz: A.name };
+					for (let cx = Math.floor((box[0] - 2) / 20); cx <= Math.floor((box[2] + 2) / 20); cx++) for (let cz = Math.floor((box[1] - 2) / 20); cz <= Math.floor((box[3] + 2) / 20); cz++) {
+						const key = cx + ',' + cz; if (!w.zellen.has(key)) w.zellen.set(key, []); w.zellen.get(key).push(eintrag); t.zellen.add(key);
+					}
+				}
+			});
+			g.castShadow = true; g.receiveShadow = true; g.computeBoundingSphere();
+			t.sitzGitter.push(g); this.ziel.add(g);
+		});
 	}
 
 	// ---------- Boden: Gelände der Kachel, darauf das Luftbild mit feiner Körnung ----------

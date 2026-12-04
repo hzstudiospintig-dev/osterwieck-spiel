@@ -5,7 +5,7 @@ const el = id => document.getElementById(id);
 const RADIUS = 56;      // so weit lässt sich der Knauf auslenken (Pixel)
 const TOTZONE = 0.18;   // kleine Auslenkungen zählen nicht, damit die Figur nicht von allein losläuft
 
-export function starteTouch({ einAus, zumStart, platzWechsel }) {
+export function starteTouch({ einAus, zumStart, platzWechsel, fahrzeuge }) {
 	const t = { aktiv: false, x: 0, y: 0, rennen: false, bremse: false, hand: false, hoch: false, runter: false, finger: null };
 	const basis = el('knueppel'), knauf = el('knauf');
 	let mitteX = 0, mitteY = 0;
@@ -54,6 +54,7 @@ export function starteTouch({ einAus, zumStart, platzWechsel }) {
 	knopf('tRennen', b => { t.rennen = !t.rennen; b.classList.toggle('an', t.rennen); });               // antippen = an/aus
 	knopf('tStart', zumStart);
 	knopf('tFahrer', platzWechsel);
+	knopf('tFz', fahrzeuge);                                                                              // Fahrzeug-Menü auf/zu
 	const halte = (id, name) => knopf(id, b => { t[name] = true; b.classList.add('an'); }, b => { t[name] = false; b.classList.remove('an'); });
 	halte('tBremse', 'bremse'); halte('tHand', 'hand'); // Auto: Fußbremse (alle Räder) und Handbremse (Hinterräder, zum Driften)
 	halte('tHoch', 'hoch'); halte('tRunter', 'runter'); // Hubschrauber: halten = steigen / sinken
