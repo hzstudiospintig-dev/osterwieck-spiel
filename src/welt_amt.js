@@ -10,6 +10,7 @@ import { Sky } from 'three/addons/objects/Sky.js';
 // Startpunkt: Aral-Tankstelle, Lüttgenröder Straße 1 (OSM-Knoten 243883066, 51.96867 N, 10.69978 O), Spielkoordinaten x Osten, z Süden
 export const START = { x: -898, z: -142 };
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { ParkAutos } from './welt_parkautos.js';
 
 // ---------- kleine Helfer ----------
 // Zufall, der für dasselbe Haus immer gleich ausfällt (damit alle Mitspieler dieselbe Stadt sehen).
@@ -84,11 +85,13 @@ const LATERNE_HOCH = 4.9; // Höhe des Leuchtenkopfs über dem Boden
 // Was je Qualitätsstufe dazukommt: baumNah = Umkreis mit echten Baummodellen (dahinter flache Baumbilder),
 // baumZahl = höchstens so viele Modelle, gras = Umkreis der Grasbüschel, grasZahl, fein = so nah wird das Gelände
 // alle 2,5 m gezeichnet (dahinter 5 m, ab 320 m 10 m), korn = bis dahin liegt die feine Körnung über dem Luftbild.
+// Geparkte Autos (welt_parkautos.js): autoNah = Umkreis mit schönen Modellen, autoZahl = höchstens so viele davon,
+// autoWeit = bis dahin sind die einfachen Autos einer Kachel zu sehen.
 const FEINHEIT = {
-	minimal: { baumNah: 0, baumZahl: 0, gras: 0, grasZahl: 0, fein: -1, korn: 0, busch: 180 },
-	niedrig: { baumNah: 0, baumZahl: 0, gras: 0, grasZahl: 0, fein: -1, korn: 30, busch: 220 },
-	mittel: { baumNah: 40, baumZahl: 70, gras: 17, grasZahl: 1100, fein: 45, korn: 50, busch: 280 },
-	hoch: { baumNah: 80, baumZahl: 220, gras: 30, grasZahl: 3200, fein: 120, korn: 75, busch: 380 },
+	minimal: { baumNah: 0, baumZahl: 0, gras: 0, grasZahl: 0, fein: -1, korn: 0, busch: 180, autoNah: 0, autoZahl: 0, autoWeit: 130 },
+	niedrig: { baumNah: 0, baumZahl: 0, gras: 0, grasZahl: 0, fein: -1, korn: 30, busch: 220, autoNah: 0, autoZahl: 0, autoWeit: 200 },
+	mittel: { baumNah: 40, baumZahl: 70, gras: 17, grasZahl: 1100, fein: 45, korn: 50, busch: 280, autoNah: 45, autoZahl: 36, autoWeit: 300 },
+	hoch: { baumNah: 80, baumZahl: 220, gras: 30, grasZahl: 3200, fein: 120, korn: 75, busch: 380, autoNah: 110, autoZahl: 120, autoWeit: 600 },
 };
 
 let aktuelleWelt = null;
@@ -149,6 +152,7 @@ export class Welt {
 		this.altstadt = d.altstadt || [0, -240];
 		this.baueLicht();
 		this.baueStoffe();
+		this.parkautos = new ParkAutos(this); // geparkte Autos aus dem Luftbild
 		await this.ladeBaeume();
 		// weite Fläche außen herum, damit der Rand nicht ins Leere fällt
 		const aussen = new THREE.Mesh(new THREE.PlaneGeometry(30000, 30000), new THREE.MeshStandardMaterial({ color: 0x6f8752, roughness: 1 }));
@@ -170,6 +174,7 @@ export class Welt {
 		this.U.kam.value.copy(kam);
 		// Baummodelle und Grasbüschel wandern mit der Kamera mit
 		if (this.poolAlt || Math.hypot(kam.x - this.poolOrt.x, kam.z - this.poolOrt.z) > 5) this.fuelleBaumPool();
+		this.parkautos?.update(kam);
 		this.camera.getWorldDirection(this._ziel); this._ziel.y = 0;
 		if (this._ziel.lengthSq() > 1e-6) this._ziel.normalize();
 		const gx = kam.x + this._ziel.x * this.Q.gras * 0.55, gz = kam.z + this._ziel.z * this.Q.gras * 0.55;
@@ -200,7 +205,7 @@ export class Welt {
 		this.weit = q.weit; this.fein = q.schatten >= 2048;
 		this.Q = FEINHEIT[q.name] || (q.schatten >= 4096 ? FEINHEIT.hoch : q.schatten >= 2048 ? FEINHEIT.mittel : q.schatten > 0 ? FEINHEIT.niedrig : FEINHEIT.minimal);
 		this.U.korn.value = this.Q.korn;
-		this.poolAlt = true; this.grasAlt = true;
+		this.poolAlt = true; this.grasAlt = true; if (this.parkautos) this.parkautos.alt = true;
 		if (this.scene.fog) { this.scene.fog.far = q.weit * 1.05; this.scene.fog.near = q.weit * 0.45; }
 	}
 
@@ -237,6 +242,7 @@ export class Welt {
 			if (t.buesche) t.buesche.visible = d < this.Q.busch;
 			if (t.masten) t.masten.visible = d < 300;
 			if (t.fleck) t.fleck.visible = d < 260;
+			if (t.autosFern) for (const g of t.autosFern) g.visible = d < this.Q.autoWeit;
 			// Gelände feiner oder gröber zeichnen, je nach Abstand (höchstens eine Kachel je Durchgang)
 			if (!umgebaut && this.geladen && t.boden && this.bodenStufe(t, px, pz) !== t.stufe) { this.formeBoden(t, this.bodenStufe(t, px, pz)); umgebaut = true; }
 		}
@@ -271,6 +277,7 @@ export class Welt {
 		this.baueWege(d);
 		this.baueGruen(d);
 		this.baueLaternen(t);
+		this.parkautos?.baueKachel(t, d.autos);
 		this.scene.add(t.gruppe);
 		t.daten = null; this.ziel = this.scene; this.akt = null;
 		this.poolAlt = true; this.grasAlt = true;
@@ -288,7 +295,7 @@ export class Welt {
 		});
 		for (const k of t.zellen) { const rest = this.zellen.get(k)?.filter(e => e.kachel !== t.nr); if (rest?.length) this.zellen.set(k, rest); else this.zellen.delete(k); }
 		this.kacheln.delete(t.nr);
-		this.poolAlt = true; this.grasAlt = true;
+		this.poolAlt = true; this.grasAlt = true; if (this.parkautos) this.parkautos.alt = true;
 	}
 
 	// Geländehöhe: aus der geladenen Kachel (alle 2,5 m ein Wert), sonst aus dem groben Raster (alle 50 m).
@@ -310,15 +317,21 @@ export class Welt {
 	bereit(x = 0, z = 0) {
 		if (!this.index) return false;
 		const ci = Math.floor(x / this.K), cj = Math.floor(z / this.K);
+		let fehlt = false;
 		for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
-			if (this.gibtEs(i, j) && this.kacheln.get(nr(i, j))?.zustand !== 'da') return false;
+			if (!this.gibtEs(i, j)) continue;
+			const t = this.kacheln.get(nr(i, j));
+			// Fehlt eine der neun Kacheln ganz (kleine Sichtweite, Kamera steht woanders), wird sie hier angefordert –
+			// sonst wartet der Spielstart auf den Stufen minimal/niedrig ewig auf die Kachel schräg hinter der Kamera.
+			if (!t && this.unterwegs < 6) this.hole(i, j);
+			if (t?.zustand !== 'da') fehlt = true;
 		}
-		return true;
+		return !fehlt;
 	}
 	laedt() { return !this.geladen || this.unterwegs > 0 || this.bauSchlange.length > 0; }
 	quellen() { return this.quellenText || ''; }
 
-	// Steht an (x, z) ein Haus, ein Baumstamm oder ein Laternenmast im Weg? r = Abstand, den man halten muss.
+	// Steht an (x, z) ein Haus, ein geparktes Auto, ein Baumstamm oder ein Laternenmast im Weg? r = Abstand, den man halten muss.
 	blockiert(x, z, r = 0.35) {
 		const zelle = this.zellen.get(Math.floor(x / 20) + ',' + Math.floor(z / 20));
 		if (zelle) for (const haus of zelle) {
