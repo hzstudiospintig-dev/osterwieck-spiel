@@ -61,10 +61,11 @@ export function starteTouch({ einAus, zumStart, platzWechsel, fahrzeuge }) {
 
 	// Welche Knöpfe gerade passen: zu Fuß „Rennen“, am Steuer „Bremse“ und „Handbremse“, im Heli „Steigen/Sinken“,
 	// als Mitfahrer „Fahrer“ (wenn der Fahrersitz frei ist).
-	// lage: { drin: im Fahrzeug, nah: Fahrzeug in Reichweite, lenkt: am Steuer, heli, fahrerFrei }
-	t.zeige = ({ drin, nah, lenkt, heli, fahrerFrei }) => {
-		el('tEin').textContent = drin ? 'Aussteigen' : 'Einsteigen';
-		el('tEin').classList.toggle('matt', !drin && !nah);
+	// lage: { drin: im Fahrzeug, nah: Fahrzeug in Reichweite, lenkt: am Steuer, heli, fahrerFrei,
+	//         sitz: 'sitzt' = sitzt auf einer Bank, 'frei' = freier Sitzplatz in Reichweite, '' = nichts }
+	t.zeige = ({ drin, nah, lenkt, heli, fahrerFrei, sitz }) => {
+		el('tEin').textContent = drin ? 'Aussteigen' : sitz === 'sitzt' ? 'Aufstehen' : sitz === 'frei' && !nah ? 'Hinsetzen' : 'Einsteigen';
+		el('tEin').classList.toggle('matt', !drin && !nah && !sitz);
 		el('tRennen').hidden = drin; el('tStart').hidden = drin;
 		el('tBremse').hidden = el('tHand').hidden = !(drin && lenkt && !heli);
 		el('tHoch').hidden = el('tRunter').hidden = !(drin && lenkt && heli);

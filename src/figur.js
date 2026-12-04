@@ -171,6 +171,12 @@ export function baueFigur(lookRoh) {
 		innen.add(huefte); beine.push({ huefte, knie, fuss, seite });
 	}
 
+	// Oberkörper (alles außer den Beinen) in eine eigene Gruppe mit Drehpunkt an der Hüfte: So kann er sich beim
+	// Hinsetzen vorbeugen, ohne dass die Beine mitkippen.
+	const ober = new THREE.Group(); ober.position.y = 0.93;
+	for (const teil of [...innen.children]) if (!beine.some(b => b.huefte === teil)) { teil.position.y -= 0.93; ober.add(teil); }
+	innen.add(ober);
+
 	// Auf die gewählte Körpergröße bringen (Grundfigur 1,80 m).
 	const groesse = Number(look.groesse) / 100;
 	innen.scale.setScalar(groesse / 1.8);
@@ -184,6 +190,7 @@ export function baueFigur(lookRoh) {
 		if (laeuft) phase += dt * (3.2 + tempo * 1.35);
 		const kraft = laeuft ? Math.min(1, 0.45 + tempo / 7) : 0;
 		const ziel = (teil, achse, wert, flink = 14) => { teil.rotation[achse] += (wert - teil.rotation[achse]) * Math.min(1, dt * flink); };
+		ziel(ober, 'x', 0);
 		for (const b of beine) {
 			const p = phase + (b.seite > 0 ? 0 : Math.PI);
 			ziel(b.huefte, 'x', -Math.sin(p) * 0.62 * kraft);
@@ -203,15 +210,27 @@ export function baueFigur(lookRoh) {
 	// Sitzhaltung im Fahrzeug: Beine weg (stecken in der Karosserie), Arme nach vorn; am Steuer höher.
 	// Die Füße der Figur liegen bei y = 0, die Hüfte bei 0,92 × (Körpergröße / 1,80).
 	function sitze(an, lenkt = false) {
-		for (const b of beine) b.huefte.visible = !an;
-		innen.position.y = 0; innen.rotation.x = 0;
+		for (const b of beine) { b.huefte.visible = !an; b.huefte.rotation.x = b.knie.rotation.x = b.fuss.rotation.x = 0; }
+		innen.position.y = 0; innen.rotation.x = 0; ober.rotation.x = 0;
 		for (const a of arme) {
 			a.schulter.rotation.x = an ? (lenkt ? -1.1 : -0.4) : 0;
 			a.ellbogen.rotation.x = an ? (lenkt ? -0.4 : -1.0) : -0.12;
 		}
 	}
 
-	return { gruppe, bewege, sitze, groesse, look };
+	// Sitzhaltung auf einer Bank, stufenlos: g = 0 (steht) bis 1 (sitzt). Oberschenkel gehen nach vorn in die Waagerechte,
+	// Unterschenkel bleiben senkrecht, die Hände legen sich auf die Oberschenkel. Unterwegs (Hocke) beugt sich der
+	// Oberkörper vor, im Sitzen lehnt er leicht zurück. Die Höhe der Figur setzt main.js (Hüfte sinkt um eine Oberschenkellänge).
+	function sitzeAuf(g, dt = 1) {
+		const flink = Math.min(1, dt * 22), w = g * Math.PI / 2;
+		const ziel = (teil, wert) => { teil.rotation.x += (wert - teil.rotation.x) * flink; };
+		for (const b of beine) { ziel(b.huefte, -w); ziel(b.knie, w); ziel(b.fuss, 0); }
+		for (const a of arme) { ziel(a.schulter, -0.5 * g); ziel(a.ellbogen, -0.12 - 0.6 * g); }
+		ziel(ober, Math.sin(Math.PI * g) * 0.5 - 0.07 * g);
+		innen.position.y = 0; innen.rotation.x = 0;
+	}
+
+	return { gruppe, bewege, sitze, sitzeAuf, groesse, look };
 }
 
 // Namensschild über dem Kopf (für Mitspieler).

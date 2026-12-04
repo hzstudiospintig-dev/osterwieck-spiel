@@ -63,7 +63,9 @@ let platz = null;                   // Hubschrauber-Landeplatz
 let spuren = null;                  // Reifenspuren und Drift-Rauch (fahrzeuge/spuren.js)
 const netz = new Netz();
 // imAuto = Kennung des Fahrzeugs, in dem ich sitze (-1 = zu Fuß) · sitz = mein Platz darin (0 = Fahrer/Pilot)
-const ich = { id: 'gastgeber', name: 'Spieler', look: null, figur: null, pos: new V3(), blick: 0, tempo: 0, vy: 0, imAuto: -1, sitz: -1, start: new V3(), amBoden: true };
+// bank = Sitzen auf einer Bank (null = nicht), siehe „Hinsetzen“
+const ich = { id: 'gastgeber', name: 'Spieler', look: null, figur: null, pos: new V3(), blick: 0, tempo: 0, vy: 0, imAuto: -1, sitz: -1, start: new V3(), amBoden: true, bank: null };
+let sitzplaetze = null;             // Funktion der Welt: Sitzplätze im Umkreis (nur die Welt aus Amtsdaten hat welche)
 const andere = new Map();           // Kennung → Mitspieler
 let starts = [];                    // freie Startplätze (nur beim Gastgeber)
 let wartende = [];                  // Beitritte, die ankamen, bevor die Welt stand
@@ -266,7 +268,8 @@ async function starteWelt() {
 		const { Welt } = await import('./welt_google.js');
 		welt = new Welt(scene, camera, renderer, await ladeSchluessel());
 	} else {
-		const { Welt } = await import('./welt_amt.js');
+		const { Welt, sitzplaetzeImUmkreis } = await import('./welt_amt.js');
+		sitzplaetze = sitzplaetzeImUmkreis || null;
 		welt = new Welt(scene, camera, renderer, { sonne, himmelLicht });
 		el('lade').hidden = false;
 		welt.qualitaet(STUFEN[stufe]);
@@ -367,6 +370,7 @@ function setzeMichAb() {
 }
 
 function setzeAuf(p) {
+	ich.bank = null; // wer saß, steht sofort
 	const g = grund.boden(p.x, p.z, 0, 3000);
 	ich.pos.set(p.x, g ? g.y : p.y, p.z); ich.vy = 0;
 }
@@ -400,6 +404,7 @@ function laufe(dt) {
 
 // Springen (Leertaste, am Controller A tippen oder X): rund 0,7 m hoch, nur vom Boden aus.
 function springe() {
+	if (ich.bank) { if (zustand === 'spiel') steheAuf(); return; }
 	if (zustand === 'spiel' && ich.imAuto < 0 && ich.amBoden) { ich.vy = 5.6; ich.amBoden = false; }
 }
 
@@ -431,11 +436,72 @@ function sitzVon(id) {
 	return null;
 }
 
+// ---------- Hinsetzen (Bank, Picknicktisch, Wartehäuschen) ----------
+// Ablauf in ich.bank.g von 0 (steht) bis 1 (sitzt): erst mit dem Rücken vor den Platz treten (Anteil SITZ.gehen),
+// dann über die Hocke absetzen. Aufstehen läuft denselben Weg rückwärts. Die Kamera bleibt frei.
+const SITZ = { weit: 1.8, dauer: 0.75, gehen: 0.4 };   // Reichweite in Metern, Dauer in Sekunden
+const SITZ_NAME = { bank: 'Bank', picknick: 'Picknicktisch', haltestelle: 'Wartehäuschen' };
+const weich = t => t * t * (3 - 2 * t);
+const sitzStufe = g => weich(Math.max(0, (g - SITZ.gehen) / (1 - SITZ.gehen))); // Anteil der Sitzhaltung (0 = steht noch)
+
+// Der nächste freie Sitzplatz in Reichweite. Ein Platz ist besetzt, wenn dort schon ein Mitspieler sitzt.
+function naechsterSitz() {
+	if (!sitzplaetze || !ich.amBoden) return null;
+	for (const p of sitzplaetze(ich.pos.x, ich.pos.z, SITZ.weit)) {
+		if (Math.abs(p.y - ich.pos.y) > 1.5) continue;
+		let frei = true;
+		for (const s of andere.values()) if (s.bank && Math.hypot(s.bank.x - p.x, s.bank.z - p.z) < 0.3) { frei = false; break; }
+		if (frei) return p;
+	}
+	return null;
+}
+
+function setzeHin(ort) {
+	const k = ich.figur.groesse / 1.8, s = Math.sin(ort.richtung), c = Math.cos(ort.richtung);
+	// Hüfte 10 cm hinter der Sitzmitte, Füße eine Oberschenkellänge (vor) davor; y = Höhe der Figur im Sitzen
+	ich.bank = { ort, g: 0, ziel: 1, s, c, vor: 0.42 * k, hx: ort.x - s * 0.1, hz: ort.z - c * 0.1, y: ort.y - 0.835 * k,
+		von: { x: ich.pos.x, y: ich.pos.y, z: ich.pos.z, blick: ich.blick } };
+	ich.vy = 0;
+}
+
+function steheAuf() {
+	const b = ich.bank; if (!b || !b.ziel) return;
+	b.ziel = 0;
+	if (b.g < SITZ.gehen) return; // noch auf dem Weg zum Platz: einfach zurück
+	// Wohin? Vor den Platz, sonst dahinter (Picknicktisch), sonst dorthin, wo man vorher stand.
+	for (const d of [0.75, -0.75, 1.1]) {
+		const x = b.ort.x + b.s * d, z = b.ort.z + b.c * d, g = grund.boden(x, z, b.von.y, 60);
+		if (g && Math.abs(g.y - b.von.y) < 0.8 && !grund.blockiert(x, z, 0.35)) { b.von = { x, y: g.y, z, blick: b.ort.richtung }; return; }
+	}
+}
+
+// Läuft statt laufe(), solange ich.bank gesetzt ist.
+function sitze(dt) {
+	const b = ich.bank, st = steuer();
+	if (b.ziel && b.g >= 1 && Math.hypot(st.vor, st.quer) > 0.35) steheAuf(); // loslaufen = aufstehen
+	// Sitzt dort schon jemand (beide haben gleichzeitig gedrückt)? Dann weicht, wer die größere Kennung hat.
+	if (b.ziel) for (const s of andere.values()) if (s.bank && s.id < ich.id && Math.hypot(s.bank.x - b.ort.x, s.bank.z - b.ort.z) < 0.3) { steheAuf(); kurzTipp('Der Platz ist besetzt.'); break; }
+	b.g = THREE.MathUtils.clamp(b.g + (b.ziel ? dt : -dt) / SITZ.dauer, 0, 1);
+	const a = weich(Math.min(1, b.g / SITZ.gehen)), e = sitzStufe(b.g), w = e * Math.PI / 2;
+	// Füße: vom Standpunkt vor den Platz. Beim Absetzen wandert die Hüfte nach hinten und unten, die Füße bleiben stehen.
+	const rueck = b.vor * (1 - Math.sin(w));
+	ich.pos.set(b.von.x + (b.hx + b.s * b.vor - b.von.x) * a - b.s * (b.vor - rueck), b.von.y + (b.y - b.von.y) * (1 - Math.cos(w)), b.von.z + (b.hz + b.c * b.vor - b.von.z) * a - b.c * (b.vor - rueck));
+	ich.blick = zumWinkel(b.von.blick, b.ort.richtung, a);
+	ich.tempo = b.g > 0 && b.g < SITZ.gehen ? 2.5 : 0; ich.vy = 0; ich.amBoden = true;
+	ich.figur.gruppe.position.copy(ich.pos);
+	ich.figur.gruppe.rotation.y = ich.blick;
+	if (e > 0) ich.figur.sitzeAuf(e, dt); else ich.figur.bewege(dt, ich.tempo);
+	if (!b.ziel && b.g <= 0) ich.bank = null; // steht wieder
+}
+
 // Taste E / Knopf: einsteigen (freier Platz: Fahrersitz zuerst, sonst Mitfahrer) oder aussteigen.
+// Ohne Fahrzeug in Reichweite: auf den nächsten freien Sitzplatz setzen; wer sitzt, steht auf.
 function einAus() {
 	if (zustand !== 'spiel') return;
+	if (ich.bank) { steheAuf(); return; }
 	if (ich.imAuto < 0) {
-		const a = naechstesAuto(); if (!a) return;
+		const a = naechstesAuto();
+		if (!a) { const p = naechsterSitz(); if (p) setzeHin(p); return; }
 		if (allein()) { const s = a.plaetze.indexOf(null); a.plaetze[s] = ich.id; steigeEin(a.id, s); }
 		else { netz.sende({ t: 'ein', i: a.id }); einstiegWunsch = a.id; einstiegZeit = performance.now(); } // der Gastgeber vergibt den Platz
 	} else {
@@ -462,7 +528,7 @@ function nimmPlatz(s) {
 }
 
 function steigeEin(i, s = 0) {
-	ich.imAuto = i; einstiegWunsch = -1;
+	ich.imAuto = i; einstiegWunsch = -1; ich.bank = null;
 	nimmPlatz(s);
 	kam.versatz = 0; kam.neig = Math.max(kam.neig, 0.36); el('tacho').hidden = false;
 }
@@ -700,7 +766,7 @@ function holeAnderen(id, name, look) {
 	const figur = baueFigur(k); figur.gruppe.add(baueSchatten(0.95, 0.95)); figur.gruppe.visible = false; mitSchatten(figur.gruppe);
 	const schild = baueSchild(n); schild.visible = false;
 	scene.add(figur.gruppe, schild);
-	s = { id, name: n, kText, figur, schild, pos: s?.pos || new V3(), ziel: s?.ziel || new V3(), blick: s?.blick || 0, zielBlick: s?.zielBlick || 0, tempo: 0, imAuto: -1, da: s?.da || false, zuletzt: performance.now() };
+	s = { id, name: n, kText, figur, schild, pos: s?.pos || new V3(), ziel: s?.ziel || new V3(), blick: s?.blick || 0, zielBlick: s?.zielBlick || 0, tempo: 0, imAuto: -1, da: s?.da || false, zuletzt: performance.now(), bank: s?.bank || null, sitzGrad: s?.sitzGrad || 0 };
 	andere.set(id, s);
 	return s;
 }
@@ -719,6 +785,8 @@ function setzeStand(s, m) {
 	s.ziel.set(zahl(m.p[0]), zahl(m.p[1]), zahl(m.p[2]));
 	s.zielBlick = zahl(m.r); s.tempo = THREE.MathUtils.clamp(zahl(m.a), 0, 10);
 	s.imAuto = Number.isInteger(m.v) && fz(m.v) ? m.v : -1;
+	// si = Sitzplatz (x, z), auf dem der Spieler sitzt oder sich gerade hinsetzt
+	s.bank = s.imAuto < 0 && Array.isArray(m.si) && m.si.length === 2 && m.si.every(Number.isFinite) ? { x: m.si[0], z: m.si[1] } : null;
 	if (!s.da) { s.pos.copy(s.ziel); s.blick = s.zielBlick; s.da = true; }
 }
 
@@ -732,12 +800,16 @@ function bewegeAndere(dt) {
 		setzeFigur(s.figur, sitz?.a || null, sitz?.s);
 		s.schild.visible = true;
 		if (sitz) { // Namensschilder der Insassen übereinander
+			s.sitzGrad = 0;
 			const p = sitz.a.gruppe.position; s.schild.position.set(p.x, p.y + sitz.a.schildHoehe + sitz.s * 0.3, p.z);
 		} else {
 			const zuFuss = s.imAuto < 0;
 			s.figur.gruppe.visible = zuFuss;
 			s.figur.gruppe.position.copy(s.pos); s.figur.gruppe.rotation.y = s.blick;
-			if (zuFuss) s.figur.bewege(dt, s.tempo);
+			// Sitzen: Ort und Drehung kommen wie beim Laufen übers Netz, die Haltung läuft hier im selben Takt mit.
+			s.sitzGrad = THREE.MathUtils.clamp(s.sitzGrad + (s.bank ? dt : -dt) / SITZ.dauer, 0, 1);
+			const e = sitzStufe(s.sitzGrad);
+			if (zuFuss) { if (e > 0) s.figur.sitzeAuf(e, dt); else s.figur.bewege(dt, s.tempo); }
 			s.schild.position.set(s.pos.x, s.pos.y + s.figur.groesse + 0.32, s.pos.z);
 		}
 	}
@@ -830,10 +902,11 @@ function funke(jetzt) {
 	if (!netz.aktiv || jetzt - letzterFunk < 60) return;
 	letzterFunk = jetzt;
 	const meinStand = { p: [r2(ich.pos.x), r2(ich.pos.y), r2(ich.pos.z)], r: r2(ich.blick), a: r2(ich.tempo), v: ich.imAuto };
+	if (ich.bank?.ziel) meinStand.si = [r2(ich.bank.ort.x), r2(ich.bank.ort.z)]; // ich sitze (oder setze mich gerade) auf diesem Platz
 	if (netz.istGastgeber) {
 		if (!netz.leitungen.size) return;
 		const sp = [{ id: ich.id, n: ich.name, k: ich.look, ...meinStand }];
-		for (const s of andere.values()) if (s.da) sp.push({ id: s.id, n: s.name, k: JSON.parse(s.kText), p: [r2(s.ziel.x), r2(s.ziel.y), r2(s.ziel.z)], r: r2(s.zielBlick), a: s.tempo, v: s.imAuto });
+		for (const s of andere.values()) if (s.da) sp.push({ id: s.id, n: s.name, k: JSON.parse(s.kText), p: [r2(s.ziel.x), r2(s.ziel.y), r2(s.ziel.z)], r: r2(s.zielBlick), a: s.tempo, v: s.imAuto, ...(s.bank ? { si: [s.bank.x, s.bank.z] } : null) });
 		// i = Kennung · geholte Fahrzeuge zusätzlich: k = Art, o = wer es geholt hat
 		netz.rundruf({ t: 'w', sp, au: autos.map(a => ({ i: a.id, ...(a.gespawnt ? { k: a.art, o: a.besitzer } : null), ...(a.fahrer && a.fahrer !== ich.id ? a.lageZiel() : a.lage()), pl: a.plaetze })) });
 	} else {
@@ -868,7 +941,7 @@ function zeigeAn(jetzt) {
 	const zeile = (text, klasse) => { const d = document.createElement('div'); d.textContent = text; if (klasse) d.className = klasse; liste.appendChild(d); };
 	zeile(ich.name + ' (du)', 'ich');
 	for (const s of andere.values()) zeile(s.name);
-	let tipp = dauerTipp, nah = null;
+	let tipp = dauerTipp, nah = null, sitzNah = null;
 	const drin = fz(ich.imAuto);
 	// Hinweise passend zum Eingabegerät: Controller-Knopf, Taste oder (am Handy) nur der Text
 	const mitPad = pad.aktiv, nurText = touch.aktiv && !mitPad;
@@ -882,11 +955,16 @@ function zeigeAn(jetzt) {
 			else if (!tipp && ich.sitz === 0 && drin.amBoden) tipp = mitPad ? 'RT: abheben' : nurText ? 'Steigen halten zum Abheben' : 'Leertaste: abheben';
 		}
 		if (!tipp && ich.sitz > 0 && !drin.plaetze[0]) tipp = nurText ? (drin.istHeli ? 'Pilotensitz ist frei' : 'Fahrersitz ist frei') : (mitPad ? 'X' : 'F') + (drin.istHeli ? ': auf den Pilotensitz' : ': auf den Fahrersitz');
+	} else if (ich.bank) {
+		if (!tipp && !nurText && ich.bank.ziel && ich.bank.g >= 1) tipp = (mitPad ? 'Y' : 'E') + ': Aufstehen';
 	} else {
 		nah = naechstesAuto();
 		if (nah && !tipp) tipp = (nurText ? '' : (mitPad ? 'Y' : 'E') + ': einsteigen (') + nah.spec.name + (nah.fahrer ? ', als Mitfahrer' : '') + (nurText ? '' : ')');
+		// Kein Fahrzeug in Reichweite: freier Sitzplatz in der Nähe?
+		if (!nah) sitzNah = naechsterSitz();
+		if (sitzNah && !tipp) tipp = nurText ? (SITZ_NAME[sitzNah.art] || 'Sitzplatz') : (mitPad ? 'Y' : 'E') + ': Hinsetzen';
 	}
-	touch.zeige({ drin: !!drin, nah: !!nah, lenkt: ich.sitz === 0, heli: !!drin?.istHeli, fahrerFrei: !!drin && !drin.plaetze[0] });
+	touch.zeige({ drin: !!drin, nah: !!nah, lenkt: ich.sitz === 0, heli: !!drin?.istHeli, fahrerFrei: !!drin && !drin.plaetze[0], sitz: ich.bank ? 'sitzt' : sitzNah ? 'frei' : '' });
 	if (MESSEN) el('mess').textContent = fps + ' Bilder/s · ' + rechenMs.toFixed(1) + ' ms · Stufe ' + STUFEN[stufe].name;
 	if (!tipp && Math.hypot(ich.pos.x, ich.pos.z) > welt.radius - 40) tipp = 'Rand der Spielwelt.';
 	el('tipp').textContent = tipp;
@@ -945,7 +1023,8 @@ function bild(jetzt) {
 				a.fahre(dt, { gas: s.gas, brems: s.brems, stopp: s.stopp, vor: s.vor, lenk: s.quer, handbremse: s.handbremse, hupe: s.hupe, hoch: s.hoch }, grund);
 			}
 			ich.pos.copy(a.pos); ich.tempo = 0;
-		} else laufe(dt);
+		} else if (ich.bank) sitze(dt);
+		else laufe(dt);
 		halteImFeld();
 		if (einstiegWunsch >= 0 && jetzt - einstiegZeit > 1500) einstiegWunsch = -1;
 		for (const a of autos) {
@@ -975,4 +1054,4 @@ function bild(jetzt) {
 requestAnimationFrame(bild);
 
 // Zum Prüfen in der Browser-Konsole: window.spiel
-window.spiel = { ich, autos, fz, SPAWN, auswahl, holeFahrzeug, andere, netz, kam, tasten, touch, pad, steuer, get spuren() { return spuren; }, camera, scene, platzWechsel, setzeFahrzeugLicht, get platz() { return platz; }, get stufe() { return STUFEN[stufe].name; }, get welt() { return welt; }, get tageszeit() { return tageszeit; }, get zustand() { return zustand; }, get fps() { return fps; }, get rechenMs() { return rechenMs; }, einAus };
+window.spiel = { ich, autos, fz, SPAWN, auswahl, holeFahrzeug, andere, netz, kam, tasten, touch, pad, steuer, get spuren() { return spuren; }, camera, scene, platzWechsel, setzeFahrzeugLicht, get platz() { return platz; }, get stufe() { return STUFEN[stufe].name; }, get welt() { return welt; }, get tageszeit() { return tageszeit; }, get zustand() { return zustand; }, get sitzplaetze() { return sitzplaetze; }, SITZ, get fps() { return fps; }, get rechenMs() { return rechenMs; }, einAus };
