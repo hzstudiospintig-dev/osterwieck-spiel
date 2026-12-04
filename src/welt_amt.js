@@ -6,6 +6,9 @@
 // Daten baut werkzeug/baue_stadt.py. Koordinaten: x = Osten, y = Höhe, z = Süden. Ursprung = Kreuzung an der Ilse.
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
+
+// Startpunkt: Aral-Tankstelle, Lüttgenröder Straße 1 (OSM-Knoten 243883066, 51.96867 N, 10.69978 O), Spielkoordinaten x Osten, z Süden
+export const START = { x: -898, z: -142 };
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 // ---------- kleine Helfer ----------
@@ -151,8 +154,9 @@ export class Welt {
 		const aussen = new THREE.Mesh(new THREE.PlaneGeometry(30000, 30000), new THREE.MeshStandardMaterial({ color: 0x6f8752, roughness: 1 }));
 		aussen.rotation.x = -Math.PI / 2; aussen.position.y = Math.min(...d.grob.h) / 100 - 3; aussen.receiveShadow = true; this.scene.add(aussen);
 		// die Kacheln rund um die Mitte müssen stehen, bevor es losgeht
-		this.pflege(0, 0, true);
-		await new Promise(fertig => { const warte = () => { this.pflege(0, 0, true); this.baueNaechste(); if (this.bereit(0, 0)) fertig(); else setTimeout(warte, 30); }; warte(); });
+		const S = START; this.start = START;
+		this.pflege(S.x, S.z, true);
+		await new Promise(fertig => { const warte = () => { this.pflege(S.x, S.z, true); this.baueNaechste(); if (this.bereit(S.x, S.z)) fertig(); else setTimeout(warte, 30); }; warte(); });
 		this.geladen = true;
 	}
 
@@ -342,7 +346,7 @@ export class Welt {
 		return !!haus && (!haus.oben || y < haus.oben);
 	}
 
-	// Stellplätze am Straßenrand nahe der Mitte: [{x, y, z, richtung}]. Erst Autos, dann Startpunkte für Spieler.
+	// Stellplätze am Straßenrand nahe dem Startpunkt (Aral-Tankstelle): [{x, y, z, richtung}]. Erst Autos, dann Startpunkte für Spieler.
 	stellplaetze(anzahl) {
 		const kandidaten = [];
 		const wege = []; for (const t of this.kacheln.values()) if (t.zustand === 'da') wege.push(...t.wege);
@@ -351,13 +355,13 @@ export class Welt {
 			const p = w.p;
 			for (let i = 0; i < p.length - 2; i += 2) {
 				const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], l = Math.hypot(dx, dz);
-				if (l < 9 || Math.hypot(p[i], p[i + 1]) > 320) continue;
+				if (l < 9 || Math.hypot(p[i] - START.x, p[i + 1] - START.z) > 320) continue;
 				for (let s = 5; s < l - 4; s += 8) {
 					const rx = -dz / l, rz = dx / l; // quer zur Straße
 					const seite = (kandidaten.length % 2) ? 1 : -1;
 					const x = p[i] + dx / l * s + rx * seite * (w.b / 2 - 1.05), z = p[i + 1] + dz / l * s + rz * seite * (w.b / 2 - 1.05);
-					const d = Math.hypot(x, z);
-					if (d < 22 || d > 260 || this.blockiert(x, z, 2.4)) continue;
+					const d = Math.hypot(x - START.x, z - START.z);
+					if (d < 10 || d > 260 || this.blockiert(x, z, 2.4)) continue;
 					kandidaten.push({ x, z, d, richtung: Math.atan2(dx * -seite, dz * -seite), fuss: [x + rx * seite * 2.2, z + rz * seite * 2.2] });
 				}
 			}

@@ -234,7 +234,7 @@ function richteWeltEin() {
 	if (plaetze.length < 8 && !welt.stellplaetze) plaetze = welt.sucheFlaechen(0, 0, 14, 180, 5, 7);
 	// Notfall: einfach im Kreis um die Mitte verteilen
 	for (let i = 0; plaetze.length < 8 && i < 40; i++) {
-		const w = i * 2.4, r = 8 + i * 3, x = Math.sin(w) * r, z = Math.cos(w) * r, g = welt.boden(x, z, 0, 3000);
+		const w = i * 2.4, r = 8 + i * 3, x = (welt.start?.x || 0) + Math.sin(w) * r, z = (welt.start?.z || 0) + Math.cos(w) * r, g = welt.boden(x, z, 0, 3000);
 		if (g) plaetze.push({ x, y: g.y, z });
 	}
 	const pkws = autos.filter(a => !a.istHeli);
@@ -248,6 +248,15 @@ function richteWeltEin() {
 	for (const a of autos) if (a.istHeli && hg) a.stelle(LANDEPLATZ.x, hg.y, LANDEPLATZ.z, LANDEPLATZ.drehung);
 	starts = plaetze.slice(pkws.length);
 	if (!starts.length) starts = [{ x: plaetze[0].x + 3, y: plaetze[0].y, z: plaetze[0].z }];
+	// Spieler starten direkt an der Aral-Tankstelle (welt.start), je 2,5 m versetzt; besetzte/verbaute Punkte fallen weg
+	if (welt.start) {
+		const S = welt.start, vorn = [];
+		for (let i = 0; i < 12; i++) {
+			const x = S.x + (i % 4) * 2.5 - 3.75, z = S.z + Math.floor(i / 4) * 2.5 - 2.5, g = welt.boden(x, z, 0, 3000);
+			if (g && !welt.blockiert(x, z, 0.6)) vorn.push({ x, y: g.y, z });
+		}
+		starts = vorn.concat(starts);
+	}
 	const s = starts[0]; ich.start.set(s.x, s.y, s.z);
 	setzeMichAb();
 	for (const w of wartende) begruesse(w.id, w.m);
