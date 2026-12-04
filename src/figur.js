@@ -200,7 +200,18 @@ export function baueFigur(lookRoh) {
 		rumpf.scale.y = 1 + (laeuft ? 0 : Math.sin(ruhe * 1.6) * 0.008); // Atmen im Stand
 	}
 
-	return { gruppe, bewege, groesse, look };
+	// Sitzhaltung im Fahrzeug: Beine weg (stecken in der Karosserie), Arme nach vorn; am Steuer höher.
+	// Die Füße der Figur liegen bei y = 0, die Hüfte bei 0,92 × (Körpergröße / 1,80).
+	function sitze(an, lenkt = false) {
+		for (const b of beine) b.huefte.visible = !an;
+		innen.position.y = 0; innen.rotation.x = 0;
+		for (const a of arme) {
+			a.schulter.rotation.x = an ? (lenkt ? -1.1 : -0.4) : 0;
+			a.ellbogen.rotation.x = an ? (lenkt ? -0.4 : -1.0) : -0.12;
+		}
+	}
+
+	return { gruppe, bewege, sitze, groesse, look };
 }
 
 // Namensschild über dem Kopf (für Mitspieler).

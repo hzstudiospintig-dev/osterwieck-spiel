@@ -62,9 +62,10 @@
 <div id="hud" hidden>
   <div id="oben">
     <div id="raum"></div>
+    <div id="uhr" hidden></div>
     <div id="spieler"></div>
   </div>
-  <div id="tacho" hidden><span id="kmh">0</span><small>km/h</small></div>
+  <div id="tacho" hidden><span id="kmh">0</span><small>km/h</small><span id="hoehe" hidden></span></div>
   <div id="tipp"></div>
   <div id="dreh">Handy quer halten: mehr Übersicht</div>
   <div id="mess" hidden></div>
@@ -74,10 +75,13 @@
     <button id="tEin" type="button">Einsteigen</button>
     <button id="tRennen" type="button">Rennen</button>
     <button id="tBremse" type="button" hidden>Bremse</button>
+    <button id="tHoch" type="button" hidden>Steigen</button>
+    <button id="tRunter" type="button" hidden>Sinken</button>
+    <button id="tFahrer" type="button" hidden>Fahrer</button>
     <button id="tStart" type="button" aria-label="Zurück zum Start">&#8634;</button>
   </div>
   <div id="hilfe">
-    <b>WASD</b> laufen / fahren · <b>Maus ziehen</b> umsehen · <b>Mausrad</b> Kamera näher/weiter · <b>Shift</b> rennen · <b>E</b> ein-/aussteigen · <b>Leertaste</b> Handbremse · <b>R</b> zurück zum Start
+    <b>WASD</b> laufen / fahren · <b>Maus ziehen</b> umsehen · <b>Mausrad</b> Kamera näher/weiter · <b>Shift</b> rennen · <b>E</b> ein-/aussteigen (auch als Mitfahrer) · <b>F</b> auf den Fahrersitz · <b>Leertaste</b> Handbremse · <b>L</b> Fahrzeuglicht · <b>R</b> zurück zum Start · <b>Hubschrauber:</b> W/S vor/zurück, A/D drehen, Leertaste steigen, Shift sinken
   </div>
 </div>
 

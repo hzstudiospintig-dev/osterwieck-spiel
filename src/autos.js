@@ -34,7 +34,7 @@ function kennzeichen(text) {
 }
 
 // Seitenprofil (z = vorn/hinten, y = hoch) zu einem Körper der Breite b aufziehen.
-function profilKoerper(punkte, b, material, rund = 0.04) {
+export function profilKoerper(punkte, b, material, rund = 0.04) {
 	const form = new THREE.Shape();
 	punkte.forEach((p, i) => {
 		if (p.bogen) form.absarc(p.z, p.y, p.r, Math.PI, 0, true); // Radkasten
@@ -53,7 +53,8 @@ export function baueAuto(spec) {
 	const L = f.L, v = L / 2, h = -L / 2;
 	const zVorn = v - f.vorn, zHinten = h + f.hinten; // Achsen
 	const lack = new THREE.MeshStandardMaterial({ color: spec.farbe, roughness: 0.32, metalness: 0.35 });
-	const glas = new THREE.MeshStandardMaterial({ color: 0x0c1116, roughness: 0.12, metalness: 0.6 });
+	// Getöntes Glas, durchsichtig genug, dass man die Insassen sitzen sieht
+	const glas = new THREE.MeshStandardMaterial({ color: 0x0c1116, roughness: 0.12, metalness: 0.6, transparent: true, opacity: 0.6 });
 	const schwarz = new THREE.MeshStandardMaterial({ color: 0x111214, roughness: 0.9 });
 	const gruppe = new THREE.Group();
 
@@ -103,9 +104,20 @@ export function baueAuto(spec) {
 		const griff2 = griff.clone(); griff2.position.z = zMitte - 0.45; gruppe.add(griff2);
 	}
 
-	// Lichter, Kühlergrill, Kennzeichen
-	const weiss = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3cc, emissiveIntensity: 0.7, roughness: 0.2 });
-	const rot = new THREE.MeshStandardMaterial({ color: 0xa30d0d, emissive: 0xd01010, emissiveIntensity: 0.55, roughness: 0.3 });
+	// Innenraum: dunkler Boden auf Höhe der Fensterkante, Sitzlehnen. Plätze: Fahrer (links), Beifahrer, hinten links, rechts, Mitte.
+	const innen = new THREE.Mesh(new THREE.BoxGeometry(BREITE - 0.36, 0.02, zA - zHeck - 0.2), schwarz);
+	innen.position.set(0, 0.957, (zA + zHeck) / 2); gruppe.add(innen);
+	const zSitzVorn = zDachVorn - 0.33, zSitzHinten = zDachVorn - 1.0;
+	const sitze = [{ x: 0.37, z: zSitzVorn }, { x: -0.37, z: zSitzVorn }, { x: 0.42, z: zSitzHinten }, { x: -0.42, z: zSitzHinten }, { x: 0, z: zSitzHinten }];
+	for (const o of sitze.slice(0, 4)) {
+		const lehne = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.36, 0.07), schwarz);
+		lehne.position.set(o.x * (o.z === zSitzHinten ? 0.9 : 1), 1.13, o.z - 0.17); gruppe.add(lehne);
+	}
+
+	// Lichter, Kühlergrill, Kennzeichen. Scheinwerfer und Rücklichter leuchten über setzeFahrzeugLicht() (unten).
+	const weiss = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3cc, emissiveIntensity: LICHT_AUS.vorn, roughness: 0.2 });
+	const rot = new THREE.MeshStandardMaterial({ color: 0xa30d0d, emissive: 0xd01010, emissiveIntensity: LICHT_AUS.hinten, roughness: 0.3 });
+	const licht = { vorn: [weiss], hinten: [rot], ort: new THREE.Vector3(0, 0.7, v + 0.15), ziel: new THREE.Vector3(0, -0.6, v + 22) };
 	for (const seite of [-1, 1]) {
 		const sw = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.12, 0.08), weiss);
 		sw.position.set(seite * 0.6, 0.66, v - 0.07); sw.rotation.x = -0.5; gruppe.add(sw);
@@ -135,7 +147,42 @@ export function baueAuto(spec) {
 	}
 
 	gruppe.add(baueSchatten(BREITE + 1.0, L + 1.0));
-	return { gruppe, raeder, vorderraeder, radstand: zVorn - zHinten, laenge: L, zVorn, zHinten };
+	return { gruppe, raeder, vorderraeder, radstand: zVorn - zHinten, laenge: L, zVorn, zHinten, sitze, licht };
+}
+
+// ---------- Fahrzeuglicht (Schnittstelle für Tag und Nacht) ----------
+// Jedes Fahrzeug (Auto, Heli) hat fahrzeug.licht = { vorn: [Material], hinten: [Material], ort, ziel }.
+// setzeFahrzeugLicht(true) lässt Scheinwerfer und Rücklichter aller Fahrzeuge leuchten (nur das Material glüht,
+// das kostet nichts). Ein einziger echter Lichtkegel (SpotLight) hängt am eigenen bzw. nächsten Fahrzeug:
+// pflegeFahrzeugLicht() einmal pro Bild. Mehr echte Lichter wären fürs Handy zu teuer.
+export const LICHT_AUS = { vorn: 0.15, hinten: 0.12 };   // Glühen der Lampen bei Licht aus
+export const LICHT_AN = { vorn: 4, hinten: 2.4, kegel: 900 }; // … bei Licht an; kegel = Stärke des SpotLights (Candela)
+const fahrzeuge = new Set();
+let lichtAn = false, strahler = null;
+
+function schalte(f, an) {
+	for (const m of f.licht.vorn) m.emissiveIntensity = an ? LICHT_AN.vorn : LICHT_AUS.vorn;
+	for (const m of f.licht.hinten) m.emissiveIntensity = an ? LICHT_AN.hinten : LICHT_AUS.hinten;
+}
+export function registriereFahrzeug(f) { fahrzeuge.add(f); schalte(f, lichtAn); }
+// Licht aller Fahrzeuge an oder aus. Standard: aus.
+export function setzeFahrzeugLicht(an) {
+	lichtAn = !!an;
+	for (const f of fahrzeuge) schalte(f, lichtAn);
+	if (strahler && !lichtAn) strahler.intensity = 0;
+}
+export function fahrzeugLichtAn() { return lichtAn; }
+// Einmal pro Bild: hängt den echten Lichtkegel an dieses Fahrzeug (null = keins in der Nähe).
+// Das SpotLight entsteht erst beim ersten Einschalten und bleibt dann in der Szene (Stärke 0 statt entfernen,
+// sonst müsste die Grafikkarte bei jedem Wechsel alle Oberflächen neu übersetzen).
+export function pflegeFahrzeugLicht(fahrzeug) {
+	if (!lichtAn || !fahrzeug) { if (strahler) strahler.intensity = 0; return; }
+	if (!strahler) { strahler = new THREE.SpotLight(0xfff2d6, 0, 80, 0.55, 0.6, 1.5); strahler.castShadow = false; }
+	if (strahler.parent !== fahrzeug.gruppe) {
+		fahrzeug.gruppe.add(strahler, strahler.target);
+		strahler.position.copy(fahrzeug.licht.ort); strahler.target.position.copy(fahrzeug.licht.ziel);
+	}
+	strahler.intensity = LICHT_AN.kegel;
 }
 
 const V_MAX = 47;      // m/s ≈ 170 km/h
@@ -153,10 +200,17 @@ export class Auto {
 		scene.add(this.gruppe);
 		this.pos = new THREE.Vector3();
 		this.richtung = 0; this.tempo = 0; this.lenkung = 0; this.nick = 0; this.wank = 0;
-		this.fahrer = null;      // Spieler-Kennung oder null
+		this.sitze = this.modell.sitze; this.sitzY = 0.5;      // Sitzplätze im Auto (Hüfthöhe der Sitzenden)
+		this.plaetze = this.sitze.map(() => null);             // wer wo sitzt (Spieler-Kennung oder null), Platz 0 = Fahrer
+		this.ausstieg = 1.7; this.reichweite = 4.2; this.kamAbstand = 9; this.kamHoehe = 1.3; this.schildHoehe = 2.0;
+		this.licht = this.modell.licht;
+		registriereFahrzeug(this);
 		this.zielPos = null; this.zielQuat = new THREE.Quaternion(); // für ferngesteuerte Autos
 		this.schild = null;
 	}
+
+	get fahrer() { return this.plaetze[0]; }
+	set fahrer(id) { this.plaetze[0] = id || null; }
 
 	stelle(x, y, z, richtung = 0) {
 		this.pos.set(x, y, z); this.richtung = richtung; this.tempo = 0; this.nick = 0; this.wank = 0;

@@ -52,9 +52,12 @@ button.haupt, #beitreten { background: var(--akzent); color: #1a1205; border: 0;
 /* Anzeige im Spiel */
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
 #oben { position: absolute; top: 12px; left: 12px; display: grid; gap: 8px; max-width: 320px; }
-#raum, #spieler, #hilfe, #tipp, #tacho { background: var(--flaeche); border: 1px solid var(--rand);
+#raum, #uhr, #spieler, #hilfe, #tipp, #tacho { background: var(--flaeche); border: 1px solid var(--rand);
   border-radius: 10px; padding: 8px 12px; font-size: 13px; }
 #raum { pointer-events: auto; }
+/* Uhrzeit im Spiel (echte Zeit in Osterwieck) */
+#uhr { justify-self: start; font-variant-numeric: tabular-nums; }
+#uhr[hidden] { display: none; }
 #raum button { margin-left: 8px; background: #2b3a49; color: var(--text); border: 0; border-radius: 6px;
   padding: 4px 9px; font: inherit; cursor: pointer; }
 #raum b { letter-spacing: 0.12em; color: var(--akzent); }
@@ -64,9 +67,10 @@ button.haupt, #beitreten { background: var(--akzent); color: #1a1205; border: 0;
 #hilfe b { color: var(--text); }
 #tipp { position: absolute; left: 50%; bottom: 18vh; transform: translateX(-50%); font-size: 16px; }
 #tipp:empty { display: none; }
-#tacho { position: absolute; right: 16px; bottom: 44px; font-size: 34px; font-weight: 700;
+#tacho { position: absolute; right: 16px; bottom: 76px; font-size: 34px; font-weight: 700;
   font-variant-numeric: tabular-nums; min-width: 120px; text-align: right; }
 #tacho small { font-size: 13px; font-weight: 400; color: var(--leise); margin-left: 6px; }
+#hoehe { display: block; font-size: 14px; font-weight: 400; color: var(--leise); }
 
 /* Datenquelle: muss immer sichtbar bleiben */
 #quellen { position: fixed; right: 8px; bottom: 6px; z-index: 30; font-size: 11px; color: #fff;
@@ -112,7 +116,7 @@ button.haupt, #beitreten { background: var(--akzent); color: #1a1205; border: 0;
 body.touch #touch { display: block; }
 body.touch #hilfe { display: none; }
 body.touch #oben { top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); gap: 5px; max-width: 46vw; }
-body.touch #raum, body.touch #spieler { padding: 5px 9px; font-size: 12px; }
+body.touch #raum, body.touch #uhr, body.touch #spieler { padding: 5px 9px; font-size: 12px; }
 body.touch #raum button { padding: 6px 10px; }
 body.touch #tipp { bottom: auto; top: max(8px, env(safe-area-inset-top)); font-size: 13px; padding: 5px 10px; }
 body.touch #tacho { top: max(8px, env(safe-area-inset-top)); right: calc(64px + env(safe-area-inset-right)); bottom: auto;
@@ -135,6 +139,11 @@ body.touch #mess { top: auto; bottom: 16px; }
 #tEin { width: 84px; height: 84px; right: calc(22px + env(safe-area-inset-right)); bottom: calc(96px + env(safe-area-inset-bottom)); }
 #tEin:not(.matt) { background: rgba(255, 176, 46, 0.85); color: #1a1205; border-color: var(--akzent); }
 #tRennen, #tBremse { width: 72px; height: 72px; right: calc(112px + env(safe-area-inset-right)); bottom: calc(26px + env(safe-area-inset-bottom)); }
+#tHoch, #tRunter { width: 72px; height: 72px; right: calc(112px + env(safe-area-inset-right)); }
+#tHoch { bottom: calc(104px + env(safe-area-inset-bottom)); }
+#tRunter { bottom: calc(22px + env(safe-area-inset-bottom)); }
+#tFahrer { width: 72px; height: 72px; right: calc(112px + env(safe-area-inset-right)); bottom: calc(26px + env(safe-area-inset-bottom)); }
+body.touch #hoehe { font-size: 11px; }
 #touch #tStart { width: 44px; height: 44px; right: calc(10px + env(safe-area-inset-right)); top: max(8px, env(safe-area-inset-top)); font-size: 22px; }
 @media (orientation: portrait) {
   body.touch #tipp { top: 132px; }

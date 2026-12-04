@@ -5,8 +5,8 @@ const el = id => document.getElementById(id);
 const RADIUS = 56;      // so weit lässt sich der Knauf auslenken (Pixel)
 const TOTZONE = 0.18;   // kleine Auslenkungen zählen nicht, damit die Figur nicht von allein losläuft
 
-export function starteTouch({ einAus, zumStart }) {
-	const t = { aktiv: false, x: 0, y: 0, rennen: false, bremse: false, finger: null };
+export function starteTouch({ einAus, zumStart, platzWechsel }) {
+	const t = { aktiv: false, x: 0, y: 0, rennen: false, bremse: false, hoch: false, runter: false, finger: null };
 	const basis = el('knueppel'), knauf = el('knauf');
 	let mitteX = 0, mitteY = 0;
 
@@ -54,12 +54,23 @@ export function starteTouch({ einAus, zumStart }) {
 	knopf('tRennen', b => { t.rennen = !t.rennen; b.classList.toggle('an', t.rennen); });               // antippen = an/aus
 	knopf('tBremse', b => { t.bremse = true; b.classList.add('an'); }, b => { t.bremse = false; b.classList.remove('an'); }); // halten
 	knopf('tStart', zumStart);
+	knopf('tFahrer', platzWechsel);
+	const halte = (id, name) => knopf(id, b => { t[name] = true; b.classList.add('an'); }, b => { t[name] = false; b.classList.remove('an'); });
+	halte('tHoch', 'hoch'); halte('tRunter', 'runter'); // Hubschrauber: halten = steigen / sinken
 
-	// Welche Knöpfe gerade passen: zu Fuß „Rennen“, im Auto „Bremse“.
-	t.zeige = (imAuto, autoNah) => {
-		el('tEin').textContent = imAuto ? 'Aussteigen' : 'Einsteigen';
-		el('tEin').classList.toggle('matt', !imAuto && !autoNah);
-		el('tRennen').hidden = imAuto; el('tBremse').hidden = !imAuto; el('tStart').hidden = imAuto;
+	// Welche Knöpfe gerade passen: zu Fuß „Rennen“, am Steuer „Bremse“, im Heli „Steigen/Sinken“,
+	// als Mitfahrer „Fahrer“ (wenn der Fahrersitz frei ist).
+	// lage: { drin: im Fahrzeug, nah: Fahrzeug in Reichweite, lenkt: am Steuer, heli, fahrerFrei }
+	t.zeige = ({ drin, nah, lenkt, heli, fahrerFrei }) => {
+		el('tEin').textContent = drin ? 'Aussteigen' : 'Einsteigen';
+		el('tEin').classList.toggle('matt', !drin && !nah);
+		el('tRennen').hidden = drin; el('tStart').hidden = drin;
+		el('tBremse').hidden = !(drin && lenkt && !heli);
+		el('tHoch').hidden = el('tRunter').hidden = !(drin && lenkt && heli);
+		el('tFahrer').hidden = !(drin && !lenkt && fahrerFrei);
+		el('tFahrer').textContent = heli ? 'Pilot' : 'Fahrer';
+		if (!(drin && lenkt && heli)) { t.hoch = t.runter = false; el('tHoch').classList.remove('an'); el('tRunter').classList.remove('an'); }
+		if (!(drin && lenkt && !heli)) { t.bremse = false; el('tBremse').classList.remove('an'); }
 	};
 
 	// Der Browser soll die Seite nicht selbst zoomen oder verschieben (iPhone: Zwei-Finger-Geste).
