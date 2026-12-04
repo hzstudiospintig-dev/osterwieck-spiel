@@ -112,7 +112,7 @@ const blicke = new Map();           // Zeiger-Nummer → letzte Stelle
 let kneif = 0;                      // letzter Abstand der zwei Zoom-Finger
 canvas.addEventListener('pointerdown', e => {
 	try { canvas.setPointerCapture(e.pointerId); } catch { /* geht auch ohne */ }
-	if (e.pointerType === 'touch') { touch.aktiviere(); pad.ruhe(); if (touch.nimm(e)) return; }
+	if (e.pointerType === 'touch') { touch.aktiviere(); pad.ruhe(); if (!tuning.offen && touch.nimm(e)) return; } // Tuning offen: jeder Finger dreht die Vorschau
 	// PC: ein Klick fängt die Maus (Zeiger verschwindet, Umsehen ohne Gedrückthalten wie in GTA); Esc gibt sie frei
 	if (e.pointerType === 'mouse' && zustand === 'spiel' && document.pointerLockElement !== canvas && canvas.requestPointerLock && !tuning.offen) {
 		try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch { /* Browser ohne Mausfang: Ziehen geht weiter */ }
@@ -148,6 +148,7 @@ canvas.addEventListener('wheel', e => {
 	kam.zoom = THREE.MathUtils.clamp(kam.zoom * (e.deltaY > 0 ? 1.15 : 1 / 1.15), 0.6, 14);
 }, { passive: false });
 function dreheKamera(dx, dy) {
+	if (tuning.offen) { tuning.drehe(-dx * 0.007, dy * 0.004); return; } // Tuning-Vorschau: Ziehen dreht um das Auto
 	if (ich.imAuto >= 0) kam.versatz -= dx * 0.005; else kam.gier -= dx * 0.005;
 	kam.neig = THREE.MathUtils.clamp(kam.neig + dy * 0.004, -0.12, 1.35);
 	kam.mausZeit = performance.now();
@@ -186,7 +187,7 @@ function bedieneController(dt, jetzt) {
 		if (pad.gedrueckt(KNOPF.HOCH)) tuning.bewege(0, -1);
 		if (pad.gedrueckt(KNOPF.RUNTER)) tuning.bewege(0, 1);
 		if (pad.gedrueckt(KNOPF.A) || pad.gedrueckt(KNOPF.B) || pad.gedrueckt(KNOPF.MENUE)) tuning.schliesse();
-		if (pad.rx || pad.ry) { kam.versatz -= pad.rx * dt * 2.6; kam.neig = THREE.MathUtils.clamp(kam.neig + pad.ry * dt * 1.6, -0.12, 1.35); kam.mausZeit = jetzt; }
+		if (pad.rx || pad.ry) tuning.drehe(-pad.rx * dt * 2.6, pad.ry * dt * 1.6); // rechter Stick dreht die Vorschau
 		return;
 	}
 	if (auswahl.offen) {
@@ -815,6 +816,7 @@ function empfangeStoss(m, von) {
 // Mit einem Auto langsam auf die leuchtende Fläche am Autohaus fahren: Das Menü geht auf. Jede Änderung gilt sofort
 // für das gefahrene Auto, geht an den Gastgeber (der verteilt sie mit dem Weltstand) und wird als Vorlage gemerkt.
 const tuning = starteTuning({
+	scene,
 	beiAenderung: t => {
 		const a = fz(ich.imAuto); if (!a || a.istHeli || ich.sitz !== 0) return;
 		a.setzeTuning(t); merkeVorlage(t);
@@ -840,6 +842,7 @@ const kZiel = new V3(), kRicht = new V3();
 function fuehreKamera(dt, jetzt) {
 	let soll;
 	const a = fz(ich.imAuto);
+	if (tuning.offen && a && !a.istHeli) { tuning.kamera(camera, a, dt, jetzt); return; } // Tuning-Menü offen: Vorschau-Kamera aus tuning.js
 	if (a) {
 		// Am Steuer dreht die Kamera von selbst wieder nach hinten; Mitfahrer sehen sich frei um.
 		if (ich.sitz === 0 && jetzt - kam.mausZeit > 1500 && Math.abs(a.tempo) > 1.5) kam.versatz *= 1 - Math.min(1, dt * 2.5);

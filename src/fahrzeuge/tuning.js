@@ -72,8 +72,10 @@ export function merkeVorlage(t) {
 }
 
 // ---------- Die Fläche in der Welt ----------
+let dieGarage = null;               // die eine Garage der Welt: Ihre Tafel wird für die Vorschau im Menü ausgeblendet
 export class Garage {
 	constructor(scene) {
+		dieGarage = this;
 		const O = TUNING_ORT, B = O.halbB * 2, L = O.halbL * 2;
 		this.sin = Math.sin(O.drehung); this.cos = Math.cos(O.drehung);
 		this.gruppe = new THREE.Group();
@@ -156,8 +158,8 @@ export class Garage {
 
 // ---------- Das Menü ----------
 // Zeilen: hoch/runter wählt die Zeile, links/rechts den Wert; Maus und Finger tippen die Felder direkt an.
-// beiAenderung(tuning oder null) nach jeder Änderung · beiZu() nach dem Schließen
-export function starteTuning({ beiAenderung, beiZu }) {
+// beiAenderung(tuning oder null) nach jeder Änderung · beiZu() nach dem Schließen · scene = Szene für das Werkstatt-Licht
+export function starteTuning({ beiAenderung, beiZu, scene }) {
 	const m = { offen: false, zeile: 0, t: { ...SERIE }, zuZeit: 0 };
 	const feld = el('tuMenue'), liste = el('tuListe'), kz = document.createElement('input');
 	const hex = v => '#' + v.toString(16).padStart(6, '0');
@@ -221,7 +223,56 @@ export function starteTuning({ beiAenderung, beiZu }) {
 		el('tuAuto').textContent = name || '';
 		m.offen = true; feld.hidden = false; zeige();
 	};
-	m.schliesse = () => { if (!m.offen) return; kz.blur(); m.offen = false; feld.hidden = true; m.zuZeit = performance.now(); beiZu?.(); };
+	m.schliesse = () => { if (!m.offen) return; kz.blur(); m.offen = false; feld.hidden = true; m.zuZeit = performance.now(); vorschauEnde(); beiZu?.(); };
+
+	// ---------- Vorschau: Solange das Menü offen ist, zeigt die Kamera das Auto im freien Bereich neben/über dem Menü ----------
+	// winkel = Blickwinkel um das Auto (0 = genau von vorn) · neig = Blick von oben · griff = wann zuletzt von Hand gedreht
+	const v = { winkel: 0.7, neig: 0.32, griff: 0, kamera: null, alt: null, frei: null, freiZeit: -1e9, lichter: [] };
+	// Werkstatt-Licht: drei Lampen, die immer in der Szene bleiben (Stärke 0 statt entfernen, sonst baut three.js alle
+	// Materialien neu). [Farbe, Stärke in Candela, seitlicher Winkel zur Kamera, Abstand, Höhe]
+	const LAMPEN = [[0xffffff, 170, 0.55, 6, 7], [0xbfd8ff, 60, -1.9, 5, 3], [0xfff1dc, 60, 3.1, 1.2, 5.5]];
+	if (scene) for (const l of LAMPEN) { const licht = new THREE.PointLight(l[0], 0, 30, 2); licht.castShadow = false; scene.add(licht); v.lichter.push(licht); }
+	// Größtes freies Rechteck neben dem Menü (aus dem DOM gemessen): Hochformat = darüber, Querformat/PC = links daneben
+	const freierBereich = jetzt => {
+		if (v.frei && jetzt - v.freiZeit < 250 && v.frei.W === innerWidth && v.frei.H === innerHeight) return v.frei;
+		const W = innerWidth, H = innerHeight, r = feld.getBoundingClientRect();
+		let b = { x: 0, y: 0, w: W, h: H };
+		if (r.width > 0) {
+			b = { w: 0, h: 0 };
+			for (const k of [{ x: 0, y: 0, w: W, h: r.top }, { x: 0, y: 0, w: r.left, h: H }, { x: r.right, y: 0, w: W - r.right, h: H }, { x: 0, y: r.bottom, w: W, h: H - r.bottom }])
+				if (k.w * k.h > b.w * b.h) b = k;
+			if (b.w < 60 || b.h < 60) b = { x: 0, y: 0, w: W, h: H };
+		}
+		v.frei = { ...b, W, H }; v.freiZeit = jetzt;
+		return v.frei;
+	};
+	// Einmal pro Bild statt der Verfolgerkamera (main.js): a = das Auto
+	m.kamera = (camera, a, dt, jetzt) => {
+		if (!v.kamera) { v.kamera = camera; v.alt = { fov: camera.fov, near: camera.near }; v.winkel = 0.7; v.neig = 0.32; v.griff = 0; v.frei = null; }
+		if (jetzt - v.griff > 2500) v.winkel += dt * 0.22; // dreht langsam von selbst weiter
+		const b = freierBereich(jetzt), FOV = 30, f = b.H / 2 / Math.tan(FOV * Math.PI / 360); // f = Brennweite in Bildpunkten
+		const M = a.modell, r = Math.hypot(M.laenge, M.breite) / 2, hoch = M.hoehe / 2 + 0.25 + r * Math.sin(v.neig);
+		const d = Math.max(r * f / (0.43 * b.w), hoch * f / (0.31 * b.h)); // so weit weg, dass das Auto in den freien Bereich passt
+		const g = a.richtung + v.winkel, cn = Math.cos(v.neig), zx = a.pos.x, zy = a.pos.y + M.hoehe * 0.45, zz = a.pos.z;
+		camera.position.set(zx + Math.sin(g) * cn * d, zy + Math.sin(v.neig) * d, zz + Math.cos(g) * cn * d);
+		camera.lookAt(zx, zy, zz);
+		// Bildmitte in die Mitte des freien Bereichs schieben; alles zwischen Kamera und Auto (Nachbarautos, Tafel) wegschneiden,
+		// aber nur so viel, dass der Boden am unteren Rand des freien Bereichs noch zu sehen ist (bodenTiefe)
+		const unten = Math.atan(b.h / 2 / f), bodenTiefe = (zy - a.pos.y + Math.sin(v.neig) * d) / Math.sin(v.neig + unten) * Math.cos(unten);
+		camera.fov = FOV; camera.near = Math.max(0.4, Math.min(d - r - 0.8, bodenTiefe * 0.94));
+		camera.setViewOffset(b.W, b.H, b.W / 2 - (b.x + b.w / 2), b.H / 2 - (b.y + b.h / 2), b.W, b.H);
+		if (dieGarage) dieGarage.tafel.visible = false; // die Leuchttafel stünde sonst mitten im Bild
+		LAMPEN.forEach((l, i) => { const licht = v.lichter[i]; if (!licht) return; licht.intensity = l[1]; licht.position.set(zx + Math.sin(g + l[2]) * l[3], a.pos.y + l[4], zz + Math.cos(g + l[2]) * l[3]); });
+	};
+	// Von Hand drehen (Ziehen, rechter Stick): dw = um das Auto, dn = höher/tiefer (Bogenmaß)
+	m.drehe = (dw, dn) => { v.winkel += dw; v.neig = Math.max(0.03, Math.min(1.1, v.neig + dn)); v.griff = performance.now(); };
+	function vorschauEnde() {
+		for (const licht of v.lichter) licht.intensity = 0;
+		if (dieGarage) dieGarage.tafel.visible = true;
+		if (!v.kamera) return;
+		v.kamera.fov = v.alt.fov; v.kamera.near = v.alt.near; v.kamera.clearViewOffset(); // clearViewOffset rechnet die Projektion neu
+		v.kamera = null;
+	}
 	// Auswahl verschieben: dy = Zeile, dx = Wert in der Zeile
 	m.bewege = (dx, dy) => {
 		if (dy) { m.zeile = Math.max(0, Math.min(ZEILEN.length - 1, m.zeile + dy)); zeige(); }

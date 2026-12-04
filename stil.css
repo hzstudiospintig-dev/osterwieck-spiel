@@ -217,7 +217,7 @@ body.pad .fzTasten, body.touch .fzTasten, body.touch .fzKarte i { display: none;
 #tuFertig { background: var(--akzent); color: #1a1205; border-color: var(--akzent); font-weight: 600; }
 body.touch #tuMenue .fzHilfe { display: none; }
 @media (max-height: 520px) { #tuMenue { gap: 5px; padding: 7px 9px; } .tuZeile { padding: 3px 6px; } .tuChip { height: 28px; } .tuChip.farbe { width: 28px; min-width: 28px; } }
-@media (orientation: portrait) and (max-width: 620px) { #tuMenue { left: 8px; width: auto; top: auto; max-height: 52vh; } }
+@media (orientation: portrait) and (max-width: 620px) { #tuMenue { left: 8px; width: auto; top: auto; max-height: 48vh; } } /* oben bleibt Platz für die Auto-Vorschau */
 
 /* ---------- Controller ---------- */
 /* Solange ein Controller benutzt wird: Touch-Knöpfe weg, Hilfe zeigt die Controller-Belegung. */
