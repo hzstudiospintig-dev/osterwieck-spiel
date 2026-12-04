@@ -11,6 +11,7 @@ import { Sky } from 'three/addons/objects/Sky.js';
 export const START = { x: -898, z: -142 };
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ParkAutos } from './welt_parkautos.js';
+import { Sonderbauten } from './welt_sonderbauten.js';
 
 // ---------- kleine Helfer ----------
 // Zufall, der für dasselbe Haus immer gleich ausfällt (damit alle Mitspieler dieselbe Stadt sehen).
@@ -147,16 +148,26 @@ export class Welt {
 		const antwort = await fetch('daten/stadt/index.json');
 		if (!antwort.ok) throw new Error('Weltdaten fehlen (daten/stadt/index.json).');
 		const d = await antwort.json();
-		this.index = d; this.K = d.kachel; this.h0 = d.h0; this.radius = d.halb - 30; this.quellenText = d.quellen;
-		this.nK = d.halb / d.kachel; this.nH = Math.round(d.kachel / d.schritt) + 1;
+		this.index = d; this.K = d.kachel; this.h0 = d.h0; this.quellenText = d.quellen;
+		this.nH = Math.round(d.kachel / d.schritt) + 1;
+		// Welche Kacheln es gibt, steht als Liste im Index (Stadt, Ortsteile und die Straßen dazwischen – kein Quadrat mehr).
+		// Ältere Daten ohne Liste: Quadrat ±halb um die Mitte.
+		if (!d.kacheln) { d.kacheln = []; const n = d.halb / d.kachel; for (let i = -n; i < n; i++) for (let j = -n; j < n; j++) d.kacheln.push([i, j]); }
+		this.gibt = new Set(d.kacheln.map(k => nr(k[0], k[1])));
+		const g = d.grob; // grobes Höhenraster über das ganze Gebiet: Ecke (x0, z0), nx × nz Werte
+		if (g.nx === undefined) { g.nx = g.nz = g.n; g.x0 = g.z0 = -d.halb; }
+		// Spielfeldgrenze (main.js: Kreis um die Stadtmitte): reicht bis hinter die fernste Kachel
+		this.radius = Math.max(...d.kacheln.map(k => Math.hypot(Math.max(Math.abs(k[0]), Math.abs(k[0] + 1)), Math.max(Math.abs(k[1]), Math.abs(k[1] + 1))))) * d.kachel + 150;
 		this.altstadt = d.altstadt || [0, -240];
 		this.baueLicht();
 		this.baueStoffe();
 		this.parkautos = new ParkAutos(this); // geparkte Autos aus dem Luftbild
+		this.sonder = new Sonderbauten(this); await this.sonder.lade(); // markante Bauten nach Vorbild (Aral, EDEKA, Baumarkt): welt_sonderbauten.js
 		await this.ladeBaeume();
 		// weite Fläche außen herum, damit der Rand nicht ins Leere fällt
 		const aussen = new THREE.Mesh(new THREE.PlaneGeometry(30000, 30000), new THREE.MeshStandardMaterial({ color: 0x6f8752, roughness: 1 }));
-		aussen.rotation.x = -Math.PI / 2; aussen.position.y = Math.min(...d.grob.h) / 100 - 3; aussen.receiveShadow = true; this.scene.add(aussen);
+		aussen.rotation.x = -Math.PI / 2; aussen.position.y = d.grob.h.reduce((a, b) => Math.min(a, b), Infinity) / 100 - 3; aussen.receiveShadow = true; this.scene.add(aussen);
+		this.baueFernland();
 		// die Kacheln rund um die Mitte müssen stehen, bevor es losgeht
 		const S = START; this.start = START;
 		this.pflege(S.x, S.z, true);
@@ -175,6 +186,7 @@ export class Welt {
 		// Baummodelle und Grasbüschel wandern mit der Kamera mit
 		if (this.poolAlt || Math.hypot(kam.x - this.poolOrt.x, kam.z - this.poolOrt.z) > 5) this.fuelleBaumPool();
 		this.parkautos?.update(kam);
+		this.sonder?.update();
 		this.camera.getWorldDirection(this._ziel); this._ziel.y = 0;
 		if (this._ziel.lengthSq() > 1e-6) this._ziel.normalize();
 		const gx = kam.x + this._ziel.x * this.Q.gras * 0.55, gz = kam.z + this._ziel.z * this.Q.gras * 0.55;
@@ -210,7 +222,27 @@ export class Welt {
 	}
 
 	// ---------- Kacheln laden, bauen, abbauen ----------
-	gibtEs(i, j) { return i >= -this.nK && i < this.nK && j >= -this.nK && j < this.nK; }
+	gibtEs(i, j) { return this.gibt.has(nr(i, j)); }
+	// Land zwischen und neben den Kacheln (Äcker abseits der Orte und Straßen): ein grobes Gelände aus dem 50-m-Raster,
+	// ohne Luftbild. Nur die Felder, die in keiner Kachel liegen – dort schließt es an den Kachelrand an.
+	baueFernland() {
+		const g = this.index.grob, K = this.K, s = g.schritt, pos = [], idx = [], nummer = new Map();
+		const ecke = (a, b) => {
+			const k = b * g.nx + a; let n = nummer.get(k);
+			if (n === undefined) { n = pos.length / 3; nummer.set(k, n); pos.push(g.x0 + a * s, g.h[k] / 100 - 0.1, g.z0 + b * s); }
+			return n;
+		};
+		for (let b = 0; b < g.nz - 1; b++) for (let a = 0; a < g.nx - 1; a++) {
+			if (this.gibtEs(Math.floor((g.x0 + (a + 0.5) * s) / K), Math.floor((g.z0 + (b + 0.5) * s) / K))) continue;
+			const o = ecke(a, b), p = ecke(a + 1, b), q = ecke(a, b + 1), r = ecke(a + 1, b + 1);
+			idx.push(o, q, p, p, q, r);
+		}
+		if (!idx.length) return;
+		const geo = new THREE.BufferGeometry();
+		geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+		const land = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0x6f8752 }));
+		land.receiveShadow = true; land.matrixAutoUpdate = false; this.scene.add(land); this.fernland = land;
+	}
 	// Abstand der Stelle zum Rand der Kachel (0 = in der Kachel)
 	abstand(t, px, pz) {
 		const K = this.K, dx = Math.max(t.i * K - px, 0, px - (t.i + 1) * K), dz = Math.max(t.j * K - pz, 0, pz - (t.j + 1) * K);
@@ -265,19 +297,22 @@ export class Welt {
 	}
 	// Baut höchstens eine Kachel pro Aufruf, die nächste zur Kamera zuerst (damit das Bild nicht stockt).
 	baueNaechste() {
-		if (!this.bauSchlange.length) return;
+		// Erst bauen, wenn die Baummodelle da sind (update() läuft schon während des Ladens; baueGruen braucht die Baumarten).
+		if (!this.bauSchlange.length || !this.baumArten) return;
 		const K = this.K, px = this.geladen ? this.camera.position.x : 0, pz = this.geladen ? this.camera.position.z : 0;
 		let best = 0, nah = Infinity;
 		this.bauSchlange.forEach((t, n) => { const d = Math.hypot((t.i + 0.5) * K - px, (t.j + 0.5) * K - pz); if (d < nah) { nah = d; best = n; } });
 		const t = this.bauSchlange.splice(best, 1)[0], d = t.daten;
 		t.gruppe = new THREE.Group(); this.ziel = t.gruppe; this.akt = t;
 		t.zustand = 'da'; // ab jetzt liefert boden() die genauen Höhen dieser Kachel
+		this.sonder?.bereinige(t, d); // ersetzte Häuser ausblenden, Flächen der Sonderbauten freiräumen
 		this.baueBoden(t, this.bodenStufe(t, px, pz));
 		this.baueHaeuser(d.haeuser);
 		this.baueWege(d);
 		this.baueGruen(d);
 		this.baueLaternen(t);
 		this.parkautos?.baueKachel(t, d.autos);
+		this.sonder?.baueKachel(t);
 		this.scene.add(t.gruppe);
 		t.daten = null; this.ziel = this.scene; this.akt = null;
 		this.poolAlt = true; this.grasAlt = true;
@@ -307,8 +342,8 @@ export class Welt {
 			const a = Math.floor(fx), b = Math.floor(fz), u = fx - a, v = fz - b, o = b * n + a;
 			return ((h[o] * (1 - u) + h[o + 1] * u) * (1 - v) + (h[o + n] * (1 - u) + h[o + n + 1] * u) * v) / 100;
 		}
-		const g = this.index.grob, n = g.n, h = g.h, halb = this.index.halb;
-		const fx = THREE.MathUtils.clamp((x + halb) / g.schritt, 0, n - 1.001), fz = THREE.MathUtils.clamp((z + halb) / g.schritt, 0, n - 1.001);
+		const g = this.index.grob, n = g.nx, h = g.h;
+		const fx = THREE.MathUtils.clamp((x - g.x0) / g.schritt, 0, n - 1.001), fz = THREE.MathUtils.clamp((z - g.z0) / g.schritt, 0, g.nz - 1.001);
 		const a = Math.floor(fx), b = Math.floor(fz), u = fx - a, v = fz - b, o = b * n + a;
 		return ((h[o] * (1 - u) + h[o + 1] * u) * (1 - v) + (h[o + n] * (1 - u) + h[o + n + 1] * u) * v) / 100;
 	}

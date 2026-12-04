@@ -1,25 +1,33 @@
-// Die Fahrzeuge: sechs Mittelklasse-Pkws (Kombi, Limousine, Kompakter), ohne Markenlogos,
-// aus einfachen Formen gebaut. Fahrtrichtung ist +Z. Dazu das Fahrverhalten.
+// Die Fahrzeuge: sechs Pkw nach Oles Wunschliste (04.12.2026), ohne Markenlogos, im Code gebaut.
+// Die Formen stehen in fahrzeuge/modelle.js, der Baukasten in fahrzeuge/karosserie.js. Fahrtrichtung ist +Z.
+// Hier: Fuhrpark, Kennzeichen, Fahrzeuglicht und das Fahrverhalten.
 import * as THREE from 'three';
-import { baueSchatten } from './figur.js';
+import { baueKarosserie, setzeSpiegelung } from './fahrzeuge/karosserie.js';
+import { MODELLE } from './fahrzeuge/modelle.js';
 
-// Die sechs Autos im Spiel: Bauform, Lackfarbe, Kennzeichen (HZ = Landkreis Harz).
+// Die sechs Autos im Spiel: Modell, Lackfarbe, Kennzeichen (HZ = Landkreis Harz). Die Reihenfolge ist bei allen
+// Spielern gleich (Fahrzeug-Nummer im Netz) – nur hinten anfügen, nie umsortieren.
+// antrieb = Grundcharakter (siehe ANTRIEB unten), fahr = Abweichungen davon für dieses Auto.
 export const FUHRPARK = [
-	{ typ: 'kombi', farbe: 0xb9bec5, name: 'Kombi silber', kz: 'HZ OW 101' },
-	{ typ: 'limousine', farbe: 0x15171b, name: 'Limousine schwarz', kz: 'HZ OW 102' },
-	{ typ: 'kompakt', farbe: 0xb3261e, name: 'Kompakter rot', kz: 'HZ OW 103' },
-	{ typ: 'kombi', farbe: 0x1f3a5f, name: 'Kombi blau', kz: 'HZ OW 104' },
-	{ typ: 'limousine', farbe: 0xe9eaec, name: 'Limousine weiß', kz: 'HZ OW 105' },
-	{ typ: 'kompakt', farbe: 0x5b6168, name: 'Kompakter grau', kz: 'HZ OW 106' },
+	{ modell: 'golf7', typ: 'kompakt', farbe: 0x666b72, metallic: true, name: 'Golf 7 R-Line grau', kz: 'HZ OW 101', antrieb: 'front', fahr: { kraft: 1.05, traege: 0.95 } },
+	{ modell: 'leonst', typ: 'kombi', farbe: 0xe8e9ea, metallic: false, name: 'Leon ST weiß', kz: 'HZ OW 102', antrieb: 'front', fahr: { kraft: 1.0, traege: 1.05 } },
+	{ modell: 'e90', typ: 'limousine', farbe: 0x0b0c0e, metallic: true, name: '3er E90 schwarz', kz: 'HZ OW 103', antrieb: 'heck', fahr: { kraft: 1.08 } },
+	{ modell: 'passatb7', typ: 'kombi', farbe: 0x0e0f11, metallic: true, name: 'Passat Variant schwarz', kz: 'HZ OW 104', antrieb: 'front', fahr: { kraft: 0.94, traege: 1.2 } },
+	{ modell: 'a4allroad', typ: 'kombi', farbe: 0x7e858a, metallic: false, name: 'A4 Allroad nardograu', kz: 'HZ OW 105', antrieb: 'allrad', fahr: { kraft: 1.1 } },
+	{ modell: 'golf7', typ: 'kompakt', farbe: 0xa81c17, metallic: false, name: 'Golf 7 R-Line rot', kz: 'HZ OW 106', antrieb: 'front', fahr: { kraft: 1.05, traege: 0.95 } },
 ];
 
-// Maße je Bauform (Meter): Länge, Radstand, Überhang vorn, wo das Dach hinten endet.
-const BAUFORM = {
-	kombi: { L: 4.75, vorn: 0.92, hinten: 1.05, haube: 1.3, dachEnde: 0.32, heckFuss: 0.1, heckHoehe: 0.95 },
-	limousine: { L: 4.7, vorn: 0.92, hinten: 1.05, haube: 1.35, dachEnde: 1.5, heckFuss: 0.82, heckHoehe: 0.98 },
-	kompakt: { L: 4.3, vorn: 0.88, hinten: 0.78, haube: 1.15, dachEnde: 0.6, heckFuss: 0.14, heckHoehe: 0.95 },
+// Fahrcharakter je Antriebsart. zug = so viel Beschleunigung (m/s²) bringen die Antriebsräder auf die Straße ·
+// vornAnteil = Anteil des Antriebs an der Vorderachse · rutschV/rutschH = so viel Seitenhalt verliert die Achse bei
+// Vollgas (Heckantrieb: das Heck kommt, Frontantrieb: schiebt über die Vorderräder) · griffV/griffH = Seitenhalt ·
+// traege = Trägheit beim Drehen · daempf = beruhigt das Drehen · gegenlenk = Hilfe beim Gegenlenken im Drift ·
+// fang = so stark fängt Gegenlenken das Auto wieder ein (Spielhilfe, damit Driften gut beherrschbar bleibt) ·
+// driftlust = so weit lässt das Auto den Drift zu, wenn man weiter in die Kurve lenkt (1 = gar keine Hilfe mehr).
+export const ANTRIEB = {
+	front: { kraft: 1, zug: 6.0, vornAnteil: 1, rutschV: 0.3, rutschH: 0, griffV: 1.0, griffH: 1.1, traege: 1.1, daempf: 1.2, gegenlenk: 0.6, fang: 1, driftlust: 0.5 },
+	heck: { kraft: 1, zug: 6.6, vornAnteil: 0, rutschV: 0, rutschH: 0.58, griffV: 1.0, griffH: 1.06, traege: 1.05, daempf: 1.0, gegenlenk: 0.7, fang: 1, driftlust: 0.8 },
+	allrad: { kraft: 1, zug: 9, vornAnteil: 0.5, rutschV: 0.1, rutschH: 0.12, griffV: 1.1, griffH: 1.22, traege: 1.15, daempf: 1.5, gegenlenk: 0.55, fang: 1.2, driftlust: 0.3 },
 };
-const BREITE = 1.8, RAD_R = 0.32, SPUR = 0.79;
 
 function kennzeichen(text) {
 	const c = document.createElement('canvas'); c.width = 256; c.height = 56;
@@ -47,107 +55,10 @@ export function profilKoerper(punkte, b, material, rund = 0.04) {
 	return new THREE.Mesh(geo, material);
 }
 
-// Baut das 3D-Modell eines Autos. Rückgabe: { gruppe, raeder, vorderraeder, radstand, laenge }
-export function baueAuto(spec) {
-	const f = BAUFORM[spec.typ];
-	const L = f.L, v = L / 2, h = -L / 2;
-	const zVorn = v - f.vorn, zHinten = h + f.hinten; // Achsen
-	const lack = new THREE.MeshStandardMaterial({ color: spec.farbe, roughness: 0.32, metalness: 0.35 });
-	// Getöntes Glas, durchsichtig genug, dass man die Insassen sitzen sieht
-	const glas = new THREE.MeshStandardMaterial({ color: 0x0c1116, roughness: 0.12, metalness: 0.6, transparent: true, opacity: 0.6 });
-	const schwarz = new THREE.MeshStandardMaterial({ color: 0x111214, roughness: 0.9 });
-	const gruppe = new THREE.Group();
-
-	// Unterer Wagenkörper mit Radkästen, Haube und Heck
-	const zA = v - f.haube;              // Fuß der Frontscheibe
-	const zHeck = h + f.heckFuss;        // Fuß der Heckscheibe / Heckklappe
-	const unten = [
-		{ z: h + 0.06, y: 0.24 },
-		{ z: zHinten - 0.39, y: 0.24 }, { bogen: true, z: zHinten, y: 0.3, r: 0.39 },
-		{ z: zVorn - 0.39, y: 0.24 }, { bogen: true, z: zVorn, y: 0.3, r: 0.39 },
-		{ z: v - 0.08, y: 0.24 }, { z: v, y: 0.36 }, { z: v, y: 0.6 },
-		{ z: v - 0.12, y: 0.76 }, { z: zA, y: 0.95 },
-		{ z: zHeck, y: f.heckHoehe }, { z: h + 0.02, y: 0.86 }, { z: h, y: 0.5 }, { z: h, y: 0.36 },
-	];
-	gruppe.add(profilKoerper(unten, BREITE, lack, 0.06));
-
-	// Fahrgastzelle (dunkles Glas) + lackiertes Dach + Säulen
-	const zDachVorn = zA - 0.72, zDachHinten = h + f.dachEnde, dachY = 1.44;
-	const zelle = [
-		{ z: zHeck + 0.02, y: 0.93 }, { z: zA - 0.02, y: 0.93 },
-		{ z: zDachVorn, y: dachY }, { z: zDachHinten, y: dachY },
-	];
-	const kabine = profilKoerper(zelle, BREITE - 0.22, glas, 0.05);
-	// Scheiben nach oben hin einziehen (wie bei echten Autos), sonst wirkt die Kabine wie ein Kasten
-	const ecken = kabine.geometry.attributes.position;
-	for (let i = 0; i < ecken.count; i++) {
-		const t = THREE.MathUtils.clamp((ecken.getY(i) - 0.93) / (dachY - 0.93), 0, 1);
-		ecken.setX(i, ecken.getX(i) * (1 - 0.17 * t));
-	}
-	kabine.geometry.computeVertexNormals();
-	gruppe.add(kabine);
-	const dachLaenge = zDachVorn - zDachHinten;
-	const dach = new THREE.Mesh(new THREE.BoxGeometry((BREITE - 0.22) * 0.83 + 0.04, 0.035, dachLaenge + 0.06), lack);
-	dach.position.set(0, dachY + 0.03, (zDachVorn + zDachHinten) / 2); gruppe.add(dach);
-	// Mittelsäule und hintere Säule (unterbrechen die Fensterfläche wie beim echten Auto)
-	const zMitte = (zA + zHeck) / 2 - 0.05;
-	for (const seite of [-1, 1]) {
-		// Säulen in Wagenfarbe: Mitte und hinten
-		for (const [z, breit] of [[zMitte, 0.1], [zDachHinten + 0.1, 0.16]]) {
-			const b = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.54, breit), lack);
-			b.position.set(seite * (BREITE - 0.22) / 2 * 0.925, 1.19, z); b.rotation.z = seite * 0.245; gruppe.add(b);
-		}
-		const spiegel = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.1, 0.07), lack);
-		spiegel.position.set(seite * (BREITE / 2 + 0.04), 0.99, zA - 0.12); gruppe.add(spiegel);
-		const griff = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.025, 0.13), schwarz);
-		griff.position.set(seite * (BREITE / 2 + 0.005), 0.86, zMitte + 0.5); gruppe.add(griff);
-		const griff2 = griff.clone(); griff2.position.z = zMitte - 0.45; gruppe.add(griff2);
-	}
-
-	// Innenraum: dunkler Boden auf Höhe der Fensterkante, Sitzlehnen. Plätze: Fahrer (links), Beifahrer, hinten links, rechts, Mitte.
-	const innen = new THREE.Mesh(new THREE.BoxGeometry(BREITE - 0.36, 0.02, zA - zHeck - 0.2), schwarz);
-	innen.position.set(0, 0.957, (zA + zHeck) / 2); gruppe.add(innen);
-	const zSitzVorn = zDachVorn - 0.33, zSitzHinten = zDachVorn - 1.0;
-	const sitze = [{ x: 0.37, z: zSitzVorn }, { x: -0.37, z: zSitzVorn }, { x: 0.42, z: zSitzHinten }, { x: -0.42, z: zSitzHinten }, { x: 0, z: zSitzHinten }];
-	for (const o of sitze.slice(0, 4)) {
-		const lehne = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.36, 0.07), schwarz);
-		lehne.position.set(o.x * (o.z === zSitzHinten ? 0.9 : 1), 1.13, o.z - 0.17); gruppe.add(lehne);
-	}
-
-	// Lichter, Kühlergrill, Kennzeichen. Scheinwerfer und Rücklichter leuchten über setzeFahrzeugLicht() (unten).
-	const weiss = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3cc, emissiveIntensity: LICHT_AUS.vorn, roughness: 0.2 });
-	const rot = new THREE.MeshStandardMaterial({ color: 0xa30d0d, emissive: 0xd01010, emissiveIntensity: LICHT_AUS.hinten, roughness: 0.3 });
-	const licht = { vorn: [weiss], hinten: [rot], ort: new THREE.Vector3(0, 0.7, v + 0.15), ziel: new THREE.Vector3(0, -0.6, v + 22) };
-	for (const seite of [-1, 1]) {
-		const sw = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.12, 0.08), weiss);
-		sw.position.set(seite * 0.6, 0.66, v - 0.07); sw.rotation.x = -0.5; gruppe.add(sw);
-		const rl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, 0.06), rot);
-		rl.position.set(seite * 0.64, 0.78, h + 0.03); gruppe.add(rl);
-	}
-	const grill = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.13, 0.05), schwarz);
-	grill.position.set(0, 0.64, v - 0.04); grill.rotation.x = -0.5; gruppe.add(grill);
-	const luft = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.1, 0.04), schwarz);
-	luft.position.set(0, 0.36, v - 0.005); gruppe.add(luft);
-	const kzMat = kennzeichen(spec.kz);
-	const kzV = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.11), kzMat); kzV.position.set(0, 0.47, v + 0.012); gruppe.add(kzV);
-	const kzH = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.11), kzMat); kzH.position.set(0, 0.6, h - 0.012); kzH.rotation.y = Math.PI; gruppe.add(kzH);
-
-	// Räder (Reifen + Felge). Vorderräder sitzen in einer Lenkgruppe.
-	const reifenGeo = new THREE.CylinderGeometry(RAD_R, RAD_R, 0.22, 24); reifenGeo.rotateZ(Math.PI / 2);
-	const felgeGeo = new THREE.CylinderGeometry(RAD_R * 0.62, RAD_R * 0.62, 0.235, 14); felgeGeo.rotateZ(Math.PI / 2);
-	const felgeMat = new THREE.MeshStandardMaterial({ color: 0xc9cdd2, roughness: 0.35, metalness: 0.7 });
-	const speicheGeo = new THREE.BoxGeometry(0.24, RAD_R * 1.15, 0.05);
-	const raeder = [], vorderraeder = [];
-	for (const [z, vorn] of [[zVorn, true], [zHinten, false]]) for (const seite of [1, -1]) {
-		const lenk = new THREE.Group(); lenk.position.set(seite * SPUR, RAD_R, z);
-		const rad = new THREE.Group();
-		rad.add(new THREE.Mesh(reifenGeo, schwarz), new THREE.Mesh(felgeGeo, felgeMat));
-		const s1 = new THREE.Mesh(speicheGeo, schwarz); const s2 = s1.clone(); s2.rotation.x = Math.PI / 2; rad.add(s1, s2);
-		lenk.add(rad); gruppe.add(lenk); raeder.push(rad); if (vorn) vorderraeder.push(lenk);
-	}
-
-	gruppe.add(baueSchatten(BREITE + 1.0, L + 1.0));
-	return { gruppe, raeder, vorderraeder, radstand: zVorn - zHinten, laenge: L, zVorn, zHinten, sitze, licht };
+// Baut das 3D-Modell eines Autos. glanz = Lack mit Klarlack-Schicht (nur Stufe „hoch“).
+// Rückgabe: { gruppe, raeder, vorderraeder, radstand, laenge, zVorn, zHinten, sitze, licht, spur, radR, … }
+export function baueAuto(spec, glanz = false) {
+	return baueKarosserie(MODELLE[spec.modell], { farbe: spec.farbe, metallic: spec.metallic, kzMaterial: kennzeichen(spec.kz), glanz, lichtAus: LICHT_AUS });
 }
 
 // ---------- Fahrzeuglicht (Schnittstelle für Tag und Nacht) ----------
@@ -176,6 +87,7 @@ export function fahrzeugLichtAn() { return lichtAn; }
 // Das SpotLight entsteht erst beim ersten Einschalten und bleibt dann in der Szene (Stärke 0 statt entfernen,
 // sonst müsste die Grafikkarte bei jedem Wechsel alle Oberflächen neu übersetzen).
 export function pflegeFahrzeugLicht(fahrzeug) {
+	pflegeSpiegelung();
 	if (!lichtAn || !fahrzeug) { if (strahler) strahler.intensity = 0; return; }
 	if (!strahler) { strahler = new THREE.SpotLight(0xfff2d6, 0, 80, 0.55, 0.6, 1.5); strahler.castShadow = false; }
 	if (strahler.parent !== fahrzeug.gruppe) {
@@ -185,32 +97,61 @@ export function pflegeFahrzeugLicht(fahrzeug) {
 	strahler.intensity = LICHT_AN.kegel;
 }
 
+// Der Lack spiegelt ein kleines Himmelsbild. Nachts wird die Spiegelung mit dem Himmelslicht der Szene dunkler.
+let himmel = null;
+function pflegeSpiegelung() {
+	if (!himmel) { const f = fahrzeuge.values().next().value; himmel = f?.gruppe.parent?.children.find(o => o.isHemisphereLight) || null; if (!himmel) return; }
+	const c = himmel.color;
+	setzeSpiegelung(THREE.MathUtils.clamp((0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) * himmel.intensity / 1.1, 0.05, 1));
+}
+
 const V_MAX = 47;      // m/s ≈ 170 km/h
 const V_RUECK = 9;     // m/s rückwärts
+const G = 9.81;
+const klemme = (v, a, b) => Math.max(a, Math.min(b, v));
+// Reifen: Seitenkraft (Anteil der Höchstkraft) je Schräglaufwinkel. Gipfel bei ca. 8°, danach rutscht der Reifen
+// und hält nur noch 70–90 %. Genau dieser Abfall lässt das Heck ausbrechen und macht Driften möglich.
+const reifen = winkel => Math.sin(1.5 * Math.atan(12.4 * winkel));
+const hilf = new THREE.Vector3(), hilfQ = new THREE.Quaternion(), hilfQ2 = new THREE.Quaternion(), HOCH = new THREE.Vector3(0, 1, 0);
 
 // Ein Auto in der Welt: Position, Richtung, Tempo und wer am Steuer sitzt.
 export class Auto {
-	constructor(index, scene) {
+	constructor(index, scene, opt = {}) {
 		this.index = index;
 		this.spec = FUHRPARK[index];
-		this.modell = baueAuto(this.spec);
+		this.modell = baueAuto(this.spec, !!opt.glanz);
 		this.gruppe = this.modell.gruppe;
 		this.gruppe.rotation.order = 'YXZ';
 		this.gruppe.visible = false;
 		scene.add(this.gruppe);
 		this.pos = new THREE.Vector3();
-		this.richtung = 0; this.tempo = 0; this.lenkung = 0; this.nick = 0; this.wank = 0;
-		this.sitze = this.modell.sitze; this.sitzY = 0.5;      // Sitzplätze im Auto (Hüfthöhe der Sitzenden)
+		this.fahr = { ...ANTRIEB[this.spec.antrieb || 'front'], ...this.spec.fahr };
+		// tempo = Geschwindigkeit nach vorn (m/s), quer = seitliches Rutschen (links positiv), gier = Drehung (rad/s)
+		this.richtung = 0; this._u = 0; this.quer = 0; this.gier = 0; this.lenkung = 0; this.nick = 0; this.wank = 0;
+		this.ax = 0; this.ay = 0;                                 // geglättete Beschleunigung längs/quer (für Nicken, Wanken, Gewichtsverlagerung)
+		this.schlupfV = 0; this.schlupfH = 0;                     // 0…1: wie stark Vorder-/Hinterräder rutschen (Reifenspuren, Rauch)
+		this.handbremse = false; this.hupt = false;
+		this.spurAlt = [null, null, null, null];                  // letzte Stelle je Rad für die Reifenspur
+		this.sitze = this.modell.sitze; this.sitzY = this.modell.sitzY;      // Sitzplätze im Auto (Hüfthöhe der Sitzenden)
 		this.plaetze = this.sitze.map(() => null);             // wer wo sitzt (Spieler-Kennung oder null), Platz 0 = Fahrer
-		this.ausstieg = 1.7; this.reichweite = 4.2; this.kamAbstand = 9; this.kamHoehe = 1.3; this.schildHoehe = 2.0;
+		this.ausstieg = 1.7; this.reichweite = 4.2; this.kamAbstand = 9; this.kamHoehe = 1.3; this.schildHoehe = this.modell.hoehe + 0.55;
 		this.licht = this.modell.licht;
 		registriereFahrzeug(this);
 		this.zielPos = null; this.zielQuat = new THREE.Quaternion(); // für ferngesteuerte Autos
+		// Zwischen zwei Meldungen (alle ca. 80 ms) läuft das Ziel mit der gemeldeten Geschwindigkeit und Drehung weiter
+		// (rechneZiel). So sehen Mitfahrer und Zuschauer auch einen Drift flüssig statt in kleinen Rucken.
+		this.zielRoh = new THREE.Vector3(); this.rohQuat = new THREE.Quaternion(); this.zielV = new THREE.Vector3(); this.zielGier = 0; this.rohD = 0; this.lageZeit = 0;
+		this.fahrZeit = 0;                                        // wann zuletzt selbst gefahren wurde (ms)
 		this.schild = null;
 	}
 
 	get fahrer() { return this.plaetze[0]; }
 	set fahrer(id) { this.plaetze[0] = id || null; }
+	// Wer das Tempo auf 0 setzt (aussteigen, Spielfeldrand), hält das Auto ganz an – auch das Rutschen und Drehen.
+	get tempo() { return this._u; }
+	set tempo(v) { this._u = v; if (!v) { this.quer = 0; this.gier = 0; this.schlupfV = this.schlupfH = 0; this.handbremse = false; } }
+	// Geschwindigkeit über Grund (m/s), auch wenn das Auto quer rutscht
+	get fahrt() { return Math.hypot(this._u, this.quer); }
 
 	stelle(x, y, z, richtung = 0) {
 		this.pos.set(x, y, z); this.richtung = richtung; this.tempo = 0; this.nick = 0; this.wank = 0;
@@ -222,45 +163,99 @@ export class Auto {
 		this.gruppe.rotation.set(-this.nick, this.richtung, this.wank);
 	}
 
-	// Fahrphysik für das Auto, das der eigene Spieler lenkt.
-	// eingabe: { gas: -1..1, lenk: -1..1 (links positiv), bremse: bool }
+	// Fahrphysik für das Auto, das der eigene Spieler lenkt. Vereinfachtes Reifenmodell (Einspurmodell):
+	// Vorder- und Hinterachse haben je einen Schräglaufwinkel; daraus entsteht Seitenkraft, die irgendwann abreißt.
+	// eingabe: { gas: 0..1, brems: 0..1 (im Stand = rückwärts), stopp: bool (nur bremsen, Touch-Knopf „Bremse“),
+	//            lenk: -1..1 (links positiv), handbremse: bool, hupe: bool }
 	fahre(dt, eingabe, welt) {
-		const m = this.modell;
-		let a = 0;
-		if (eingabe.gas > 0) a = this.tempo < -0.3 ? 16 : 7.5 * (1 - Math.max(0, this.tempo) / V_MAX);
-		else if (eingabe.gas < 0) a = this.tempo > 0.3 ? -16 : (this.tempo > -V_RUECK ? -4.5 : 0);
-		this.tempo += a * dt;
-		// Rollwiderstand + Luftwiderstand, Handbremse
-		const brems = (0.5 + 0.0009 * this.tempo * this.tempo + (eingabe.bremse ? 20 : 0) + (eingabe.gas === 0 ? 0.9 : 0)) * dt;
-		this.tempo = Math.abs(this.tempo) <= brems ? 0 : this.tempo - Math.sign(this.tempo) * brems;
+		const m = this.modell, F = this.fahr, L = m.radstand, a = m.zVorn, b = -m.zHinten; // a, b = Abstand Mitte → Vorder-/Hinterachse
+		const gas = klemme(eingabe.gas || 0, 0, 1), brems = klemme(eingabe.brems || 0, 0, 1), hand = !!eingabe.handbremse;
+		this.handbremse = hand; this.hupt = !!eingabe.hupe;
+		this.fahrZeit = performance.now();
+		let u = this._u, v = this.quer, r = this.gier, psi = this.richtung, nx = this.pos.x, nz = this.pos.z;
+		const tempo0 = Math.hypot(u, v);
 
-		// Lenkung: bei hohem Tempo weniger Einschlag
-		const maxLenk = THREE.MathUtils.lerp(0.58, 0.07, Math.min(1, Math.abs(this.tempo) / 38));
-		this.lenkung += (eingabe.lenk * maxLenk - this.lenkung) * Math.min(1, dt * 7);
-		const neuRichtung = this.richtung + this.tempo * Math.tan(this.lenkung) / m.radstand * dt;
-		const sin = Math.sin(neuRichtung), cos = Math.cos(neuRichtung);
-		const nx = this.pos.x + sin * this.tempo * dt, nz = this.pos.z + cos * this.tempo * dt;
+		// Lenkung: so viel Einschlag, wie die Reifen bei diesem Tempo nutzen können (langsam = voller Einschlag).
+		// Rutscht das Heck, drehen die Vorderräder von selbst ein Stück in Rutschrichtung (Gegenlenk-Hilfe).
+		const maxLenk = Math.min(0.58, 0.13 + 1.15 * L * G / Math.max(tempo0 * tempo0, 1));
+		const heck0 = tempo0 > 3 && u > 0 ? Math.atan2(v - b * r, u + 1.5) : 0;
+		// Wer weiter in die Kurve lenkt, will driften: Dann hilft das Auto weniger.
+		const hinein = klemme(-(eingabe.lenk || 0) * Math.sign(heck0), 0, 1);
+		const gegen = Math.abs(heck0) > 0.09 ? (heck0 - Math.sign(heck0) * 0.09) * F.gegenlenk * (1 - F.driftlust * hinein) : 0;
+		const zielLenk = klemme((eingabe.lenk || 0) * maxLenk + gegen, -0.62, 0.62);
+		// Lenkt der Spieler gegen (in die Richtung, in die das Heck rutscht)? 0…1. Dann greifen die Hinterräder wieder besser.
+		const fang = klemme((eingabe.lenk || 0) * Math.sign(heck0), 0, 1) * Math.min(1, Math.abs(heck0) / 0.2) * F.fang;
+		this.lenkung += (zielLenk - this.lenkung) * Math.min(1, dt * 8);
+		const d = this.lenkung, sd = Math.sin(d), cd = Math.cos(d);
+
+		// In kleinen Schritten rechnen (höchstens 8 ms), damit die Reifenkräfte nicht aufschwingen
+		const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n;
+		let axS = 0, ayS = 0, alV = 0, alH = 0, nutz = 0;
+		for (let i = 0; i < n; i++) {
+			// Längs: Gas und Bremse wie in GTA – Bremse im Stand fährt rückwärts, Gas beim Rückwärtsrollen bremst
+			let antrieb = 0, bremse = 0;
+			if (gas > 0) { if (u < -0.5) bremse += gas; else antrieb += gas * 7.5 * F.kraft * (1 - Math.max(0, u) / V_MAX); }
+			if (brems > 0) { if (u > 0.5) bremse += brems; else if (u > -V_RUECK) antrieb -= brems * 4.5; }
+			if (eingabe.stopp) { antrieb = 0; bremse = 1; }
+			if (hand) antrieb *= F.vornAnteil;                       // blockierte Hinterräder treiben nicht an
+			nutz = Math.min(1, Math.abs(antrieb) / F.zug);           // Auslastung der Antriebsräder (1 = sie drehen durch)
+			antrieb = klemme(antrieb, -F.zug, F.zug);
+			bremse = Math.min(1, bremse);
+			// Gewichtsverlagerung grob: beim Bremsen mehr Last (und Halt) vorn, beim Beschleunigen hinten
+			const trans = klemme(this.ax * 0.012, -0.15, 0.15);
+			const lastV = G * b / L * (1 - trans), lastH = G * a / L * (1 + trans);
+			const halt = (1 - 0.25 * bremse);                        // wer bremst, hat weniger Seitenhalt
+			// Vorderachse: Geschwindigkeit des Rads längs/quer zur Radrichtung → Schräglaufwinkel → Seitenkraft
+			const vqV = v + a * r, lV = cd * u + sd * vqV, qV = -sd * u + cd * vqV;
+			alV = Math.atan2(qV, Math.abs(lV) + 1.5);
+			const kV = -lastV * F.griffV * (1 - F.rutschV * nutz * nutz) * halt * reifen(alV);
+			// Hinterachse: mit Handbremse blockieren die Räder und rutschen einfach in Bewegungsrichtung
+			const vqH = v - b * r; let fxH = 0, fyH;
+			alH = Math.atan2(vqH, Math.abs(u) + 1.5);
+			if (hand) { const l = Math.hypot(u, vqH) + 0.4; fxH = -0.85 * lastH * u / l; fyH = -0.85 * lastH * vqH / l; }
+			else fyH = -lastH * F.griffH * (1 + 0.3 * fang) * (1 - F.rutschH * (1 - 0.6 * Math.min(1, fang)) * nutz * nutz) * halt * reifen(alH);
+			const fx = antrieb - kV * sd + fxH, fy = kV * cd + fyH;
+			const du = fx + v * r, dv = fy - u * r, dr = (a * kV * cd - b * fyH) / (a * b * F.traege) - F.daempf * (1 + fang) * r;
+			u += du * h; v += dv * h; r += dr * h;
+			// Bremse, Roll- und Luftwiderstand wirken gegen die Fahrt und halten das Auto am Ende an
+			const weg = (14 * bremse + 0.5 + 0.0009 * u * u + (gas === 0 ? 0.9 : 0)) * h;
+			u = Math.abs(u) <= weg ? 0 : u - Math.sign(u) * weg;
+			// Unter Schrittgeschwindigkeit rollt das Auto einfach dem Lenkeinschlag nach (kein Rutschen im Stand)
+			const sp = Math.hypot(u, v);
+			if (sp < 4) { const w = Math.min(1, (1 - sp / 4) * 14 * h * (hand ? 0.3 : 1)), rK = u * Math.tan(d) / L; r += (rK - r) * w; v += (b * rK - v) * w; }
+			if (hand && sp < 0.6) u = v = r = 0;
+			psi += r * h;
+			const s = Math.sin(psi), c = Math.cos(psi);
+			nx += (s * u + c * v) * h; nz += (c * u - s * v) * h;
+			axS += fx; ayS += fy;
+		}
+		const neuRichtung = psi, sin = Math.sin(psi), cos = Math.cos(psi), tempo = Math.hypot(u, v);
+		this.ax += (axS / n - this.ax) * Math.min(1, dt * 6); this.ay += (ayS / n - this.ay) * Math.min(1, dt * 6);
+		// Rutschen die Räder? (für Reifenspuren und Rauch) – seitlich, blockiert oder durchdrehend beim Anfahren
+		const dreht = gas > 0.9 && nutz >= 1 && Math.abs(u) < 7 ? 0.7 : 0;
+		this.schlupfV = Math.max(tempo < 2 ? 0 : klemme((Math.abs(alV) - 0.17) / 0.25, 0, 1), F.vornAnteil > 0 ? dreht : 0);
+		this.schlupfH = Math.max(tempo < 2 ? 0 : hand ? 1 : klemme((Math.abs(alH) - 0.13) / 0.2, 0, 1), F.vornAnteil < 1 && !hand ? dreht : 0);
+		const stoss = () => { this._u = u * -0.18; this.quer = v * -0.18; this.gier = 0; this.uebernimm(); };
 
 		// Boden unter den vier Rädern an der neuen Stelle abtasten
 		const hoehe = (zLokal, xLokal) => welt.boden(nx + sin * zLokal + cos * xLokal, nz + cos * zLokal - sin * xLokal, this.pos.y, 60);
-		const vl = hoehe(m.zVorn, SPUR), vr = hoehe(m.zVorn, -SPUR), hl = hoehe(m.zHinten, SPUR), hr = hoehe(m.zHinten, -SPUR);
+		const vl = hoehe(m.zVorn, m.spur), vr = hoehe(m.zVorn, -m.spur), hl = hoehe(m.zHinten, m.spur), hr = hoehe(m.zHinten, -m.spur);
 		if (!vl || !vr || !hl || !hr) { this.tempo = 0; this.uebernimm(); return; } // Kachel fehlt: anhalten
 		// Hindernis: in Fahrtrichtung steigt der Boden zu steil an (Hauswand, Baum, geparktes Auto)
-		const voraus = this.tempo >= 0 ? Math.max(vl.y, vr.y) : Math.max(hl.y, hr.y);
+		const voraus = Math.abs(v) > Math.abs(u) ? Math.max(vl.y, vr.y, hl.y, hr.y) : u >= 0 ? Math.max(vl.y, vr.y) : Math.max(hl.y, hr.y);
 		const stufe = voraus - this.pos.y;
-		const nase = welt.boden(nx + sin * Math.sign(this.tempo || 1) * (m.laenge / 2 + 0.2), nz + cos * Math.sign(this.tempo || 1) * (m.laenge / 2 + 0.2), this.pos.y, 60);
-		if (stufe > 0.7 || (nase && nase.y - this.pos.y > 1.1)) {
-			this.tempo *= -0.18; this.uebernimm(); return;
-		}
+		const nase = welt.boden(nx + sin * Math.sign(u || 1) * (m.laenge / 2 + 0.2), nz + cos * Math.sign(u || 1) * (m.laenge / 2 + 0.2), this.pos.y, 60);
+		if (stufe > 0.7 || (nase && nase.y - this.pos.y > 1.1)) { stoss(); return; }
 		// Hauswand oder Baum im Weg? (nur in der Welt mit Hausgrundrissen)
 		if (welt.blockiert) {
 			const halb = m.laenge / 2 - 0.55;
-			for (const zl of [halb, 0, -halb]) if (welt.blockiert(nx + sin * zl, nz + cos * zl, 0.95)) { this.tempo *= -0.18; this.uebernimm(); return; }
+			for (const zl of [halb, 0, -halb]) if (welt.blockiert(nx + sin * zl, nz + cos * zl, 0.95)) { stoss(); return; }
 		}
-		this.richtung = neuRichtung; this.pos.x = nx; this.pos.z = nz;
+		this.richtung = neuRichtung; this.pos.x = nx; this.pos.z = nz; this._u = u; this.quer = v; this.gier = r;
 		const zielY = (vl.y + vr.y + hl.y + hr.y) / 4;
-		const zielNick = Math.atan2((vl.y + vr.y - hl.y - hr.y) / 2, m.radstand);
-		const zielWank = Math.atan2((vl.y + hl.y - vr.y - hr.y) / 2, SPUR * 2);
+		// Gelände plus Fahrdynamik: beim Gasgeben hebt sich die Nase, in der Kurve neigt sich der Aufbau nach außen
+		const zielNick = Math.atan2((vl.y + vr.y - hl.y - hr.y) / 2, m.radstand) + klemme(this.ax * 0.004, -0.045, 0.035);
+		const zielWank = Math.atan2((vl.y + hl.y - vr.y - hr.y) / 2, m.spur * 2) + klemme(this.ay * 0.006, -0.06, 0.06);
 		// Sanft nachführen, damit das unruhige Gelände das Auto nicht zittern lässt
 		const k = Math.min(1, dt * 9);
 		this.pos.y += (zielY - this.pos.y) * (zielY < this.pos.y ? Math.min(1, dt * 6) : k);
@@ -273,6 +268,7 @@ export class Auto {
 	// Für Autos, die jemand anderes fährt: weich zur gemeldeten Lage gleiten.
 	folge(dt) {
 		if (!this.zielPos) return;
+		this.rechneZiel();
 		const k = Math.min(1, dt * 10);
 		this.gruppe.position.lerp(this.zielPos, k);
 		this.gruppe.quaternion.slerp(this.zielQuat, k);
@@ -281,27 +277,83 @@ export class Auto {
 	}
 
 	dreheRaeder(dt) {
-		for (const r of this.modell.raeder) r.rotation.x += this.tempo * dt / RAD_R;
+		const w = this.tempo * dt / this.modell.radR;
+		// Räder: vorn links, vorn rechts, hinten links, hinten rechts. Mit Handbremse stehen die Hinterräder.
+		this.modell.raeder.forEach((r, i) => { if (!(this.handbremse && i >= 2)) r.rotation.x += w; });
 		for (const l of this.modell.vorderraeder) l.rotation.y = this.lenkung;
 	}
 
-	// Lage als kurze Zahlenliste fürs Netz
-	lage() {
-		const p = this.gruppe.position, q = this.gruppe.quaternion;
-		return { p: [r2(p.x), r2(p.y), r2(p.z)], q: [r4(q.x), r4(q.y), r4(q.z), r4(q.w)], s: r2(this.tempo), l: r2(this.lenkung), d: r4(this.richtung) };
+	// Reifenspuren (und Rauch) unter rutschenden Rädern. spuren = Spuren aus fahrzeuge/spuren.js
+	zeichneSpuren(spuren, mitRauch) {
+		const sV = this.schlupfV, sH = this.schlupfH, m = this.modell, alt = this.spurAlt;
+		if (sV < 0.2 && sH < 0.2) { if (alt[0] || alt[1] || alt[2] || alt[3]) alt.fill(null); return; }
+		this.gruppe.updateMatrixWorld();
+		for (let i = 0; i < 4; i++) {
+			const s = i < 2 ? sV : sH;
+			if (s < 0.2) { alt[i] = null; continue; }
+			hilf.set(i % 2 ? -m.spur : m.spur, 0.03, i < 2 ? m.zVorn : m.zHinten).applyMatrix4(this.gruppe.matrixWorld);
+			alt[i] = spuren.strecke(alt[i], hilf);
+			if (mitRauch && s > 0.5) spuren.rauch(hilf, s);
+		}
 	}
 
-	// Für den Gastgeber: zuletzt gemeldete Lage eines fremd gefahrenen Autos unverändert weitergeben
+	// Wo ist ein fremd gefahrenes Auto jetzt? Letzte Meldung plus Geschwindigkeit und Drehung mal vergangene Zeit
+	// (höchstens eine Viertelsekunde weit, falls Meldungen ausbleiben).
+	rechneZiel() {
+		const alter = this.fahrer ? Math.min(0.25, (performance.now() - this.lageZeit) / 1000) : 0;
+		this.zielPos.copy(this.zielRoh).addScaledVector(this.zielV, alter);
+		this.zielQuat.copy(this.rohQuat);
+		if (this.zielGier && alter) this.zielQuat.premultiply(hilfQ.setFromAxisAngle(HOCH, this.zielGier * alter));
+		this.richtung = this.rohD + this.zielGier * alter;
+	}
+
+	// Lage als kurze Zahlenliste fürs Netz. Zusätze nur, wenn nötig: v = Geschwindigkeit [x, z] und g = Drehung (damit die
+	// anderen das Auto zwischen zwei Meldungen weiterlaufen lassen können), x = Schlupf [vorn, hinten] (für Reifenspuren
+	// bei den Mitspielern), hb = Handbremse, h = Hupe.
+	lage() {
+		const p = hilf.copy(this.gruppe.position), q = hilfQ.copy(this.gruppe.quaternion), s = Math.sin(this.richtung), c = Math.cos(this.richtung);
+		const seit = (performance.now() - this.fahrZeit) / 1000, faehrt = seit < 0.3; // wird gerade von mir gefahren?
+		const vx = faehrt ? s * this._u + c * this.quer : 0, vz = faehrt ? c * this._u - s * this.quer : 0;
+		// Das letzte Bild ist schon ein paar Millisekunden alt: auf „jetzt“ vorrechnen, sonst ruckelt es bei den anderen
+		const alter = faehrt ? Math.min(0.1, seit) : 0;
+		let d = this.richtung;
+		if (alter > 0) { p.x += vx * alter; p.z += vz * alter; d += this.gier * alter; if (this.gier) q.premultiply(hilfQ2.setFromAxisAngle(HOCH, this.gier * alter)); }
+		return this.packe(p, q, d, vx, vz, faehrt ? this.gier : 0);
+	}
+
+	packe(p, q, d, vx, vz, gier) {
+		const l = { p: [r2(p.x), r2(p.y), r2(p.z)], q: [r4(q.x), r4(q.y), r4(q.z), r4(q.w)], s: r2(this.tempo), l: r2(this.lenkung), d: r4(d) };
+		if (Math.abs(vx) > 0.05 || Math.abs(vz) > 0.05) l.v = [r1(vx), r1(vz)];
+		if (Math.abs(gier) > 0.005) l.g = r2(gier);
+		if (this.schlupfV > 0.05 || this.schlupfH > 0.05) l.x = [r1(this.schlupfV), r1(this.schlupfH)];
+		if (this.handbremse) l.hb = 1;
+		if (this.hupt) l.h = 1;
+		return l;
+	}
+
+	// Für den Gastgeber: Lage eines fremd gefahrenen Autos weitergeben (auf „jetzt“ vorgerechnet)
 	lageZiel() {
 		if (!this.zielPos) return this.lage();
-		const p = this.zielPos, q = this.zielQuat;
-		return { p: [r2(p.x), r2(p.y), r2(p.z)], q: [r4(q.x), r4(q.y), r4(q.z), r4(q.w)], s: r2(this.tempo), l: r2(this.lenkung), d: r4(this.richtung) };
+		this.rechneZiel();
+		return this.packe(this.zielPos, this.zielQuat, this.richtung, this.zielV.x, this.zielV.z, this.zielGier);
 	}
 
 	setzeLage(l, sofort = false) {
-		if (!this.zielPos) this.zielPos = new THREE.Vector3();
-		this.zielPos.set(l.p[0], l.p[1], l.p[2]); this.zielQuat.set(l.q[0], l.q[1], l.q[2], l.q[3]);
-		this.tempo = l.s || 0; this.lenkung = l.l || 0; this.richtung = l.d || 0;
+		const neu = !this.zielPos, d = +l.d || 0;
+		if (neu) this.zielPos = new THREE.Vector3();
+		// Dieselbe Lage noch einmal (es kam nichts Neues vom Fahrer): Zeitpunkt behalten, sonst liefe das Auto doppelt weiter
+		const gleich = !neu && !sofort && l.p[0] === this.zielRoh.x && l.p[1] === this.zielRoh.y && l.p[2] === this.zielRoh.z && d === this.rohD;
+		if (!gleich) {
+			const v = Array.isArray(l.v) && !sofort ? l.v : [0, 0];
+			this.zielV.set(+v[0] || 0, 0, +v[1] || 0).clampLength(0, 70);
+			this.zielGier = sofort ? 0 : klemme(+l.g || 0, -5, 5);
+			this.zielRoh.set(l.p[0], l.p[1], l.p[2]); this.rohQuat.set(l.q[0], l.q[1], l.q[2], l.q[3]); this.rohD = d; this.lageZeit = performance.now();
+			this.rechneZiel();
+		}
+		this._u = +l.s || 0; this.lenkung = +l.l || 0;
+		const x = Array.isArray(l.x) ? l.x : [0, 0];
+		this.schlupfV = klemme(+x[0] || 0, 0, 1); this.schlupfH = klemme(+x[1] || 0, 0, 1);
+		this.handbremse = !!l.hb; this.hupt = !!l.h;
 		if (sofort || !this.gruppe.visible) {
 			this.gruppe.position.copy(this.zielPos); this.gruppe.quaternion.copy(this.zielQuat); this.pos.copy(this.zielPos);
 			this.gruppe.visible = true;
@@ -314,8 +366,29 @@ export class Auto {
 		const e = new THREE.Euler().setFromQuaternion(this.gruppe.quaternion, 'YXZ');
 		this.richtung = e.y; this.nick = -e.x; this.wank = e.z;
 		this.gruppe.rotation.order = 'YXZ';
+		this.quer = 0; this.gier = 0; this.ax = this.ay = 0; this.hupt = false;
+	}
+}
+
+// ---------- Hupe ----------
+// Ein Zweiklang je hupendem Auto, leiser mit der Entfernung. Einmal pro Bild aufrufen; ohr = eigene Position.
+let ton = null; const hupen = new Map();
+export function pflegeHupen(autos, ohr) {
+	for (const a of autos) {
+		const an = a.hupt && !!a.fahrer && !a.istHeli, h = hupen.get(a);
+		if (!an) { if (h) { h.laut.gain.setTargetAtTime(0, ton.currentTime, 0.02); h.quellen.forEach(o => o.stop(ton.currentTime + 0.15)); hupen.delete(a); } continue; }
+		const laut = 0.09 * klemme(1 - a.pos.distanceTo(ohr) / 140, 0, 1);
+		if (h) { h.laut.gain.setTargetAtTime(laut, ton.currentTime, 0.05); continue; }
+		try {
+			ton ||= new (window.AudioContext || window.webkitAudioContext)(); if (ton.state === 'suspended') ton.resume();
+			const gain = ton.createGain(), filter = ton.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 2200;
+			gain.gain.value = 0; gain.gain.setTargetAtTime(laut, ton.currentTime, 0.02); filter.connect(gain).connect(ton.destination);
+			const quellen = [415, 520].map(f => { const o = ton.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(filter); o.start(); return o; });
+			hupen.set(a, { laut: gain, quellen });
+		} catch { a.hupt = false; } // kein Ton möglich: dann eben still
 	}
 }
 
 const r2 = v => Math.round(v * 100) / 100;
 const r4 = v => Math.round(v * 10000) / 10000;
+const r1 = v => Math.round(v * 10) / 10;

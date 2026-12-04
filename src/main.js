@@ -1,11 +1,12 @@
 // Hauptprogramm: verbindet Menü, Welt, Figur, Autos und Mehrspieler und läuft Bild für Bild.
 import * as THREE from 'three';
 import { baueFigur, baueSchild, baueSchatten, pruefeLook } from './figur.js';
-import { Auto, FUHRPARK, setzeFahrzeugLicht, fahrzeugLichtAn, pflegeFahrzeugLicht } from './autos.js';
+import { Auto, FUHRPARK, setzeFahrzeugLicht, fahrzeugLichtAn, pflegeFahrzeugLicht, pflegeHupen } from './autos.js';
+import { Spuren } from './fahrzeuge/spuren.js';
 import { Heli, Landeplatz, LANDEPLATZ } from './heli.js';
 import { Netz, neuerCode, MAX_SPIELER } from './netz.js';
 import { starteMenue } from './menue.js';
-import { starteTouch } from './touch.js';
+import { starteTouch, starteController, KNOPF } from './touch.js';
 
 const el = id => document.getElementById(id);
 const V3 = THREE.Vector3;
@@ -51,9 +52,10 @@ addEventListener('resize', passeAn); setzeStufe();
 let zustand = 'menue';              // menue → laden-gastgeber / laden-mitspieler → spiel
 const autos = [];                   // alle Fahrzeuge: erst die Autos, dann der Hubschrauber
 let platz = null;                   // Hubschrauber-Landeplatz
+let spuren = null;                  // Reifenspuren und Drift-Rauch (fahrzeuge/spuren.js)
 const netz = new Netz();
 // imAuto = Nummer des Fahrzeugs, in dem ich sitze (-1 = zu Fuß) · sitz = mein Platz darin (0 = Fahrer/Pilot)
-const ich = { id: 'gastgeber', name: 'Spieler', look: null, figur: null, pos: new V3(), blick: 0, tempo: 0, vy: 0, imAuto: -1, sitz: -1, start: new V3() };
+const ich = { id: 'gastgeber', name: 'Spieler', look: null, figur: null, pos: new V3(), blick: 0, tempo: 0, vy: 0, imAuto: -1, sitz: -1, start: new V3(), amBoden: true };
 const andere = new Map();           // Kennung → Mitspieler
 let starts = [];                    // freie Startplätze (nur beim Gastgeber)
 let wartende = [];                  // Beitritte, die ankamen, bevor die Welt stand
@@ -68,6 +70,8 @@ addEventListener('keydown', e => {
 	if (!tasten.has(e.code) && e.code === 'KeyE') einAus();
 	if (!tasten.has(e.code) && e.code === 'KeyF') platzWechsel();
 	if (!tasten.has(e.code) && e.code === 'KeyL' && zustand === 'spiel') setzeFahrzeugLicht(!fahrzeugLichtAn());
+	if (!tasten.has(e.code) && e.code === 'Space') springe();
+	pad.ruhe(); // Tastatur übernimmt: Hilfe und Hinweise zeigen wieder die Tasten
 	if (e.code === 'KeyR' && zustand === 'spiel' && ich.imAuto < 0) setzeAuf(ich.start);
 	tasten.add(e.code);
 	if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
@@ -77,11 +81,16 @@ addEventListener('blur', () => tasten.clear());
 // Handy: Steuerknüppel und Knöpfe (touch.js). Maus und Finger laufen über dieselben Zeiger-Ereignisse:
 // ein Zeiger = umsehen, zwei Finger = Zoom, ein Finger links unten = Steuerknüppel.
 const touch = starteTouch({ einAus: () => einAus(), platzWechsel: () => platzWechsel(), zumStart: () => { if (zustand === 'spiel' && ich.imAuto < 0) setzeAuf(ich.start); } });
+// Controller (Xbox/PlayStation, Gamepad API): wird einmal pro Bild gelesen, siehe bedieneController().
+const pad = starteController({
+	beiVerbunden: () => kurzTipp('Controller verbunden', 3000),
+	beiGetrennt: () => kurzTipp('Controller getrennt', 3000),
+});
 const blicke = new Map();           // Zeiger-Nummer → letzte Stelle
 let kneif = 0;                      // letzter Abstand der zwei Zoom-Finger
 canvas.addEventListener('pointerdown', e => {
 	try { canvas.setPointerCapture(e.pointerId); } catch { /* geht auch ohne */ }
-	if (e.pointerType === 'touch') { touch.aktiviere(); if (touch.nimm(e)) return; }
+	if (e.pointerType === 'touch') { touch.aktiviere(); pad.ruhe(); if (touch.nimm(e)) return; }
 	blicke.set(e.pointerId, { x: e.clientX, y: e.clientY }); kneif = 0;
 });
 function zeigerWeg(e) { touch.loese(e); blicke.delete(e.pointerId); kneif = 0; }
@@ -110,15 +119,41 @@ function dreheKamera(dx, dy) {
 	kam.mausZeit = performance.now();
 }
 const taste = (...codes) => codes.some(c => tasten.has(c)) ? 1 : 0;
-// Tastatur und Steuerknüppel zusammengefasst: vor/quer von -1 bis 1 (quer: links positiv).
+// Tastatur, Touch-Steuerknüppel und Controller zusammengefasst: vor/quer von -1 bis 1 (quer: links positiv).
+// Im Auto zählen gas/brems (0 bis 1, analog): Der Controller gibt Gas mit RT und bremst mit LT, sein linker Stick lenkt nur.
 const begrenze = v => Math.max(-1, Math.min(1, v));
 const steuer = () => ({
-	vor: begrenze(taste('KeyW') - taste('KeyS') - touch.y),
-	quer: begrenze(taste('KeyA') - taste('KeyD') - touch.x),
-	rennen: !!taste('ShiftLeft', 'ShiftRight') || touch.rennen,
-	bremse: !!taste('Space') || touch.bremse,
-	hoch: begrenze(taste('Space') - taste('ShiftLeft', 'ShiftRight') + (touch.hoch ? 1 : 0) - (touch.runter ? 1 : 0)), // Hubschrauber
+	vor: begrenze(taste('KeyW') - taste('KeyS') - touch.y - pad.ly),
+	quer: begrenze(taste('KeyA') - taste('KeyD') - touch.x - pad.lx),
+	rennen: !!taste('ShiftLeft', 'ShiftRight') || touch.rennen || pad.haelt(KNOPF.A),
+	gas: Math.min(1, taste('KeyW') + Math.max(0, -touch.y) * 1.25 + pad.rt),
+	brems: Math.min(1, taste('KeyS') + Math.max(0, touch.y) * 1.25 + pad.lt),
+	stopp: touch.bremse,                // Touch-Knopf „Bremse“: nur bremsen, nicht rückwärts
+	handbremse: !!taste('Space') || touch.hand || pad.haelt(KNOPF.A) || pad.haelt(KNOPF.RB),
+	hupe: !!taste('KeyH') || pad.haelt(KNOPF.L3),
+	hoch: begrenze(taste('Space') - taste('ShiftLeft', 'ShiftRight') + (touch.hoch ? 1 : 0) - (touch.runter ? 1 : 0) + pad.rt - pad.lt), // Hubschrauber
 });
+
+// Controller einmal pro Bild: rechter Stick = Kamera, dazu die Knöpfe (Belegung wie in GTA, siehe LIESMICH.md).
+// Sticks und Schultertasten für Laufen/Fahren liest steuer() direkt.
+function bedieneController(dt, jetzt) {
+	pad.lies(jetzt);
+	if (!pad.verbunden || zustand !== 'spiel') return;
+	if (pad.rx || pad.ry) {
+		if (ich.imAuto >= 0) kam.versatz -= pad.rx * dt * 2.6; else kam.gier -= pad.rx * dt * 2.6;
+		kam.neig = THREE.MathUtils.clamp(kam.neig + pad.ry * dt * 1.6, -0.12, 1.35);
+		kam.mausZeit = jetzt;
+	}
+	const drin = ich.imAuto >= 0;
+	if (pad.gedrueckt(KNOPF.Y)) einAus();
+	if (pad.gedrueckt(KNOPF.X)) { if (drin) platzWechsel(); else springe(); }
+	if (!drin && pad.losgelassen(KNOPF.A) && pad.haltDauer(KNOPF.A) < 260) springe();   // A kurz tippen = springen, halten = rennen
+	if (pad.gedrueckt(KNOPF.B) || pad.gedrueckt(KNOPF.R3)) { kam.versatz = 0; kam.mausZeit = 0; if (!drin) kam.gier = ich.blick; dauerTipp = ''; } // zurück: Kamera hinter die Figur, Hinweis weg
+	if (pad.gedrueckt(KNOPF.HOCH)) setzeFahrzeugLicht(!fahrzeugLichtAn());
+	if (pad.gedrueckt(KNOPF.ANSICHT) && !drin) setzeAuf(ich.start);
+	const zoom = (pad.haelt(KNOPF.RECHTS) ? 1 : 0) - (pad.haelt(KNOPF.LINKS) ? 1 : 0);   // Steuerkreuz links/rechts: Kamera näher/weiter
+	if (zoom) kam.zoom = THREE.MathUtils.clamp(kam.zoom * (1 + zoom * dt * 0.9), 0.6, 14);
+}
 
 // ---------- Menü ----------
 async function ladeSchluessel() {
@@ -184,7 +219,7 @@ const grund = {
 };
 // Ohne Gastgeber (allein gestartet oder Verbindung weg) entscheidet jeder selbst über Sitzplätze.
 const allein = () => netz.istGastgeber || !netz.aktiv || getrennt;
-function kurzTipp(text) { dauerTipp = text; setTimeout(() => { if (dauerTipp === text) dauerTipp = ''; }, 1800); }
+function kurzTipp(text, ms = 1800) { dauerTipp = text; setTimeout(() => { if (dauerTipp === text) dauerTipp = ''; }, ms); }
 
 async function starteWelt() {
 	if (GOOGLE) {
@@ -201,9 +236,10 @@ async function starteWelt() {
 		tageszeit = new Tageszeit({ scene, camera, param: PARAM, handy: HANDY, stufe: () => STUFEN[stufe].name });
 		tageszeit.uebernimm(zeitVomGastgeber);
 	}
-	for (let i = 0; i < FUHRPARK.length; i++) autos.push(new Auto(i, scene));
+	for (let i = 0; i < FUHRPARK.length; i++) autos.push(new Auto(i, scene, { glanz: STUFEN[stufe].name === 'hoch' })); // Klarlack nur auf Stufe „hoch“
 	autos.push(new Heli(autos.length, scene));
 	platz = new Landeplatz(scene); platz.update(performance.now(), welt);
+	spuren = new Spuren(scene);
 	ich.figur = baueFigur(ich.look);
 	ich.figur.gruppe.add(baueSchatten(0.95, 0.95));
 	ich.figur.gruppe.visible = false;
@@ -288,6 +324,7 @@ function setzeMichAb() {
 	zustand = 'spiel'; spielSeit = performance.now();
 	el('lade').hidden = true; el('hud').hidden = false;
 	navigator.wakeLock?.request('screen').catch(() => {}); // Bildschirm bleibt an, auch wenn man nur lenkt
+	if (pad.verbunden) kurzTipp('Controller verbunden', 3000);
 }
 
 function setzeAuf(p) {
@@ -312,13 +349,19 @@ function laufe(dt) {
 	// Höhe: dem Boden folgen oder fallen
 	const g = grund.boden(ich.pos.x, ich.pos.z, ich.pos.y, 60);
 	if (g) {
-		if (ich.pos.y > g.y + 0.3) { ich.vy -= 22 * dt; ich.pos.y = Math.max(g.y, ich.pos.y + ich.vy * dt); }
+		ich.amBoden = !(ich.vy > 0 || ich.pos.y > g.y + 0.3);
+		if (!ich.amBoden) { ich.vy -= 22 * dt; ich.pos.y = Math.max(g.y, ich.pos.y + ich.vy * dt); } // Sprung oder Fall
 		else { ich.vy = 0; ich.pos.y += (g.y - ich.pos.y) * Math.min(1, dt * 14); }
 	}
 	ich.tempo = tempo;
 	ich.figur.gruppe.position.copy(ich.pos);
 	ich.figur.gruppe.rotation.y = ich.blick;
 	ich.figur.bewege(dt, tempo);
+}
+
+// Springen (Leertaste, am Controller A tippen oder X): rund 0,7 m hoch, nur vom Boden aus.
+function springe() {
+	if (zustand === 'spiel' && ich.imAuto < 0 && ich.amBoden) { ich.vy = 5.6; ich.amBoden = false; }
 }
 
 // Ein Schritt in Richtung (dx, dz). Blockiert, wenn der Boden einen halben Meter voraus zu steil ansteigt.
@@ -359,7 +402,7 @@ function einAus() {
 	} else {
 		const a = autos[ich.imAuto];
 		if (a.istHeli && !a.amBoden) { kurzTipp('Erst landen, dann aussteigen.'); return; }
-		if (Math.abs(a.tempo) > 3) { kurzTipp('Erst anhalten, dann aussteigen.'); return; }
+		if ((a.fahrt ?? Math.abs(a.tempo)) > 3) { kurzTipp('Erst anhalten, dann aussteigen.'); return; }
 		steigeAus();
 	}
 }
@@ -391,9 +434,11 @@ function steigeAus(erzwungen = false) {
 	const s = Math.sin(a.richtung), c = Math.cos(a.richtung);
 	// neben der eigenen Tür aussteigen (links sitzt man bei x > 0), sonst auf der anderen Seite
 	const eigene = ort.x >= 0 ? 1 : -1;
+	// Dreitürer (Golf): Hinten gibt es keine Tür – die hinteren Mitfahrer steigen vorn aus.
+	const tuerZ = a.modell?.dreituerer && sitz >= 2 ? a.sitze[0].z : ort.z;
 	let ziel = null;
 	for (const seite of [eigene, -eigene]) {
-		const x = a.pos.x + c * a.ausstieg * seite + s * ort.z, z = a.pos.z - s * a.ausstieg * seite + c * ort.z;
+		const x = a.pos.x + c * a.ausstieg * seite + s * tuerZ, z = a.pos.z - s * a.ausstieg * seite + c * tuerZ;
 		const g = grund.boden(x, z, a.pos.y, 60);
 		if (g && Math.abs(g.y - a.pos.y) < 0.8 && !grund.blockiert(x, z, 0.4)) { ziel = { x, y: g.y, z }; break; }
 	}
@@ -403,7 +448,7 @@ function steigeAus(erzwungen = false) {
 	}
 	ich.pos.set(ziel.x, ziel.y, ziel.z); ich.vy = 0; ich.blick = kam.gier = a.richtung;
 	ich.imAuto = -1; ich.sitz = -1;
-	if (sitz === 0) a.tempo = 0;
+	if (sitz === 0) { a.tempo = 0; a.hupt = false; }
 	if (a.plaetze[sitz] === ich.id) a.plaetze[sitz] = null;
 	if (!erzwungen && !allein()) netz.sende(sitz === 0 ? { t: 'aus', i: a.index, au: a.lage() } : { t: 'aus', i: a.index });
 	el('tacho').hidden = true;
@@ -429,7 +474,9 @@ function fuehreKamera(dt, jetzt) {
 		const a = autos[ich.imAuto];
 		// Am Steuer dreht die Kamera von selbst wieder nach hinten; Mitfahrer sehen sich frei um.
 		if (ich.sitz === 0 && jetzt - kam.mausZeit > 1500 && Math.abs(a.tempo) > 1.5) kam.versatz *= 1 - Math.min(1, dt * 2.5);
-		kam.gier = zumWinkel(kam.gier, a.richtung + kam.versatz, Math.min(1, dt * 6));
+		// Im Drift schaut die Kamera ein Stück in Fahrtrichtung statt stur in Wagenrichtung: So sieht man das Auto quer stehen.
+		const drift = ich.sitz === 0 && !a.istHeli && a.tempo > 3 ? Math.atan2(a.quer, a.tempo + 2) * 0.55 : 0;
+		kam.gier = zumWinkel(kam.gier, a.richtung + drift + kam.versatz, Math.min(1, dt * 6));
 		kZiel.set(a.pos.x, a.pos.y + a.kamHoehe, a.pos.z); soll = a.kamAbstand * kam.zoom;
 	} else {
 		kZiel.set(ich.pos.x, ich.pos.y + ich.figur.groesse * 0.86, ich.pos.z); soll = 4.2 * kam.zoom;
@@ -606,19 +653,21 @@ function zeigeAn(jetzt) {
 	for (const s of andere.values()) zeile(s.name);
 	let tipp = dauerTipp, nah = null;
 	const drin = autos[ich.imAuto] || null;
+	// Hinweise passend zum Eingabegerät: Controller-Knopf, Taste oder (am Handy) nur der Text
+	const mitPad = pad.aktiv, nurText = touch.aktiv && !mitPad;
 	if (drin) {
-		el('kmh').textContent = Math.round(Math.abs(drin.tempo) * 3.6);
+		el('kmh').textContent = Math.round((drin.fahrt ?? Math.abs(drin.tempo)) * 3.6);
 		el('hoehe').hidden = !drin.istHeli;
 		if (drin.istHeli) {
 			const g = welt.boden(drin.pos.x, drin.pos.z, drin.pos.y, 3000);
 			el('hoehe').textContent = 'Höhe ' + Math.max(0, Math.round(drin.pos.y - (g ? g.y : drin.pos.y))) + ' m';
 			if (!tipp && ich.sitz === 0 && drin.rotor < 0.95) tipp = 'Rotor fährt hoch …';
-			else if (!tipp && ich.sitz === 0 && drin.amBoden) tipp = touch.aktiv ? 'Steigen halten zum Abheben' : 'Leertaste: abheben';
+			else if (!tipp && ich.sitz === 0 && drin.amBoden) tipp = mitPad ? 'RT: abheben' : nurText ? 'Steigen halten zum Abheben' : 'Leertaste: abheben';
 		}
-		if (!tipp && ich.sitz > 0 && !drin.plaetze[0]) tipp = touch.aktiv ? (drin.istHeli ? 'Pilotensitz ist frei' : 'Fahrersitz ist frei') : (drin.istHeli ? 'F: auf den Pilotensitz' : 'F: auf den Fahrersitz');
+		if (!tipp && ich.sitz > 0 && !drin.plaetze[0]) tipp = nurText ? (drin.istHeli ? 'Pilotensitz ist frei' : 'Fahrersitz ist frei') : (mitPad ? 'X' : 'F') + (drin.istHeli ? ': auf den Pilotensitz' : ': auf den Fahrersitz');
 	} else {
 		nah = naechstesAuto();
-		if (nah && !tipp) tipp = (touch.aktiv ? '' : 'E: einsteigen (') + nah.spec.name + (nah.fahrer ? ', als Mitfahrer' : '') + (touch.aktiv ? '' : ')');
+		if (nah && !tipp) tipp = (nurText ? '' : (mitPad ? 'Y' : 'E') + ': einsteigen (') + nah.spec.name + (nah.fahrer ? ', als Mitfahrer' : '') + (nurText ? '' : ')');
 	}
 	touch.zeige({ drin: !!drin, nah: !!nah, lenkt: ich.sitz === 0, heli: !!drin?.istHeli, fahrerFrei: !!drin && !drin.plaetze[0] });
 	if (MESSEN) el('mess').textContent = fps + ' Bilder/s · ' + rechenMs.toFixed(1) + ' ms · Stufe ' + STUFEN[stufe].name;
@@ -664,6 +713,7 @@ function bild(jetzt) {
 	requestAnimationFrame(bild);
 	const dt = Math.min(0.05, Math.max(0, (jetzt - zuletzt) / 1000)); zuletzt = jetzt;
 	bilder++; if (jetzt - bildZeit >= 1000) { fps = Math.round(bilder * 1000 / (jetzt - bildZeit)); bilder = 0; bildZeit = jetzt; pruefeLeistung(jetzt); }
+	bedieneController(dt, jetzt);
 	if (!welt) return;
 	const t0 = performance.now();
 	if (zustand === 'laden-gastgeber') { if (welt.bereit(0, 0, jetzt)) richteWeltEin(); }
@@ -673,7 +723,8 @@ function bild(jetzt) {
 			const a = autos[ich.imAuto];
 			if (ich.sitz === 0) { // am Steuer: selbst fahren bzw. fliegen
 				const s = steuer();
-				a.fahre(dt, { gas: Math.abs(s.vor) > 0.25 ? Math.sign(s.vor) : 0, vor: s.vor, lenk: s.quer, bremse: s.bremse, hoch: s.hoch }, grund);
+				// Auto: gas, brems, stopp, lenk, handbremse, hupe · Hubschrauber: vor, lenk, hoch
+				a.fahre(dt, { gas: s.gas, brems: s.brems, stopp: s.stopp, vor: s.vor, lenk: s.quer, handbremse: s.handbremse, hupe: s.hupe, hoch: s.hoch }, grund);
 			}
 			ich.pos.copy(a.pos); ich.tempo = 0;
 		} else laufe(dt);
@@ -683,6 +734,11 @@ function bild(jetzt) {
 			if (a.istHeli && !a.fahrer && !a.amBoden && allein()) a.sinke(dt, grund); // Pilot weg: Heli sinkt zu Boden
 			else if (!(a.index === ich.imAuto && ich.sitz === 0)) a.folge(dt, grund);
 		}
+		// Reifenspuren unter rutschenden Rädern (alle Autos, auch die der Mitspieler); Rauch nur auf „hoch“ und „mittel“
+		const mitRauch = stufe >= 2;
+		for (const a of autos) a.zeichneSpuren?.(spuren, mitRauch);
+		spuren.update(dt);
+		pflegeHupen(autos, ich.pos);
 		platz.update(jetzt, welt);
 		setzeFigur(ich.figur, autos[ich.imAuto] || null, ich.sitz);
 		if (ich.imAuto < 0) ich.figur.gruppe.visible = true;
@@ -700,4 +756,4 @@ function bild(jetzt) {
 requestAnimationFrame(bild);
 
 // Zum Prüfen in der Browser-Konsole: window.spiel
-window.spiel = { ich, autos, andere, netz, kam, tasten, touch, camera, scene, platzWechsel, setzeFahrzeugLicht, get platz() { return platz; }, get stufe() { return STUFEN[stufe].name; }, get welt() { return welt; }, get tageszeit() { return tageszeit; }, get zustand() { return zustand; }, get fps() { return fps; }, get rechenMs() { return rechenMs; }, einAus };
+window.spiel = { ich, autos, andere, netz, kam, tasten, touch, pad, steuer, get spuren() { return spuren; }, camera, scene, platzWechsel, setzeFahrzeugLicht, get platz() { return platz; }, get stufe() { return STUFEN[stufe].name; }, get welt() { return welt; }, get tageszeit() { return tageszeit; }, get zustand() { return zustand; }, get fps() { return fps; }, get rechenMs() { return rechenMs; }, einAus };

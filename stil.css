@@ -52,7 +52,7 @@ button.haupt, #beitreten { background: var(--akzent); color: #1a1205; border: 0;
 /* Anzeige im Spiel */
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
 #oben { position: absolute; top: 12px; left: 12px; display: grid; gap: 8px; max-width: 320px; }
-#raum, #uhr, #spieler, #hilfe, #tipp, #tacho { background: var(--flaeche); border: 1px solid var(--rand);
+#raum, #uhr, #spieler, #hilfe, #hilfePad, #tipp, #tacho { background: var(--flaeche); border: 1px solid var(--rand);
   border-radius: 10px; padding: 8px 12px; font-size: 13px; }
 #raum { pointer-events: auto; }
 /* Uhrzeit im Spiel (echte Zeit in Osterwieck) */
@@ -63,8 +63,9 @@ button.haupt, #beitreten { background: var(--akzent); color: #1a1205; border: 0;
 #raum b { letter-spacing: 0.12em; color: var(--akzent); }
 #spieler div { padding: 1px 0; }
 #spieler .ich { color: var(--akzent); }
-#hilfe { position: absolute; left: 12px; bottom: 12px; color: var(--leise); max-width: calc(100% - 24px); }
-#hilfe b { color: var(--text); }
+#hilfe, #hilfePad { position: absolute; left: 12px; bottom: 12px; color: var(--leise); max-width: calc(100% - 24px); }
+#hilfe b, #hilfePad b { color: var(--text); }
+#hilfePad { display: none; }
 #tipp { position: absolute; left: 50%; bottom: 18vh; transform: translateX(-50%); font-size: 16px; }
 #tipp:empty { display: none; }
 #tacho { position: absolute; right: 16px; bottom: 76px; font-size: 34px; font-weight: 700;
@@ -142,6 +143,7 @@ body.touch #mess { top: auto; bottom: 16px; }
 #tHoch, #tRunter { width: 72px; height: 72px; right: calc(112px + env(safe-area-inset-right)); }
 #tHoch { bottom: calc(104px + env(safe-area-inset-bottom)); }
 #tRunter { bottom: calc(22px + env(safe-area-inset-bottom)); }
+#tHand { width: 72px; height: 72px; right: calc(194px + env(safe-area-inset-right)); bottom: calc(26px + env(safe-area-inset-bottom)); font-size: 11px; }
 #tFahrer { width: 72px; height: 72px; right: calc(112px + env(safe-area-inset-right)); bottom: calc(26px + env(safe-area-inset-bottom)); }
 body.touch #hoehe { font-size: 11px; }
 #touch #tStart { width: 44px; height: 44px; right: calc(10px + env(safe-area-inset-right)); top: max(8px, env(safe-area-inset-top)); font-size: 22px; }
@@ -150,3 +152,10 @@ body.touch #hoehe { font-size: 11px; }
   body.touch #dreh { display: block; position: absolute; left: 50%; top: 96px; transform: translateX(-50%);
     background: var(--flaeche); border-radius: 8px; padding: 5px 10px; font-size: 12px; color: var(--leise); white-space: nowrap; }
 }
+
+/* ---------- Controller ---------- */
+/* Solange ein Controller benutzt wird: Touch-Knöpfe weg, Hilfe zeigt die Controller-Belegung. */
+body.pad #touch { display: none; }
+body.pad #hilfe { display: none; }
+body.pad #hilfePad { display: block; }
+body.touch #hilfePad { display: none; }
