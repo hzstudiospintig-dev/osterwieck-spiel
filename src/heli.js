@@ -5,8 +5,8 @@ import * as THREE from 'three';
 import { baueSchatten } from './figur.js';
 import { profilKoerper, registriereFahrzeug, LICHT_AUS } from './autos.js';
 
-// Lage des Landeplatzes: Acker am südöstlichen Stadtrand, ca. 30 m neben der Straße (x = Osten, z = Süden).
-export const LANDEPLATZ = { x: 334, z: 318, drehung: 1.08, halb: 11 };
+// Landeplatz nahe der Aral-Tankstelle (Ole 04.12.): ca. 170 m südlich, ebene freie Fläche, 21 m neben einem Zufahrtsweg
+export const LANDEPLATZ = { x: -868, z: -312, drehung: 1.08, halb: 11 };
 
 const V_VOR = 30;      // m/s vorwärts ≈ 108 km/h
 const V_RUECK = 9;     // m/s rückwärts
