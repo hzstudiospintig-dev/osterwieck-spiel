@@ -1,6 +1,7 @@
 // Markante Bauten nach echten Vorbildern (Aral-Tankstelle, EDEKA-Neubau, Profi-Baumarkt …), die im amtlichen
 // Gebäudemodell fehlen oder dort nur ein grauer Klotz sind. Die Beschreibung steht in daten/stadt/sonderbauten.json
 // (Lage aus OpenStreetMap/LoD2/Luftbild, Gestalt aus Straßenfotos abgeleitet, Quellen: werkzeug/sonderbauten_quellen.md).
+// Auch Schilder und Farbbänder an Märkten, die im Gebäudemodell stehen (Netto, Aldi, Rossmann, KiK, alter EDEKA), und ein Zaun.
 // Alle Zeichen und Schilder sind hier selbst gemalt (einfache Flächen und Schrift), es werden keine Logo-Dateien
 // und keine Fotos geladen. Je Bau entsteht ein Gitter (ein Zeichenaufruf), dazu höchstens eins für Bodenflächen
 // und eins für den Lichtschein bei Nacht. Zusammenstöße laufen über welt.blockiert() (Einträge in welt.zellen).
@@ -82,8 +83,8 @@ export class Sonderbauten {
 
 	baueStoffe() {
 		// Schilderbild: links oben ein weißes Feld für alle einfarbigen Flächen, darunter die Schilder
-		const B = 1024, c = document.createElement('canvas'); c.width = c.height = B;
-		const x = c.getContext('2d'); x.clearRect(0, 0, B, B); x.fillStyle = '#fff'; x.fillRect(0, 0, 16, 16);
+		const B = 1024, BH = 2048, c = document.createElement('canvas'); c.width = B; c.height = BH;
+		const x = c.getContext('2d'); x.clearRect(0, 0, B, BH); x.fillStyle = '#fff'; x.fillRect(0, 0, 16, 16);
 		let px = 24, py = 0, zeile = 0;
 		for (const b of this.daten.bauten || []) for (const t of b.teile) {
 			if (t.art !== 'schild' || !t.bild) continue;
@@ -91,9 +92,9 @@ export class Sonderbauten {
 			if (this.stellen.has(s)) continue;
 			const w = t.bild.b * 2, h = t.bild.h * 2; // doppelte Auflösung, damit die Schrift von nah lesbar bleibt
 			if (px + w + 8 > B) { px = 0; py += zeile + 8; zeile = 0; }
-			if (py + h > B) { console.warn('Sonderbauten: Schilderbild voll'); continue; }
+			if (py + h > BH) { console.warn('Sonderbauten: Schilderbild voll'); continue; }
 			this.maleSchild(x, px, py, w, h, t.bild);
-			this.stellen.set(s, [(px + 1) / B, 1 - (py + h - 1) / B, (px + w - 1) / B, 1 - (py + 1) / B]); // u0, v0 (unten), u1, v1 (oben)
+			this.stellen.set(s, [(px + 1) / B, 1 - (py + h - 1) / BH, (px + w - 1) / B, 1 - (py + 1) / BH]); // u0, v0 (unten), u1, v1 (oben)
 			px += w + 8; zeile = Math.max(zeile, h);
 		}
 		const bild = new THREE.CanvasTexture(c); bild.colorSpace = THREE.SRGBColorSpace; bild.anisotropy = this.welt.renderer.capabilities.getMaxAnisotropy(); bild.userData.geteilt = true;
@@ -132,6 +133,12 @@ export class Sonderbauten {
 		if (b.form === 'raute') { x.beginPath(); x.moveTo(w / 2, 0); x.lineTo(w, h / 2); x.lineTo(w / 2, h); x.lineTo(0, h / 2); x.closePath(); x.fill(); } else x.fillRect(0, 0, w, h);
 		if (b.rahmen) { x.strokeStyle = b.rahmen; x.lineWidth = w * 0.035; x.strokeRect(w * 0.04, w * 0.04, w * 0.92, h - w * 0.08); }
 		for (const s of b.streifen || []) { x.fillStyle = s.f; x.fillRect(0, s.y * h, w, s.h * h); }
+		for (const r of b.felder || []) { x.fillStyle = r.f; x.fillRect(r.x * w, r.y * h, r.b * w, r.h * h); } // farbige Felder (Anteile der Schildgröße)
+		for (const l of b.linien || []) { // Linienzüge, z. B. ein gezeichneter Buchstabe
+			x.strokeStyle = l.f; x.lineWidth = (l.d || 0.05) * w; x.lineJoin = 'miter'; x.lineCap = 'butt'; x.beginPath();
+			for (let i = 0; i < l.p.length; i += 2) i ? x.lineTo(l.p[i] * w, l.p[i + 1] * h) : x.moveTo(l.p[i] * w, l.p[i + 1] * h);
+			x.stroke();
+		}
 		if (b.auto) { // einfaches Auto von vorn (Waschanlage)
 			x.fillStyle = '#fff'; const m = w / 2, o = h * 0.2, r = w * 0.03;
 			x.beginPath(); x.roundRect(m - w * 0.2, o, w * 0.4, h * 0.2, r); x.fill(); x.beginPath(); x.roundRect(m - w * 0.3, o + h * 0.16, w * 0.6, h * 0.22, r); x.fill();
@@ -145,7 +152,7 @@ export class Sonderbauten {
 		}
 		x.textAlign = 'center'; x.textBaseline = 'middle';
 		for (const z of b.zeilen || []) {
-			x.font = `bold ${Math.round(z.g * h)}px Arial, Helvetica, sans-serif`;
+			x.font = `${z.schraeg ? 'italic ' : ''}bold ${Math.round(z.g * h)}px Arial, Helvetica, sans-serif`;
 			const breit = Math.min(x.measureText(z.t).width, w * 0.9), mx = (z.x ?? 0.5) * w, my = z.y * h;
 			if (z.feld) { x.fillStyle = z.feld; x.fillRect(w * 0.07, my - z.g * h * 0.68, w * 0.86, z.g * h * 1.36); }
 			x.fillStyle = z.f; x.fillText(z.t, mx, my, w * 0.9);
@@ -258,6 +265,27 @@ export class Sonderbauten {
 					const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], l = Math.hypot(dx, dz) || 1, nx = dz / l, nz = -dx / l, vl = teil.aussen ? Math.abs(ab) : 0; // an Ecken leicht verlängern, damit keine Lücke klafft
 					const ax = p[i] + nx * ab - dx / l * vl, az = p[i + 1] + nz * ab - dz / l * vl, bx = p[i + 2] + nx * ab + dx / l * vl, bz = p[i + 3] + nz * ab + dz / l * vl;
 					fest.viereck([ax, y, az], [bx, y, bz], [bx, y + teil.h, bz], [ax, y + teil.h, az], f, { glut: g, nach: [nx * Math.sign(ab || 1), 0, nz * Math.sign(ab || 1)] });
+				}
+			} else if (teil.art === 'zaun') {
+				// niedriger Stabzaun entlang einer Linie, dem Gelände folgend: Pfosten, zwei Holme, senkrechte Stäbe; jedes Stück sperrt
+				const p = teil.p, h = teil.h || 0.95, feld = teil.feld || 2.5, stab = teil.stab || 0.14, fp = teil.fp || f;
+				for (let i = 0; i < p.length - 2; i += 2) {
+					const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], l = Math.hypot(dx, dz) || 1, ex = dx / l, ez = dz / l, n = Math.max(1, Math.round(l / feld));
+					const ort = s => { const x = p[i] + ex * s, z = p[i + 1] + ez * s; return [x, w.hoehe(x, z), z]; };
+					const nach = [ez, 0, -ex], dreh = Math.atan2(-ez, ex) / GRAD;
+					let hoch = -Infinity;
+					for (let k = 0; k <= n; k++) { const a = ort(l * k / n); hoch = Math.max(hoch, a[1]); kasten(a[0], a[2], a[1], 0.07, 0.07, h + 0.06, dreh, fp, null, null); }
+					for (let k = 0; k < n; k++) {
+						const a = ort(l * k / n), b2 = ort(l * (k + 1) / n);
+						for (const [u, d] of [[h - 0.06, 0.05], [0.1, 0.05]]) fest.viereck([a[0], a[1] + u, a[2]], [b2[0], b2[1] + u, b2[2]], [b2[0], b2[1] + u + d, b2[2]], [a[0], a[1] + u + d, a[2]], f, { nach });
+						const m = Math.max(1, Math.round(l / n / stab));
+						for (let j = 1; j < m; j++) {
+							const t0 = j / m, x = a[0] + (b2[0] - a[0]) * t0, y = a[1] + (b2[1] - a[1]) * t0, z = a[2] + (b2[2] - a[2]) * t0;
+							fest.viereck([x - ex * 0.012, y + 0.1, z - ez * 0.012], [x + ex * 0.012, y + 0.1, z + ez * 0.012], [x + ex * 0.012, y + h - 0.02, z + ez * 0.012], [x - ex * 0.012, y + h - 0.02, z - ez * 0.012], f, { nach });
+						}
+					}
+					const qx = ez * 0.08, qz = -ex * 0.08;
+					sperre([p[i] - qx, p[i + 1] - qz, p[i + 2] - qx, p[i + 3] - qz, p[i + 2] + qx, p[i + 3] + qz, p[i] + qx, p[i + 1] + qz], hoch + h + 0.3);
 				}
 			} else if (teil.art === 'schild') {
 				// Schildfläche: Breite b längs der Drehrichtung, sichtbar von vorn (seite 1), hinten (-1) oder beiden (0)

@@ -84,15 +84,15 @@ const FAHR = ['secondary', 'tertiary', 'primary', 'residential', 'living_street'
 const LATERNE_HOCH = 4.9; // Höhe des Leuchtenkopfs über dem Boden
 
 // Was je Qualitätsstufe dazukommt: baumNah = Umkreis mit echten Baummodellen (dahinter flache Baumbilder),
-// baumZahl = höchstens so viele Modelle, gras = Umkreis der Grasbüschel, grasZahl, fein = so nah wird das Gelände
+// baumZahl = höchstens so viele Modelle, buschNah = Umkreis der fein gebauten Büsche (dahinter einfache Form), buschZahl = höchstens so viele, gras = Umkreis der Grasbüschel, grasZahl, fein = so nah wird das Gelände
 // alle 2,5 m gezeichnet (dahinter 5 m, ab 320 m 10 m), korn = bis dahin liegt die feine Körnung über dem Luftbild.
 // Geparkte Autos (welt_parkautos.js): autoNah = Umkreis mit schönen Modellen, autoZahl = höchstens so viele davon,
 // autoWeit = bis dahin sind die einfachen Autos einer Kachel zu sehen.
 const FEINHEIT = {
-	minimal: { baumNah: 0, baumZahl: 0, gras: 0, grasZahl: 0, fein: -1, korn: 0, busch: 180, autoNah: 0, autoZahl: 0, autoWeit: 130 },
-	niedrig: { baumNah: 0, baumZahl: 0, gras: 0, grasZahl: 0, fein: -1, korn: 30, busch: 220, autoNah: 0, autoZahl: 0, autoWeit: 200 },
-	mittel: { baumNah: 40, baumZahl: 70, gras: 17, grasZahl: 1100, fein: 45, korn: 50, busch: 280, autoNah: 45, autoZahl: 36, autoWeit: 300 },
-	hoch: { baumNah: 80, baumZahl: 220, gras: 30, grasZahl: 3200, fein: 120, korn: 75, busch: 380, autoNah: 110, autoZahl: 120, autoWeit: 600 },
+	minimal: { baumNah: 0, baumZahl: 0, gras: 0, grasZahl: 0, fein: -1, korn: 0, busch: 180, buschNah: 14, buschZahl: 60, autoNah: 0, autoZahl: 0, autoWeit: 130 },
+	niedrig: { baumNah: 0, baumZahl: 0, gras: 0, grasZahl: 0, fein: -1, korn: 30, busch: 220, buschNah: 20, buschZahl: 120, autoNah: 0, autoZahl: 0, autoWeit: 200 },
+	mittel: { baumNah: 40, baumZahl: 70, gras: 17, grasZahl: 1100, fein: 45, korn: 50, busch: 280, buschNah: 30, buschZahl: 240, autoNah: 45, autoZahl: 36, autoWeit: 300 },
+	hoch: { baumNah: 80, baumZahl: 220, gras: 30, grasZahl: 3200, fein: 120, korn: 75, busch: 380, buschNah: 45, buschZahl: 480, autoNah: 110, autoZahl: 120, autoWeit: 600 },
 };
 
 let aktuelleWelt = null;
@@ -139,7 +139,7 @@ export class Welt {
 		this._ziel = new THREE.Vector3();
 		this.Q = FEINHEIT.hoch;
 		// Werte, die mehrere Materialien gemeinsam lesen (Kamera-Ort, Umkreis der Baummodelle, Reichweite der Körnung)
-		this.U = { kam: { value: new THREE.Vector3() }, nah: { value: 0 }, korn: { value: 75 }, detail: { value: null } };
+		this.U = { kam: { value: new THREE.Vector3() }, nah: { value: 0 }, buschNah: { value: 0 }, korn: { value: 75 }, detail: { value: null } };
 		this.poolOrt = new THREE.Vector3(1e9, 0, 1e9); this.grasOrt = new THREE.Vector3(1e9, 0, 1e9); this.poolAlt = true;
 		aktuelleWelt = this;
 	}
@@ -184,7 +184,7 @@ export class Welt {
 		this.baueNaechste();
 		this.U.kam.value.copy(kam);
 		// Baummodelle und Grasbüschel wandern mit der Kamera mit
-		if (this.poolAlt || Math.hypot(kam.x - this.poolOrt.x, kam.z - this.poolOrt.z) > 5) this.fuelleBaumPool();
+		if (this.poolAlt || Math.hypot(kam.x - this.poolOrt.x, kam.z - this.poolOrt.z) > 5) { this.fuelleBuschPool(); this.fuelleBaumPool(); }
 		this.parkautos?.update(kam);
 		this.sonder?.update();
 		this.camera.getWorldDirection(this._ziel); this._ziel.y = 0;
@@ -271,7 +271,7 @@ export class Welt {
 			if (t.zustand !== 'da') continue;
 			if (Math.hypot((t.i + 0.5) * K - px, (t.j + 0.5) * K - pz) > this.weit + K * 1.6) { this.entferne(t); continue; }
 			const d = this.abstand(t, px, pz);
-			if (t.buesche) t.buesche.visible = d < this.Q.busch;
+			if (t.buesche) { t.buesche.visible = d < this.Q.busch; t.buesche.geometry = d > this.Q.buschNah ? this.S.buschWeit : this.S.buschGeo; } // weiter weg die einfachste Form
 			if (t.masten) t.masten.visible = d < 300;
 			if (t.fleck) t.fleck.visible = d < 260;
 			if (t.autosFern) for (const g of t.autosFern) g.visible = d < this.Q.autoWeit;
@@ -280,7 +280,7 @@ export class Welt {
 		}
 	}
 	async hole(i, j) {
-		const t = { i, j, nr: nr(i, j), zustand: 'laedt', gruppe: null, h: null, staemme: [], wege: [], zellen: new Set(), laternen: [] };
+		const t = { i, j, nr: nr(i, j), zustand: 'laedt', gruppe: null, h: null, staemme: [], mauern: [], wege: [], zellen: new Set(), laternen: [] };
 		this.kacheln.set(t.nr, t); this.unterwegs++;
 		try {
 			const antwort = await fetch(`daten/stadt/k_${i}_${j}.json`);
@@ -366,7 +366,7 @@ export class Welt {
 	laedt() { return !this.geladen || this.unterwegs > 0 || this.bauSchlange.length > 0; }
 	quellen() { return this.quellenText || ''; }
 
-	// Steht an (x, z) ein Haus, ein geparktes Auto, ein Baumstamm oder ein Laternenmast im Weg? r = Abstand, den man halten muss.
+	// Steht an (x, z) ein Haus, ein geparktes Auto, ein Baumstamm, ein Laternenmast oder eine Mauer im Weg? r = Abstand, den man halten muss.
 	blockiert(x, z, r = 0.35) {
 		const zelle = this.zellen.get(Math.floor(x / 20) + ',' + Math.floor(z / 20));
 		if (zelle) for (const haus of zelle) {
@@ -386,6 +386,16 @@ export class Welt {
 		}
 		const hier = this.kacheln.get(nr(Math.floor(x / this.K), Math.floor(z / this.K)));
 		if (hier) for (const s of hier.staemme) if (Math.abs(s[0] - x) < 1.5 && Math.abs(s[1] - z) < 1.5 && Math.hypot(s[0] - x, s[1] - z) < r + 0.3) return s;
+		// Mauern (Stücke von 2 m, auch die der Nachbarkacheln: ein Stück kann über die Kachelgrenze reichen)
+		const ci = Math.floor(x / this.K), cj = Math.floor(z / this.K), weit = r + 0.15;
+		for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
+			const t = this.kacheln.get(nr(i, j)); if (!t || !t.mauern.length) continue;
+			for (const m of t.mauern) {
+				if (Math.abs(m[0] - x) > 3 + weit || Math.abs(m[1] - z) > 3 + weit) continue;
+				const dx = m[2] - m[0], dz = m[3] - m[1], f = THREE.MathUtils.clamp(((x - m[0]) * dx + (z - m[1]) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+				if (Math.hypot(x - m[0] - dx * f, z - m[1] - dz * f) < weit) return { mauer: m, oben: m[4] + 4 };
+			}
+		}
 		return null;
 	}
 	// Verdeckt ein Haus die Sicht auf diesen Punkt? (für die Kamera)
@@ -665,11 +675,57 @@ export class Welt {
 				#endif`);
 		};
 		S.oeff.customProgramCacheKey = () => 'fenster-licht';
-		// Büsche und Hecken aus den Höhendaten: rundliche Körper, je Kachel in einem Zeichenaufruf
-		const bg = new THREE.IcosahedronGeometry(1, 0), bp = bg.attributes.position, zb = zufall('busch');
-		for (let i = 0; i < bp.count; i++) { const f = 0.82 + zb() * 0.36; bp.setXYZ(i, bp.getX(i) * f, bp.getY(i) * f * 0.5 + 0.5, bp.getZ(i) * f); }
-		bg.computeVertexNormals(); bg.userData.geteilt = true;
-		S.buschGeo = bg; S.busch = new THREE.MeshLambertMaterial({ map: T.laub }); S.busch.userData.geteilt = true;
+		// Büsche und Hecken aus den Höhendaten: weiche Körper aus mehreren überlappenden Blatt-Kugeln (Ole 04.12.2026).
+		// Weich wirken sie durch die Normalen: jede Ecke schaut halb von ihrer Kugel, halb von der Buschmitte weg, so
+		// läuft das Licht rund über den ganzen Busch. Mulden zwischen den Kugeln und der Fuß sind dunkler eingefärbt.
+		// kugeln = [x, y, z, Halbmesser x, y, z]; fein 1 = 80 Dreiecke je Kugel (nah), 0 = 20 (fern).
+		const buschKoerper = (kugeln, fein, saat) => {
+			const roh = new THREE.IcosahedronGeometry(1, fein), rp = roh.attributes.position, ru = roh.attributes.uv, z = zufall('busch' + saat);
+			const pos = [], nor = [], uv = [], col = [], d = new THREE.Vector3(), n = new THREE.Vector3(), n2 = new THREE.Vector3();
+			kugeln.forEach(([cx, cy, cz, rx, ry, rz], k) => {
+				const s = [z() * 6.3, z() * 6.3, z() * 6.3, z() * 6.3], uo = z(), vo = z(), ecken = [];
+				for (let i = 0; i < rp.count; i++) {
+					d.fromBufferAttribute(rp, i).normalize();
+					const beule = 1 + 0.13 * Math.sin(d.x * 3.3 + s[0]) * Math.sin(d.y * 2.9 + s[1]) + 0.1 * Math.sin(d.z * 4.1 + s[2]) * Math.sin(d.x * 2.3 + d.y * 1.7 + s[3]);
+					const x = cx + d.x * rx * beule, y = cy + d.y * ry * beule, zz = cz + d.z * rz * beule;
+					n.set(d.x / rx, d.y / ry, d.z / rz).normalize(); n2.set(x, (y - 0.3) * 1.4, zz).normalize(); n.lerp(n2, 0.55).normalize();
+					let tief = 0; // so tief steckt die Ecke in einer Nachbarkugel
+					kugeln.forEach((o, j) => { if (j !== k) tief = Math.max(tief, 1 - Math.hypot((x - o[0]) / o[3], (y - o[1]) / o[4], (zz - o[2]) / o[5])); });
+					const hell = (0.58 + 0.42 * THREE.MathUtils.smoothstep(y, 0, 0.85)) * (1 - 0.4 * Math.min(1, Math.max(0, tief) * 3));
+					ecken.push({ p: [x, y, zz], n: [n.x, n.y, n.z], u: [ru.getX(i) * 2 + uo, ru.getY(i) * 2 + vo], hell, tief });
+				}
+				for (let i = 0; i < ecken.length; i += 3) { // Dreiecke, die ganz in einer Nachbarkugel oder im Boden stecken, sieht man nie
+					const e = ecken.slice(i, i + 3);
+					if (e.every(q => q.tief > 0.22) || e.every(q => q.p[1] < -0.12)) continue;
+					for (const q of e) { pos.push(...q.p); nor.push(...q.n); uv.push(...q.u); col.push(q.hell, q.hell, q.hell); }
+				}
+			});
+			const g = new THREE.BufferGeometry();
+			g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+			g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+			g.userData.geteilt = true; return g;
+		};
+		// vier Formen für die Nähe: rund, breit und flach, aufrecht, Heckenstück (länglich in x, dicht)
+		S.buschNah = [
+			buschKoerper([[0, 0.42, 0, 0.72, 0.5, 0.72], [0.5, 0.3, 0.15, 0.5, 0.38, 0.5], [-0.45, 0.32, 0.3, 0.5, 0.4, 0.48], [-0.2, 0.3, -0.52, 0.52, 0.38, 0.46], [0.32, 0.3, -0.42, 0.45, 0.36, 0.45], [0.08, 0.72, 0.05, 0.45, 0.3, 0.45]], 1, 'a'),
+			buschKoerper([[0, 0.3, 0, 0.7, 0.36, 0.6], [0.6, 0.26, 0.2, 0.42, 0.32, 0.42], [-0.62, 0.28, -0.1, 0.42, 0.34, 0.4], [0.1, 0.25, 0.6, 0.42, 0.3, 0.4], [-0.15, 0.27, -0.6, 0.44, 0.32, 0.4], [0.2, 0.55, -0.1, 0.4, 0.28, 0.4]], 1, 'b'),
+			buschKoerper([[0, 0.4, 0, 0.55, 0.48, 0.55], [0.1, 0.78, 0.05, 0.42, 0.3, 0.42], [0.38, 0.3, -0.25, 0.4, 0.36, 0.4], [-0.4, 0.28, 0.15, 0.4, 0.34, 0.4], [-0.05, 0.3, 0.45, 0.38, 0.32, 0.36]], 1, 'c'),
+			buschKoerper([[-0.85, 0.45, 0, 0.6, 0.55, 0.48], [0, 0.48, 0.03, 0.62, 0.56, 0.5], [0.85, 0.45, -0.02, 0.6, 0.55, 0.48], [-0.42, 0.3, 0.08, 0.55, 0.4, 0.52], [0.42, 0.3, -0.08, 0.55, 0.4, 0.52]], 1, 'h')];
+		// zwei einfache Formen für die Ferne (alle Büsche einer Kachel in einem Zeichenaufruf): Kacheln im Umkreis buschNah und dahinter
+		S.buschGeo = buschKoerper([[0, 0.4, 0, 0.85, 0.55, 0.85], [0.45, 0.3, 0.3, 0.55, 0.4, 0.55], [-0.45, 0.32, -0.25, 0.55, 0.42, 0.55], [0, 0.72, 0, 0.5, 0.3, 0.5]], 0, 'f');
+		S.buschWeit = buschKoerper([[0, 0.42, 0, 0.95, 0.6, 0.95]], 0, 'w');
+		// Nahe der Kamera stehen die feinen Formen aus einem Vorrat (je Form ein Zeichenaufruf, wie bei den Bäumen);
+		// die einfache Form blendet sich dort aus, die feine dahinter.
+		const buschFlick = nah => sh => {
+			sh.uniforms.uKam = this.U.kam; sh.uniforms.uBuschNah = this.U.buschNah;
+			sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uKam;\nuniform float uBuschNah;')
+				.replace('#include <project_vertex>', `#include <project_vertex>\n{ vec4 fuss = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0); if (distance(fuss.xz, uKam.xz) ${nah ? '>=' : '<'} uBuschNah) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`);
+		};
+		S.busch = new THREE.MeshLambertMaterial({ map: T.laub, vertexColors: true }); S.busch.userData.geteilt = true;
+		S.busch.onBeforeCompile = buschFlick(false); S.busch.customProgramCacheKey = () => 'busch-fern';
+		S.buschFein = new THREE.MeshLambertMaterial({ map: T.laub, vertexColors: true });
+		S.buschFein.onBeforeCompile = buschFlick(true); S.buschFein.customProgramCacheKey = () => 'busch-nah';
+		this.buschPool = S.buschNah.map(g => { const b = new THREE.InstancedMesh(g, S.buschFein, 480); b.count = 0; b.visible = false; b.frustumCulled = false; b.receiveShadow = true; this.scene.add(b); return b; });
 		// Grasbüschel und Baumbilder: zwei gekreuzte Flächen, Normalen nach oben (gleichmäßig hell, von beiden Seiten)
 		const gg = new THREE.BufferGeometry(), gp = [], gu = [], gn = [], gi = [];
 		for (let k = 0; k < 2; k++) {
@@ -681,12 +737,17 @@ export class Welt {
 		S.gras = new THREE.MeshLambertMaterial({ map: T.gras, alphaTest: 0.3 });
 		this.gras = new THREE.InstancedMesh(gg.clone(), S.gras, 3600);
 		this.gras.count = 0; this.gras.frustumCulled = false; this.gras.receiveShadow = true; this.scene.add(this.gras);
-		// Laternenmast: schlanker Mast mit Leuchtenkopf (Altstadt-Form), Licht kommt später von anderer Stelle
-		const teile = [[new THREE.CylinderGeometry(0.05, 0.085, LATERNE_HOCH - 0.2, 5, 1, true).translate(0, (LATERNE_HOCH - 0.2) / 2, 0), 0x2b2e30], [new THREE.CylinderGeometry(0.2, 0.11, 0.4, 5, 1, true).translate(0, LATERNE_HOCH, 0), 0xe9e2c8], [new THREE.ConeGeometry(0.27, 0.16, 5).translate(0, LATERNE_HOCH + 0.28, 0), 0x2b2e30]];
+		// Laterne (Altstadt-Form): Sockel, Mast, Hals, Leuchtenkopf, Dach und Spitze, alle rund um dieselbe senkrechte
+		// Achse (x = z = 0) gebaut, damit der Kopf sicher mittig auf dem Mast sitzt. Der Sockel reicht 0,5 m in den Boden
+		// (am Hang steht der Mast senkrecht und schwebt talseitig nicht). Achteckig und geschlossen: von jeder Seite gleich.
+		const dunkel = 0x2b2e30, rohr = (oben, unten, y0, y1, hex, offen = true) => [new THREE.CylinderGeometry(oben, unten, y1 - y0, 8, 1, offen).translate(0, (y0 + y1) / 2, 0), hex];
+		const teile = [rohr(0.11, 0.13, -0.5, 0.55, dunkel), rohr(0.075, 0.11, 0.55, 0.7, dunkel), rohr(0.055, 0.075, 0.7, LATERNE_HOCH - 0.32, dunkel),
+			rohr(0.13, 0.055, LATERNE_HOCH - 0.32, LATERNE_HOCH - 0.2, dunkel), rohr(0.21, 0.13, LATERNE_HOCH - 0.2, LATERNE_HOCH + 0.2, 0xe9e2c8, false),
+			[new THREE.ConeGeometry(0.29, 0.2, 8).translate(0, LATERNE_HOCH + 0.3, 0), dunkel], rohr(0.02, 0.035, LATERNE_HOCH + 0.38, LATERNE_HOCH + 0.5, dunkel, false)];
 		const lp = [], ln = [], lc = [];
 		for (const [g, hex] of teile) { const n = g.index ? g.toNonIndexed() : g, c = F(hex); lp.push(...n.attributes.position.array); ln.push(...n.attributes.normal.array); for (let i = 0; i < n.attributes.position.count; i++) lc.push(c.r, c.g, c.b); }
 		const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); lg.setAttribute('normal', new THREE.Float32BufferAttribute(ln, 3)); lg.setAttribute('color', new THREE.Float32BufferAttribute(lc, 3)); lg.userData.geteilt = true;
-		S.laterneGeo = lg; S.laterne = new M({ vertexColors: true, roughness: 0.6, metalness: 0.2, side: THREE.DoubleSide }); S.laterne.userData.geteilt = true;
+		S.laterneGeo = lg; S.laterne = new M({ vertexColors: true, roughness: 0.6, metalness: 0.2 }); S.laterne.userData.geteilt = true;
 		// Nachts glüht nur der helle Leuchtenkopf (emissive stellt tageszeit.js), der dunkle Mast bleibt dunkel.
 		S.laterne.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n#ifdef USE_COLOR\ntotalEmissiveRadiance *= smoothstep(0.3, 0.6, vColor.g);\n#endif'); };
 		S.laterne.customProgramCacheKey = () => 'laterne-kopf';
@@ -917,8 +978,11 @@ export class Welt {
 		if (['compacted', 'gravel', 'fine_gravel', 'pebblestone'].includes(o)) return 'schotter';
 		if (['ground', 'dirt', 'grass', 'unpaved', 'earth', 'mud'].includes(o)) return 'feldweg';
 		const alt = Math.hypot(w.p[0] - this.altstadt[0], w.p[1] - this.altstadt[1]) < 400;
-		if (FAHR.includes(w.k)) return alt && (w.k === 'residential' || w.k === 'living_street') ? 'kopf' : 'asphalt';
-		if (w.k === 'service' || w.k === 'cycleway') return 'asphalt';
+		// Ohne Belag-Angabe: Kopfstein nur in den kleinen Gassen der Altstadt (Spielstraße, Zufahrt, Fußgängerzone);
+		// normale Wohnstraßen sind auch dort Teerstraßen (Ole 04.12.2026)
+		if (FAHR.includes(w.k)) return alt && w.k === 'living_street' ? 'kopf' : 'asphalt';
+		if (w.k === 'service') return alt ? 'kopf' : 'asphalt';
+		if (w.k === 'cycleway') return 'asphalt';
 		if (w.k === 'pedestrian') return alt ? 'kopf' : 'pflaster';
 		if (w.k === 'footway' || w.k === 'steps') return w.io ? 'pflaster' : 'schotter';
 		return 'feldweg'; // track, path
@@ -1020,19 +1084,67 @@ export class Welt {
 			for (let i = 0; i < f.t.length; i += 3) wasser.dreieck(basis + f.t[i], basis + f.t[i + 1], basis + f.t[i + 2]);
 		}
 		this.ziel.add(G.pflaster.gitter(S.pflaster), G.schotter.gitter(S.schotter), G.feldweg.gitter(S.feldweg), G.kopf.gitter(S.kopf), G.asphalt.gitter(S.asphalt), strich.gitter(S.strich), wasser.gitter(S.wasser));
-		// Hecken, Mauern, Zäune
-		const mauer = new Sammler();
+		// Mauern und Zäune (Hecken wachsen als Heckenstücke in baueGruen). Sie folgen dem Gelände in kurzen Stücken; eine
+		// Mauer steht dabei auf der tieferen Seite und reicht 1,6 m über die höhere (Stützmauer am Hang, z. B. Parkmauer),
+		// sonst versinkt sie im Hang und wirkt offen. Mauern sind Hindernisse (t.mauern → blockiert()); nur wo eine Treppe
+		// (OSM highway=steps) an der Mauer beginnt oder endet, bleibt eine 2 m breite Lücke für Fußgänger.
+		const mauer = new Sammler(), treppen = [];
+		for (const w of d.wege) if (w.k === 'steps') treppen.push([w.p[0], w.p[1]], [w.p[w.p.length - 2], w.p[w.p.length - 1]]);
 		for (const zn of d.zaeune) {
-			const [b, hh, farbe] = zn.k === 'hedge' ? [0.8, 1.3, F(0x3f6b34)] : zn.k === 'wall' ? [0.3, 1.6, F(0xa8a39a)] : [0.07, 1.2, F(0x6a5a48)];
+			if (zn.k === 'hedge') continue;
+			const wand = zn.k === 'wall', [b, hh, farbe] = wand ? [0.3, 1.6, F(0xa8a39a)] : [0.07, 1.2, F(0x6a5a48)];
 			for (let i = 0; i < zn.p.length - 2; i += 2) {
-				const ax = zn.p[i], az = zn.p[i + 1], bx = zn.p[i + 2], bz = zn.p[i + 3], l = Math.hypot(bx - ax, bz - az) || 1;
-				const qx = -(bz - az) / l * b / 2, qz = (bx - ax) / l * b / 2, ya = this.boden(ax, az).y, yb = this.boden(bx, bz).y;
-				for (const [sx, sz, n] of [[qx, qz, 1], [-qx, -qz, -1]]) {
-					const e = (x, y, z) => mauer.ecke(x + sx, y, z + sz, n * qx * 2 / b, 0, n * qz * 2 / b, 0, 0, farbe);
-					mauer.viereck(e(ax, ya - 0.3, az), e(bx, yb - 0.3, bz), e(bx, yb + hh, bz), e(ax, ya + hh, az));
+				const x0 = zn.p[i], z0 = zn.p[i + 1], l = Math.hypot(zn.p[i + 2] - x0, zn.p[i + 3] - z0) || 1, ux = (zn.p[i + 2] - x0) / l, uz = (zn.p[i + 3] - z0) / l;
+				const qx = -uz * b / 2, qz = ux * b / 2;
+				let stuecke = [[0, l]]; // Abschnitte (von, bis in Metern), aus denen die Treppenlücken herausgeschnitten werden
+				if (wand) for (const [tx, tz] of treppen) {
+					const lage = THREE.MathUtils.clamp((tx - x0) * ux + (tz - z0) * uz, 0, l);
+					if (Math.hypot(x0 + ux * lage - tx, z0 + uz * lage - tz) > 1.2) continue;
+					stuecke = stuecke.flatMap(([a, e]) => [[a, Math.min(e, lage - 1)], [Math.max(a, lage + 1), e]].filter(q => q[1] - q[0] > 0.05));
 				}
-				const o = (x, y, z, sx, sz) => mauer.ecke(x + sx, y, z + sz, 0, 1, 0, 0, 0, farbe);
-				mauer.viereck(o(ax, ya + hh, az, qx, qz), o(bx, yb + hh, bz, qx, qz), o(bx, yb + hh, bz, -qx, -qz), o(ax, ya + hh, az, -qx, -qz));
+				// Fuß und Krone an einer Stelle: Mauer = tiefste und höchste Geländehöhe quer zur Mauer (±0,6 m)
+				const rand = lage => {
+					const x = x0 + ux * lage, z = z0 + uz * lage, h = this.boden(x, z).y;
+					if (!wand) return [x, z, h - 0.3, h + hh];
+					const h1 = this.boden(x - uz * 0.6, z + ux * 0.6).y, h2 = this.boden(x + uz * 0.6, z - ux * 0.6).y;
+					return [x, z, Math.min(h, h1, h2) - 0.3, Math.max(h, h1, h2) + hh];
+				};
+				for (const [von, bis] of stuecke) {
+					const teile = Math.max(1, Math.ceil((bis - von) / (wand ? 2 : 4)));
+					for (let k = 0; k < teile; k++) {
+						const [ax, az, au, ao] = rand(von + (bis - von) * k / teile), [bx, bz, bu, bo] = rand(von + (bis - von) * (k + 1) / teile);
+						for (const [sx, sz, n] of [[qx, qz, 1], [-qx, -qz, -1]]) {
+							const e = (x, y, z) => mauer.ecke(x + sx, y, z + sz, n * qx * 2 / b, 0, n * qz * 2 / b, 0, 0, farbe);
+							if (n > 0) mauer.viereck(e(ax, au, az), e(bx, bu, bz), e(bx, bo, bz), e(ax, ao, az)); else mauer.viereck(e(bx, bu, bz), e(ax, au, az), e(ax, ao, az), e(bx, bo, bz));
+						}
+						const o = (x, y, z, sx, sz) => mauer.ecke(x + sx, y, z + sz, 0, 1, 0, 0, 0, farbe);
+						mauer.viereck(o(ax, ao, az, qx, qz), o(bx, bo, bz, qx, qz), o(bx, bo, bz, -qx, -qz), o(ax, ao, az, -qx, -qz));
+						if (!wand) continue;
+						for (const [x, z, u, ob, n] of [[ax, az, au, ao, -1], [bx, bz, bu, bo, 1]]) { // Stirnseiten (an Lücken und Enden sichtbar)
+							const e = (sx, sz, y) => mauer.ecke(x + sx, y, z + sz, ux * n, 0, uz * n, 0, 0, farbe);
+							if (n > 0) mauer.viereck(e(qx, qz, u), e(-qx, -qz, u), e(-qx, -qz, ob), e(qx, qz, ob)); else mauer.viereck(e(-qx, -qz, u), e(qx, qz, u), e(qx, qz, ob), e(-qx, -qz, ob));
+						}
+						t.mauern.push([ax, az, bx, bz, Math.max(ao, bo)]);
+					}
+				}
+			}
+		}
+		// Treppen: Stufen aus Stein auf dem Gelände (alle 0,4 m eine), begehbar für Figuren; für Autos ist die Mauerlücke zu schmal
+		const stufe = F(0xbdb7ab), wange = F(0x8d887e);
+		for (const w of d.wege) {
+			if (w.k !== 'steps') continue;
+			for (let i = 0; i < w.p.length - 2; i += 2) {
+				const x0 = w.p[i], z0 = w.p[i + 1], l = Math.hypot(w.p[i + 2] - x0, w.p[i + 3] - z0) || 1, ux = (w.p[i + 2] - x0) / l, uz = (w.p[i + 3] - z0) / l;
+				const qx = -uz * w.b / 2, qz = ux * w.b / 2, teile = Math.max(1, Math.round(l / 0.4));
+				for (let k = 0; k < teile; k++) {
+					const ax = x0 + ux * l * k / teile, az = z0 + uz * l * k / teile, bx = x0 + ux * l * (k + 1) / teile, bz = z0 + uz * l * (k + 1) / teile;
+					const ha = this.boden(ax, az).y, hb = this.boden(bx, bz).y, y = Math.max(ha, hb) + 0.04, auf = hb >= ha ? 1 : -1; // auf = 1: Treppe steigt in Laufrichtung
+					const e = (x, z, s, yy, nx, ny, nz, f) => mauer.ecke(x + qx * s, yy, z + qz * s, nx, ny, nz, 0, 0, f);
+					mauer.viereck(e(ax, az, 1, y, 0, 1, 0, stufe), e(bx, bz, 1, y, 0, 1, 0, stufe), e(bx, bz, -1, y, 0, 1, 0, stufe), e(ax, az, -1, y, 0, 1, 0, stufe));
+					const [vx, vz] = auf > 0 ? [ax, az] : [bx, bz]; // Setzstufe an der tieferen Kante
+					const v = [e(vx, vz, 1, y - 0.35, -ux * auf, 0, -uz * auf, wange), e(vx, vz, -1, y - 0.35, -ux * auf, 0, -uz * auf, wange), e(vx, vz, -1, y, -ux * auf, 0, -uz * auf, wange), e(vx, vz, 1, y, -ux * auf, 0, -uz * auf, wange)];
+					if (auf > 0) mauer.viereck(v[1], v[0], v[3], v[2]); else mauer.viereck(...v);
+				}
 			}
 		}
 		this.ziel.add(mauer.gitter(S.mauer, true, true));
@@ -1157,24 +1269,87 @@ export class Welt {
 		bild.customDepthMaterial = this.S.baumTiefe; bild.castShadow = true; bild.receiveShadow = true;
 		if (anzahl) { bild.instanceMatrix.needsUpdate = true; if (bild.instanceColor) bild.instanceColor.needsUpdate = true; bild.computeBoundingSphere(); bild.boundingSphere.radius += 30; }
 		bild.visible = anzahl > 0; this.ziel.add(bild);
-		// Büsche und Heckenstücke
-		const bu = d.buesche || [], nb = bu.length / 3;
-		if (nb) {
-			const busch = new THREE.InstancedMesh(this.S.buschGeo, this.S.busch, nb);
-			for (let n = 0; n < nb; n++) {
-				const x = x0 + bu[n * 3] / 10, z = z0 + bu[n * 3 + 1] / 10, hoch = bu[n * 3 + 2] / 10, zf = k => streu(Math.round(x * 10), Math.round(z * 10), k);
-				m.compose(ort.set(x, this.hoehe(x, z) - 0.2, z), q.setFromAxisAngle(OBEN, zf(1) * 6.283), mass.set(1.15 + zf(2) * 0.5, hoch + 0.25, 1.15 + zf(3) * 0.5));
-				busch.setMatrixAt(n, m); busch.setColorAt(n, farbe.setRGB(0.36 + zf(4) * 0.2, 0.52 + zf(5) * 0.2, 0.26 + zf(6) * 0.14));
-			}
-			busch.castShadow = this.Q.baumNah > 60; busch.receiveShadow = true; busch.computeBoundingSphere();
-			t.buesche = busch; this.ziel.add(busch);
+		// Büsche und Heckenstücke: [x, z, Höhe, Form 0 rund / 1 breit / 2 aufrecht / 3 Hecke, Winkel der Hecke]
+		const bu = d.buesche || [], nb = bu.length / 3, st = [], raster = new Map();
+		for (let n = 0; n < nb; n++) {
+			const x = x0 + bu[n * 3] / 10, z = z0 + bu[n * 3 + 1] / 10, k = Math.floor(x / 4) + ',' + Math.floor(z / 4);
+			st.push([x, z, bu[n * 3 + 2] / 10, 0, 0]); if (!raster.has(k)) raster.set(k, []); raster.get(k).push(n);
 		}
+		for (const s of st) { // Stehen die Nachbarn (bis 3,3 m) in einer Reihe, ist es eine Hecke und das Stück liegt längs der Reihe
+			let zahl = 1, mx = 0, mz = 0, xx = 0, zz = 0, xz = 0; const nachbarn = [[0, 0]];
+			for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const n of raster.get((Math.floor(s[0] / 4) + a) + ',' + (Math.floor(s[1] / 4) + b)) || []) {
+				const o = st[n], dx = o[0] - s[0], dz = o[1] - s[1];
+				if (o !== s && Math.hypot(dx, dz) < 3.3) { nachbarn.push([dx, dz]); mx += dx; mz += dz; zahl++; }
+			}
+			const zf = k => streu(Math.round(s[0] * 10), Math.round(s[1] * 10), k);
+			s[3] = Math.floor(zf(7) * 3) % 3;
+			if (zahl < 3) continue;
+			mx /= zahl; mz /= zahl;
+			for (const [dx, dz] of nachbarn) { xx += (dx - mx) ** 2; zz += (dz - mz) ** 2; xz += (dx - mx) * (dz - mz); }
+			const halb = (xx + zz) / 2, w = Math.sqrt(Math.max(0, halb * halb - (xx * zz - xz * xz)));
+			if (halb - w < 0.1 * (halb + w)) { s[3] = 3; s[4] = 0.5 * Math.atan2(2 * xz, xx - zz); }
+		}
+		for (const zn of d.zaeune || []) { // in OpenStreetMap eingetragene Hecken: alle 2 m ein Heckenstück längs der Linie
+			if (zn.k !== 'hedge') continue;
+			for (let i = 0; i < zn.p.length - 2; i += 2) {
+				const ax = zn.p[i], az = zn.p[i + 1], dx = zn.p[i + 2] - ax, dz = zn.p[i + 3] - az, l = Math.hypot(dx, dz), teile = Math.max(1, Math.round(l / 2));
+				for (let k = 0; k < teile; k++) st.push([ax + dx * (k + 0.5) / teile, az + dz * (k + 0.5) / teile, 1.3, 3, Math.atan2(dz, dx)]);
+			}
+		}
+		if (st.length) {
+			// Grüntöne: satt, dunkel, gelblich, bläulich, hell (das Laub-Bild und die Schattierung des Körpers kommen dazu)
+			const TON = [[0.4, 0.6, 0.28], [0.3, 0.5, 0.26], [0.52, 0.64, 0.26], [0.34, 0.56, 0.36], [0.5, 0.7, 0.36]];
+			const fern = new THREE.InstancedMesh(this.S.buschGeo, this.S.busch, st.length);
+			// je Busch für den Vorrat der feinen Formen: x, y, z, Breite, Höhe, Tiefe, Drehung, Form, Farbe (r, g, b)
+			const P = t.buschListe = new Float32Array(st.length * 11);
+			st.forEach((s, n) => {
+				const [x, z, hoch, form, winkel] = s, zf = k => streu(Math.round(x * 10), Math.round(z * 10), k), y = this.hoehe(x, z) - 0.15;
+				const ton = TON[Math.floor(zf(4) * TON.length) % TON.length], hell = 0.88 + zf(5) * 0.26;
+				farbe.setRGB(ton[0] * hell + (zf(6) - 0.5) * 0.06, ton[1] * hell, ton[2] * hell + (zf(8) - 0.5) * 0.05);
+				ort.set(x, y, z);
+				let dreh, breit, h, tief;
+				if (form === 3) { // Hecke: längs der Reihe, schmal; Stücke überlappen (Abstand 2 m, Länge 2,9 m)
+					dreh = -winkel + (zf(1) < 0.5 ? Math.PI : 0); breit = 1; h = hoch + 0.15; tief = 0.9 + zf(2) * 0.25;
+					m.compose(ort, q.setFromAxisAngle(OBEN, dreh), mass.set(1.45, h, 0.62));
+				} else {
+					h = (hoch + 0.25) * (form === 2 ? 1.12 : 1); breit = Math.max(1.1 + zf(2) * 0.55, h * 0.6); tief = breit * (0.85 + zf(3) * 0.3); dreh = zf(1) * 6.283;
+					m.compose(ort, q.setFromAxisAngle(OBEN, dreh), mass.set(breit, h * (form === 1 ? 0.85 : 1), tief));
+				}
+				fern.setMatrixAt(n, m); fern.setColorAt(n, farbe);
+				P.set([x, y, z, breit, h, tief, dreh, form, farbe.r, farbe.g, farbe.b], n * 11);
+			});
+			fern.castShadow = this.Q.baumNah > 60; fern.receiveShadow = true; fern.computeBoundingSphere();
+			t.buesche = fern; this.ziel.add(fern);
+		}
+	}
+	// Die nächsten Büsche in den feinen Formen hinstellen (die einfache Form der Kachel blendet sich dort im Shader aus).
+	fuelleBuschPool() {
+		if (!this.buschPool) return;
+		const kam = this.camera.position, Q = this.Q, K = this.K, zaehler = [0, 0, 0, 0], treffer = [];
+		let nah = Q.buschNah; const reich = nah + 6;
+		for (let i = Math.floor((kam.x - reich) / K); i <= Math.floor((kam.x + reich) / K); i++) for (let j = Math.floor((kam.z - reich) / K); j <= Math.floor((kam.z + reich) / K); j++) {
+			const t = this.kacheln.get(nr(i, j)); if (!t || t.zustand !== 'da' || !t.buschListe) continue;
+			const P = t.buschListe;
+			for (let o = 0; o < P.length; o += 11) { const dd = Math.hypot(P[o] - kam.x, P[o + 2] - kam.z); if (dd < reich) treffer.push({ P, o, dd }); }
+		}
+		if (treffer.length > Q.buschZahl) { // dichtes Gebüsch: nur die nächsten, der Umkreis schrumpft entsprechend
+			treffer.sort((a, b) => a.dd - b.dd); treffer.length = Q.buschZahl;
+			nah = Math.max(0, treffer[treffer.length - 1].dd - 6);
+		}
+		const m = new THREE.Matrix4(), q = new THREE.Quaternion(), ort = new THREE.Vector3(), mass = new THREE.Vector3(), farbe = new THREE.Color();
+		for (const { P, o } of treffer) {
+			const b = this.buschPool[P[o + 7]], n = zaehler[P[o + 7]]++;
+			m.compose(ort.set(P[o], P[o + 1], P[o + 2]), q.setFromAxisAngle(OBEN, P[o + 6]), mass.set(P[o + 3], P[o + 4], P[o + 5]));
+			b.setMatrixAt(n, m); b.setColorAt(n, farbe.setRGB(P[o + 8], P[o + 9], P[o + 10]));
+		}
+		this.U.buschNah.value = nah;
+		this.buschPool.forEach((b, f) => { b.count = zaehler[f]; b.visible = zaehler[f] > 0; b.castShadow = Q.baumNah > 60; b.instanceMatrix.needsUpdate = true; if (b.instanceColor) b.instanceColor.needsUpdate = true; });
 	}
 	// Die nächsten Bäume als echte Modelle hinstellen; alle anderen bleiben flache Baumbilder.
 	fuelleBaumPool() {
-		if (!this.pool) return;
 		const kam = this.camera.position, Q = this.Q, K = this.K;
 		this.poolOrt.copy(kam); this.poolAlt = false;
+		if (!this.pool) return;
 		const zaehler = this.pool.map(() => 0);
 		let nah = Q.baumNah;
 		if (nah > 0) {
