@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { baueSchatten } from './figur.js';
 import { profilKoerper, registriereFahrzeug, meldeFahrzeugAb, LICHT_AUS } from './autos.js';
 
-// Landeplatz nahe der Aral-Tankstelle (Ole 04.12.): ca. 170 m südlich, ebene freie Fläche, 21 m neben einem Zufahrtsweg
+// Landeplatz nahe der Aral-Tankstelle (Wunsch 04.12.): ca. 170 m südlich, ebene freie Fläche, 21 m neben einem Zufahrtsweg
 export const LANDEPLATZ = { x: -868, z: -312, drehung: 1.08, halb: 11 };
 
 const V_VOR = 30;      // m/s vorwärts ≈ 108 km/h
@@ -112,6 +112,7 @@ export class Heli {
 		this.vx = 0; this.vy = 0; this.vz = 0; this.drehrate = 0;
 		this.rotor = 0;          // 0 = steht, 1 = volle Drehzahl
 		this.amBoden = true;
+		this.kasten = { hl: 2.4, hb: 1.05, vz: -0.1 };   // Rumpf mit Kufen in der Draufsicht: Am Boden ist der Heli ein festes Hindernis (rammen.js)
 		this.sitze = this.modell.sitze; this.sitzY = 1.0;
 		this.plaetze = this.sitze.map(() => null); // wer wo sitzt (Spieler-Kennung oder null)
 		this.ausstieg = 2.3; this.reichweite = 6; this.kamAbstand = 17; this.kamHoehe = 1.8; this.schildHoehe = 3.1;

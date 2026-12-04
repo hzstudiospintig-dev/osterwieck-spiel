@@ -83,6 +83,7 @@ const OBEN = new THREE.Vector3(0, 1, 0);
 const nr = (i, j) => (i + 512) * 1024 + (j + 512); // Kachel-Nummer aus Spalte und Zeile
 const FAHR = ['secondary', 'tertiary', 'primary', 'residential', 'living_street', 'unclassified'];
 const LATERNE_HOCH = 4.9; // Höhe des Leuchtenkopfs über dem Boden
+const PLATTENWEG = { breit: 3.9, spur: 1.1, luecke: 0.7 }; // Plattenweg quer: Rand 0,5 · Spur 1,1 · Gras 0,7 · Spur 1,1 · Rand 0,5 m
 
 // Was je Qualitätsstufe dazukommt: baumNah = Umkreis mit echten Baummodellen (dahinter flache Baumbilder),
 // baumZahl = höchstens so viele Modelle, buschNah = Umkreis der fein gebauten Büsche (dahinter einfache Form), buschZahl = höchstens so viele, gras = Umkreis der Grasbüschel, grasZahl, fein = so nah wird das Gelände
@@ -217,7 +218,7 @@ export class Welt {
 		if (this.poolAlt || Math.hypot(kam.x - this.poolOrt.x, kam.z - this.poolOrt.z) > 5) { this.fuelleBuschPool(); this.fuelleBaumPool(); }
 		this.parkautos?.update(kam);
 		this.sonder?.update();
-		this.felder?.update(kam, this.grasAlt);
+		this.felder?.update(kam);
 		this.camera.getWorldDirection(this._ziel); this._ziel.y = 0;
 		if (this._ziel.lengthSq() > 1e-6) this._ziel.normalize();
 		const gx = kam.x + this._ziel.x * this.Q.gras * 0.55, gz = kam.z + this._ziel.z * this.Q.gras * 0.55;
@@ -340,6 +341,7 @@ export class Welt {
 		t.zustand = 'da'; // ab jetzt liefert boden() die genauen Höhen dieser Kachel
 		this.sonder?.bereinige(t, d); // ersetzte Häuser ausblenden, Flächen der Sonderbauten freiräumen
 		this.baueBoden(t, this.bodenStufe(t, px, pz));
+		this.felder?.baue(t); // Bewuchs der Felder in Schichten über dem Luftbild (welt_felder.js)
 		this.baueHaeuser(d.haeuser);
 		this.baueWege(d);
 		this.baueGruen(d);
@@ -636,6 +638,26 @@ export class Welt {
 			for (let i = 0; i < 900; i++) { const u = z(), spur = Math.min(Math.abs(u - 0.27), Math.abs(u - 0.73)) < 0.13; x.fillStyle = spur ? `rgba(${90 + z() * 80},${80 + z() * 60},${60 + z() * 40},0.7)` : `rgba(${70 + z() * 50},${105 + z() * 60},${45 + z() * 30},0.8)`; x.fillRect(u * w, z() * h, 1.5, spur ? 1.5 : 3); }
 			koerne(x, w, h, 20);
 		});
+		// Plattenweg: zwei Spuren aus gegossenen Betonplatten (je 1,1 m), dazwischen (0,7 m) und am Rand (je 0,5 m) Gras.
+		// Quer über 3,9 m Wegbreite gemalt (PLATTENWEG), längs 6 m = zwei Platten mit Grasfugen; hellgrau, fleckig, rissig.
+		T.plattenweg = mal(256, 512, (x, w, h) => {
+			const z = zufall('pw'), m = w / PLATTENWEG.breit;
+			x.fillStyle = '#6f7d45'; x.fillRect(0, 0, w, h);
+			for (let i = 0; i < 1500; i++) { x.fillStyle = `rgba(${70 + z() * 50},${105 + z() * 60},${45 + z() * 30},0.8)`; x.fillRect(z() * w, z() * h, 1.5, 3); } // Halme
+			[-1, 1].forEach((seite, nr) => {
+				const mitte = w / 2 + seite * (PLATTENWEG.luecke + PLATTENWEG.spur) / 2 * m, halb = PLATTENWEG.spur / 2 * m, x0 = mitte - halb, versatz = nr * 0.12 * h;
+				for (let k = -1; k < 3; k++) { // Platten (3 m lang), jede etwas anders grau und leicht verrutscht
+					const y0 = k * h / 2 + versatz, g = 176 + Math.floor(z() * 26), dx = (z() - 0.5) * 3;
+					x.fillStyle = `rgb(${g},${g - 2},${g - 9})`; x.fillRect(x0 + dx, y0 + 2.5, halb * 2, h / 2 - 5);
+					for (let i = 0; i < 5; i++) { x.fillStyle = `rgba(${z() > 0.5 ? '120,116,104' : '214,211,200'},0.22)`; x.beginPath(); x.ellipse(x0 + z() * halb * 2, y0 + z() * h / 2, 6 + z() * 16, 5 + z() * 22, z() * 3, 0, 7); x.fill(); } // Flecken
+					x.strokeStyle = 'rgba(62,60,54,0.6)'; x.lineWidth = 1; // Risse quer und schräg durch die Platte
+					for (let i = 0; i < 2; i++) { let px = x0 + dx + (z() < 0.5 ? 0 : halb * 2), py = y0 + 12 + z() * (h / 2 - 24); const hin = px > mitte ? -1 : 1; x.beginPath(); x.moveTo(px, py); for (let s = 0; s < 7; s++) { px += hin * (4 + z() * 9); py += (z() - 0.5) * 22; x.lineTo(px, py); } x.stroke(); }
+					for (let i = 0; i < 9; i++) { x.fillStyle = `rgba(${78 + z() * 40},${112 + z() * 50},${50 + z() * 25},0.85)`; x.fillRect(x0 + dx + z() * halb * 2, y0 - 2 + z() * 5, 3 + z() * 9, 2 + z() * 3); } // Gras in der Fuge
+				}
+				for (let i = 0; i < 70; i++) { const rand = z() < 0.5 ? x0 : x0 + halb * 2; x.fillStyle = `rgba(${78 + z() * 40},${112 + z() * 50},${50 + z() * 25},0.85)`; x.fillRect(rand - 2 + z() * 4, z() * h, 2 + z() * 3, 3 + z() * 8); } // Gras wächst über die Kanten
+			});
+			koerne(x, w, h, 18);
+		});
 		// Wellen fürs Wasser (Neigungsbild aus überlagerten Wellenzügen)
 		T.wellen = mal(128, 128, (x, w, h) => {
 			const bild = x.createImageData(w, h), d = bild.data, hoch = (u, v) => Math.sin((u * 3 + v * 5) * 6.283 / w) + 0.6 * Math.sin((u * 7 - v * 4) * 6.283 / w + 1.3) + 0.4 * Math.sin((u * 11 + v * 9) * 6.283 / w + 2.1);
@@ -681,7 +703,7 @@ export class Welt {
 			putz: wand(T.putz), fach: wand(T.fach, { roughness: 0.9 }), klinker: wand(T.klinker, { roughness: 0.9 }), bretter: wand(T.bretter, { roughness: 0.85 }),
 			dach: wand(T.dach, { roughness: 0.8, side: THREE.DoubleSide }),
 			oeff: wand(T.oeff, { roughness: 0.18, metalness: 0.25, envMap: this.umgebung, envMapIntensity: 0.55 }),
-			asphalt: flach(T.asphalt), kopf: flach(T.kopf, { roughness: 0.85 }), pflaster: flach(T.pflaster), schotter: flach(T.schotter, { roughness: 1 }), feldweg: flach(T.feldweg, { roughness: 1 }),
+			asphalt: flach(T.asphalt), kopf: flach(T.kopf, { roughness: 0.85 }), pflaster: flach(T.pflaster), schotter: flach(T.schotter, { roughness: 1 }), feldweg: flach(T.feldweg, { roughness: 1 }), plattenweg: flach(T.plattenweg, { roughness: 1 }),
 			strich: flach(null, { color: 0xf2f2ee, roughness: 0.7, vertexColors: false, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
 			wasser: flach(null, { color: 0x1d3a3f, vertexColors: false, roughness: 0.1, metalness: 0.0, normalMap: T.wellen, normalScale: new THREE.Vector2(0.12, 0.12), envMap: this.umgebung, envMapIntensity: 0.45, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
 			mauer: wand(null, { roughness: 1, side: THREE.DoubleSide }),
@@ -709,7 +731,7 @@ export class Welt {
 				#endif`);
 		};
 		S.oeff.customProgramCacheKey = () => 'fenster-licht';
-		// Büsche und Hecken aus den Höhendaten: weiche Körper aus mehreren überlappenden Blatt-Kugeln (Ole 04.12.2026).
+		// Büsche und Hecken aus den Höhendaten: weiche Körper aus mehreren überlappenden Blatt-Kugeln (Wunsch 04.12.2026).
 		// Weich wirken sie durch die Normalen: jede Ecke schaut halb von ihrer Kugel, halb von der Buschmitte weg, so
 		// läuft das Licht rund über den ganzen Busch. Mulden zwischen den Kugeln und der Fuß sind dunkler eingefärbt.
 		// kugeln = [x, y, z, Halbmesser x, y, z]; fein 1 = 80 Dreiecke je Kugel (nah), 0 = 20 (fern).
@@ -891,6 +913,7 @@ export class Welt {
 			if (!this.kacheln.has(t.nr)) { bild.dispose(); return; } // Kachel ist schon wieder weg
 			bild.colorSpace = THREE.SRGBColorSpace; bild.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
 			mat.map = bild; mat.color.set(0xffffff); mat.needsUpdate = true;
+			this.felder?.bild(t, bild); // der Bewuchs der Felder nimmt seine Farbe aus demselben Luftbild
 		});
 		const m = new THREE.Mesh(new THREE.BufferGeometry(), mat); m.receiveShadow = true;
 		t.boden = m; this.formeBoden(t, stufe);
@@ -1078,6 +1101,7 @@ export class Welt {
 	// Welcher Belag? Erst die Angabe aus OpenStreetMap, sonst nach Wegart und Lage (Altstadt = Kopfsteinpflaster).
 	belag(w) {
 		const o = w.o || '';
+		if (o === 'plattenweg') return 'plattenweg'; // gesetzt über WEG_KORREKTUR in werkzeug/baue_stadt.py
 		if (['sett', 'cobblestone', 'unhewn_cobblestone'].includes(o)) return 'kopf';
 		if (o.startsWith('paving_stones') || o === 'concrete:plates') return 'pflaster';
 		if (['asphalt', 'concrete', 'paved', 'concrete:lanes'].includes(o)) return 'asphalt';
@@ -1085,7 +1109,7 @@ export class Welt {
 		if (['ground', 'dirt', 'grass', 'unpaved', 'earth', 'mud'].includes(o)) return 'feldweg';
 		const alt = Math.hypot(w.p[0] - this.altstadt[0], w.p[1] - this.altstadt[1]) < 400;
 		// Ohne Belag-Angabe: Kopfstein nur in den kleinen Gassen der Altstadt (Spielstraße, Zufahrt, Fußgängerzone);
-		// normale Wohnstraßen sind auch dort Teerstraßen (Ole 04.12.2026)
+		// normale Wohnstraßen sind auch dort Teerstraßen (Wunsch 04.12.2026)
 		if (FAHR.includes(w.k)) return alt && w.k === 'living_street' ? 'kopf' : 'asphalt';
 		if (w.k === 'service') return alt ? 'kopf' : 'asphalt';
 		if (w.k === 'cycleway') return 'asphalt';
@@ -1096,7 +1120,7 @@ export class Welt {
 
 	baueWege(d) {
 		const S = this.S, t = this.akt, K = this.K;
-		const G = { asphalt: new Sammler(), kopf: new Sammler(), pflaster: new Sammler(), schotter: new Sammler(), feldweg: new Sammler() };
+		const G = { asphalt: new Sammler(), kopf: new Sammler(), pflaster: new Sammler(), schotter: new Sammler(), feldweg: new Sammler(), plattenweg: new Sammler() };
 		const strich = new Sammler(), wasser = new Sammler();
 		const weiss = WEISS, grau = F(0xd8d8d8), bord = F(0xb9b6ae), hell = F(0xd0d0d0);
 		// Fahrbahnen dieser Kachel und der Nachbarn: dort enden Gehweg und Bordstein (Einmündungen bleiben frei)
@@ -1136,6 +1160,11 @@ export class Welt {
 		for (const w of d.wege) {
 			const eps = (lauf++ % 40) * 0.0006; // winzig unterschiedliche Höhe gegen Flimmern an Kreuzungen
 			const art = this.belag(w), s = G[art], b = w.b;
+			if (art === 'plattenweg') { // zwei Betonplatten-Spuren mit Gras in der Mitte und am Rand; kein Gehweg, kein Bordstein
+				const pkt = this.linie(w.p, 4), halb = PLATTENWEG.breit / 2; this.lege(pkt, PLATTENWEG.breit);
+				this.streifen(s, pkt, halb, -0.01 + eps, -halb, -0.01 + eps, weiss, 6, [0, 1]);
+				continue;
+			}
 			if (FAHR.includes(w.k)) {
 				const gehweg = !!w.io && w.k !== 'unclassified' && w.k !== 'living_street';
 				const pkt = this.linie(w.p, 4); this.lege(pkt, gehweg ? b + 3.7 : b + 1.2);
@@ -1189,7 +1218,7 @@ export class Welt {
 			for (let i = 0; i < f.p.length; i += 2) wasser.ecke(f.p[i], f.y + 0.05, f.p[i + 1], 0, 1, 0, f.p[i] / 5, f.p[i + 1] / 5, weiss);
 			for (let i = 0; i < f.t.length; i += 3) wasser.dreieck(basis + f.t[i], basis + f.t[i + 1], basis + f.t[i + 2]);
 		}
-		this.ziel.add(G.pflaster.gitter(S.pflaster), G.schotter.gitter(S.schotter), G.feldweg.gitter(S.feldweg), G.kopf.gitter(S.kopf), G.asphalt.gitter(S.asphalt), strich.gitter(S.strich), wasser.gitter(S.wasser));
+		this.ziel.add(G.pflaster.gitter(S.pflaster), G.schotter.gitter(S.schotter), G.feldweg.gitter(S.feldweg), G.plattenweg.gitter(S.plattenweg), G.kopf.gitter(S.kopf), G.asphalt.gitter(S.asphalt), strich.gitter(S.strich), wasser.gitter(S.wasser));
 		// Mauern und Zäune (Hecken wachsen als Heckenstücke in baueGruen). Sie folgen dem Gelände in kurzen Stücken; eine
 		// Mauer steht dabei auf der tieferen Seite und reicht 1,6 m über die höhere (Stützmauer am Hang, z. B. Parkmauer),
 		// sonst versinkt sie im Hang und wirkt offen. Mauern sind Hindernisse (t.mauern → blockiert()); nur wo eine Treppe

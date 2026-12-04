@@ -192,6 +192,33 @@ body.pad .fzTasten, body.touch .fzTasten, body.touch .fzKarte i { display: none;
   .fzKarte small { display: none; }
 }
 
+/* ---------- Tuning-Menü (rechts am Rand, damit man das Auto daneben sieht) ---------- */
+#tuMenue { position: fixed; z-index: 15; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right));
+  bottom: calc(26px + env(safe-area-inset-bottom)); width: min(350px, 46vw); display: flex; flex-direction: column; gap: 8px;
+  background: var(--flaeche); border: 1px solid var(--rand); border-radius: 14px; padding: 10px 12px; }
+.tuKopf { display: flex; align-items: center; gap: 8px; }
+.tuKopf b { font-size: 17px; color: #3df0ff; text-shadow: 0 0 8px rgba(25, 230, 255, 0.6); }
+#tuAuto { margin-right: auto; font-size: 12px; color: var(--leise); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tuKopf button, .tuFuss button { background: #2b3a49; color: var(--text); border: 1px solid var(--rand); border-radius: 9px;
+  min-height: 38px; padding: 6px 12px; font: inherit; font-size: 14px; cursor: pointer; }
+#tuListe { display: flex; flex-direction: column; gap: 4px; overflow-y: auto; min-height: 0; overscroll-behavior: contain; }
+.tuZeile { display: grid; gap: 4px; padding: 5px 7px; border: 2px solid transparent; border-radius: 10px; background: rgba(13, 17, 22, 0.55); }
+.tuZeile.an { border-color: var(--akzent); background: #1a222c; }
+.tuName { font-size: 12px; color: var(--leise); }
+.tuWahl { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.tuChip { min-width: 34px; height: 30px; padding: 0 9px; border-radius: 8px; border: 2px solid var(--rand); background: #0d1116;
+  color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.tuChip.farbe { width: 30px; min-width: 30px; padding: 0; border-radius: 50%; }
+.tuChip.an { border-color: var(--akzent); box-shadow: 0 0 0 2px var(--akzent); font-weight: 600; }
+#tuKz { flex: 1; min-width: 0; width: 100%; height: 34px; border-radius: 8px; border: 2px solid var(--rand); background: #f7f7f4; color: #111;
+  font: inherit; font-size: 17px; font-weight: 700; letter-spacing: 1px; text-align: center; text-transform: uppercase; }
+.tuFuss { display: flex; gap: 8px; }
+.tuFuss button { flex: 1; }
+#tuFertig { background: var(--akzent); color: #1a1205; border-color: var(--akzent); font-weight: 600; }
+body.touch #tuMenue .fzHilfe { display: none; }
+@media (max-height: 520px) { #tuMenue { gap: 5px; padding: 7px 9px; } .tuZeile { padding: 3px 6px; } .tuChip { height: 28px; } .tuChip.farbe { width: 28px; min-width: 28px; } }
+@media (orientation: portrait) and (max-width: 620px) { #tuMenue { left: 8px; width: auto; top: auto; max-height: 52vh; } }
+
 /* ---------- Controller ---------- */
 /* Solange ein Controller benutzt wird: Touch-Knöpfe weg, Hilfe zeigt die Controller-Belegung. */
 body.pad #touch { display: none; }

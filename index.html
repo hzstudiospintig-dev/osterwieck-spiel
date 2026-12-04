@@ -83,11 +83,11 @@
     <button id="tFz" type="button" aria-label="Fahrzeug holen"><svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true"><path d="M5.6 6.4 4 11H3a1 1 0 0 0-1 1v4.5h1.6a2.4 2.4 0 0 0 4.8 0h7.2a2.4 2.4 0 0 0 4.8 0H22V13a2 2 0 0 0-2-2h-.9l-2-4.1A1.6 1.6 0 0 0 15.7 6H7.1a1.6 1.6 0 0 0-1.5.4ZM6.2 11l1.2-3.4h3.4V11Zm6.2 0V7.6h3L17 11Z"/></svg></button>
   </div>
   <div id="hilfe">
-    <b>WASD</b> laufen / fahren · <b>Klick</b> Maus fangen, dann umsehen (<b>Esc</b> frei) · <b>Mausrad</b> Kamera näher/weiter · <b>Shift</b> rennen · <b>Leertaste</b> springen, im Auto Handbremse (driften) · <b>E</b> ein-/aussteigen (auch als Mitfahrer), an einer Bank hinsetzen/aufstehen · <b>F</b> auf den Fahrersitz · <b>L</b> Fahrzeuglicht · <b>H</b> Hupe · <b>R</b> zurück zum Start · <b>V</b> Fahrzeug holen (Auto oder Hubschrauber) · <b>Hubschrauber:</b> W/S vor/zurück, A/D drehen, Leertaste steigen, Shift sinken
+    <b>WASD</b> laufen / fahren · <b>Klick</b> Maus fangen, dann umsehen (<b>Esc</b> frei) · <b>Mausrad</b> Kamera näher/weiter · <b>Shift</b> rennen · <b>Leertaste</b> springen, im Auto Handbremse (driften) · <b>E</b> ein-/aussteigen (auch als Mitfahrer), an einer Bank hinsetzen/aufstehen · <b>F</b> auf den Fahrersitz · <b>L</b> Fahrzeuglicht · <b>H</b> Hupe · <b>R</b> zurück zum Start · <b>V</b> Fahrzeug holen (Auto oder Hubschrauber) · <b>Tuning:</b> mit dem Auto auf die leuchtende Fläche am Autohaus · <b>Hubschrauber:</b> W/S vor/zurück, A/D drehen, Leertaste steigen, Shift sinken
   </div>
   <!-- Dieselbe Hilfe für den Controller (sichtbar, solange einer benutzt wird) -->
   <div id="hilfePad">
-    <b>Linker Stick</b> laufen / lenken · <b>Rechter Stick</b> umsehen · <b>RT</b> Gas · <b>LT</b> Bremse / rückwärts · <b>A</b> rennen (halten), springen (tippen), im Auto Handbremse (auch <b>RB</b>) · <b>Y</b> ein-/aussteigen, an einer Bank hinsetzen/aufstehen · <b>X</b> Platz wechseln · <b>B</b> Kamera zurück · <b>Steuerkreuz hoch</b> Licht · <b>L3</b> Hupe · <b>Steuerkreuz runter</b> Fahrzeug holen · <b>Hubschrauber:</b> RT steigen, LT sinken
+    <b>Linker Stick</b> laufen / lenken · <b>Rechter Stick</b> umsehen · <b>RT</b> Gas · <b>LT</b> Bremse / rückwärts · <b>A</b> rennen (halten), springen (tippen), im Auto Handbremse (auch <b>RB</b>) · <b>Y</b> ein-/aussteigen, an einer Bank hinsetzen/aufstehen · <b>X</b> Platz wechseln · <b>B</b> Kamera zurück · <b>Steuerkreuz hoch</b> Licht · <b>L3</b> Hupe · <b>Steuerkreuz runter</b> Fahrzeug holen, auf der Tuning-Fläche Tuning · <b>Hubschrauber:</b> RT steigen, LT sinken
   </div>
 </div>
 
@@ -100,6 +100,15 @@
     <div class="fzHilfe fzTasten"><b>1–7</b> oder <b>Pfeile + Eingabe</b> holen · <b>X</b> direkt einsteigen an/aus · <b>V</b> / <b>Esc</b> schließen</div>
     <div class="fzHilfe fzPad"><b>Steuerkreuz</b> wählen · <b>A</b> holen · <b>X</b> direkt einsteigen an/aus · <b>B</b> schließen</div>
   </div>
+</div>
+
+<!-- Tuning-Menü (Autohaus Osterwieck, leuchtende Fläche neben der Aral): Die Zeilen baut src/fahrzeuge/tuning.js -->
+<div id="tuMenue" hidden>
+  <div class="tuKopf"><b>Tuning</b><span id="tuAuto"></span><button id="tuZu" type="button" aria-label="Schließen">&#10005;</button></div>
+  <div id="tuListe"></div>
+  <div class="tuFuss"><button id="tuSerie" type="button">Alles Serie</button><button id="tuFertig" type="button">Fertig</button></div>
+  <div class="fzHilfe fzTasten"><b>Pfeile hoch/runter</b> Zeile · <b>links/rechts</b> Wert · <b>Eingabe</b> / <b>Esc</b> fertig · Maus ziehen: Auto ansehen</div>
+  <div class="fzHilfe fzPad"><b>Steuerkreuz hoch/runter</b> Zeile · <b>links/rechts</b> Wert · <b>A</b> / <b>B</b> fertig · <b>Rechter Stick</b> Auto ansehen</div>
 </div>
 
 <!-- Pflichtangabe der Datenquellen -->

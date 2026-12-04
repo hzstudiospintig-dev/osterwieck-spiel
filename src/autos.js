@@ -1,36 +1,57 @@
-// Die Fahrzeuge: sechs Pkw nach Oles Wunschliste (04.12.2026), ohne Markenlogos, im Code gebaut.
+// Die Fahrzeuge: sechs Pkw nach der Wunschliste (04.12.2026), ohne Markenlogos, im Code gebaut.
 // Die Formen stehen in fahrzeuge/modelle.js, der Baukasten in fahrzeuge/karosserie.js. Fahrtrichtung ist +Z.
 // Hier: Fuhrpark, Kennzeichen, Fahrzeuglicht und das Fahrverhalten.
 import * as THREE from 'three';
-import { baueKarosserie, setzeSpiegelung } from './fahrzeuge/karosserie.js';
+import { baueKarosserie, setzeSpiegelung, tuneKarosserie, raeumeTuning } from './fahrzeuge/karosserie.js';
 import { MODELLE } from './fahrzeuge/modelle.js';
+import { pruefeTuning, tuningWerte } from './fahrzeuge/tuning.js';
 
 // Die sechs Autos im Spiel: Modell, Lackfarbe, Kennzeichen (HZ = Landkreis Harz). Die Reihenfolge ist bei allen
 // Spielern gleich (sie ist die „Art“ eines Autos im Netz und im Fahrzeug-Menü) – nur hinten anfügen, nie umsortieren.
 // Jedes Auto steht einmal fest in der Welt (Kennung = Platz in dieser Liste); weitere holt man sich per Fahrzeug-Menü.
 // antrieb = Grundcharakter (siehe ANTRIEB unten), fahr = Abweichungen davon für dieses Auto.
+// technik = Datenblatt der gewählten Motorisierung (seit 04.12.2026 fahren die Autos wie die echten): kw = Leistung,
+// kg = Leergewicht, vmax = Höchstgeschwindigkeit in km/h (abgeregelt: elektronisch begrenzt), null100 = Sekunden
+// von 0 auf 100 km/h, cwA = Luftwiderstand (cw-Wert mal Stirnfläche in m²). Daraus rechnet stimmeAb() die Zugkraft.
+const GOLF_TECHNIK = { motor: '1.4 TSI, 110 kW (150 PS), Frontantrieb, 6-Gang', kw: 110, kg: 1270, vmax: 216, null100: 8.2, cwA: 0.61 };
 export const FUHRPARK = [
-	{ modell: 'golf7', typ: 'kompakt', farbe: 0x666b72, metallic: true, name: 'Golf 7 R-Line grau', kz: 'HZ OW 101', antrieb: 'front', fahr: { kraft: 1.05, traege: 0.95 } },
-	{ modell: 'leonst', typ: 'kombi', farbe: 0xe8e9ea, metallic: false, name: 'Leon ST weiß', kz: 'HZ OW 102', antrieb: 'front', fahr: { kraft: 1.0, traege: 1.05 } },
-	{ modell: 'e90', typ: 'limousine', farbe: 0x0b0c0e, metallic: true, name: '3er E90 schwarz', kz: 'HZ OW 103', antrieb: 'heck', fahr: { kraft: 1.08 } },
-	{ modell: 'passatb7', typ: 'kombi', farbe: 0x0e0f11, metallic: true, name: 'Passat Variant schwarz', kz: 'HZ OW 104', antrieb: 'front', fahr: { kraft: 0.94, traege: 1.2 } },
-	{ modell: 'a4allroad', typ: 'kombi', farbe: 0x7e858a, metallic: false, name: 'A4 Allroad nardograu', kz: 'HZ OW 105', antrieb: 'allrad', fahr: { kraft: 1.1 } },
-	{ modell: 'golf7', typ: 'kompakt', farbe: 0xa81c17, metallic: false, name: 'Golf 7 R-Line rot', kz: 'HZ OW 106', antrieb: 'front', fahr: { kraft: 1.05, traege: 0.95 } },
+	{ modell: 'golf7', typ: 'kompakt', farbe: 0x666b72, metallic: true, name: 'Golf 7 R-Line grau', kz: 'HZ OW 101', antrieb: 'front', fahr: { traege: 0.95 }, technik: GOLF_TECHNIK },
+	{ modell: 'leonst', typ: 'kombi', farbe: 0xe8e9ea, metallic: false, name: 'Leon ST weiß', kz: 'HZ OW 102', antrieb: 'front', fahr: { traege: 1.05 }, technik: { motor: '1.5 TSI FR, 110 kW (150 PS), Frontantrieb, 6-Gang', kw: 110, kg: 1316, vmax: 215, null100: 8.3, cwA: 0.64 } },
+	{ modell: 'e90', typ: 'limousine', farbe: 0x0b0c0e, metallic: true, name: '3er E90 schwarz', kz: 'HZ OW 103', antrieb: 'heck', fahr: {}, technik: { motor: '320d, 135 kW (184 PS), Heckantrieb, 6-Gang', kw: 135, kg: 1505, vmax: 235, null100: 7.5, cwA: 0.57 } },
+	{ modell: 'passatb7', typ: 'kombi', farbe: 0x0e0f11, metallic: true, name: 'Passat Variant schwarz', kz: 'HZ OW 104', antrieb: 'front', fahr: { traege: 1.2 }, technik: { motor: '2.0 TDI, 103 kW (140 PS), Frontantrieb, 6-Gang', kw: 103, kg: 1571, vmax: 210, null100: 10.0, cwA: 0.68 } },
+	{ modell: 'a4allroad', typ: 'kombi', farbe: 0x7e858a, metallic: false, name: 'A4 Allroad nardograu', kz: 'HZ OW 105', antrieb: 'allrad', fahr: {}, technik: { motor: '45 TFSI quattro, 195 kW (265 PS), Allrad, 7-Gang S tronic', kw: 195, kg: 1725, vmax: 250, abgeregelt: true, null100: 6.0, cwA: 0.75 } },
+	{ modell: 'golf7', typ: 'kompakt', farbe: 0xa81c17, metallic: false, name: 'Golf 7 R-Line rot', kz: 'HZ OW 106', antrieb: 'front', fahr: { traege: 0.95 }, technik: GOLF_TECHNIK },
 ];
 
-// Fahrcharakter je Antriebsart. zug = so viel Beschleunigung (m/s²) bringen die Antriebsräder auf die Straße ·
+// Fahrcharakter je Antriebsart. zug = so viel Beschleunigung (m/s²) bringen die Antriebsräder höchstens auf die Straße ·
 // vornAnteil = Anteil des Antriebs an der Vorderachse · rutschV/rutschH = so viel Seitenhalt verliert die Achse bei
 // Vollgas (Heckantrieb: das Heck kommt, Frontantrieb: schiebt über die Vorderräder) · griffV/griffH = Seitenhalt ·
 // traege = Trägheit beim Drehen · daempf = beruhigt das Drehen · gegenlenk = Hilfe beim Gegenlenken im Drift ·
 // fang = so stark fängt Gegenlenken das Auto wieder ein (Spielhilfe, damit Driften gut beherrschbar bleibt) ·
 // driftlust = so weit lässt das Auto den Drift zu, wenn man weiter in die Kurve lenkt (1 = gar keine Hilfe mehr).
 export const ANTRIEB = {
-	front: { kraft: 1, zug: 6.0, vornAnteil: 1, rutschV: 0.3, rutschH: 0, griffV: 1.0, griffH: 1.1, traege: 1.1, daempf: 1.2, gegenlenk: 0.6, fang: 1, driftlust: 0.5 },
-	heck: { kraft: 1, zug: 6.6, vornAnteil: 0, rutschV: 0, rutschH: 0.58, griffV: 1.0, griffH: 1.06, traege: 1.05, daempf: 1.0, gegenlenk: 0.7, fang: 1, driftlust: 0.8 },
-	allrad: { kraft: 1, zug: 9, vornAnteil: 0.5, rutschV: 0.1, rutschH: 0.12, griffV: 1.1, griffH: 1.22, traege: 1.15, daempf: 1.5, gegenlenk: 0.55, fang: 1.2, driftlust: 0.3 },
+	front: { zug: 6.0, vornAnteil: 1, rutschV: 0.3, rutschH: 0, griffV: 1.0, griffH: 1.1, traege: 1.1, daempf: 1.2, gegenlenk: 0.6, fang: 1, driftlust: 0.5 },
+	heck: { zug: 6.6, vornAnteil: 0, rutschV: 0, rutschH: 0.58, griffV: 1.0, griffH: 1.06, traege: 1.05, daempf: 1.0, gegenlenk: 0.7, fang: 1, driftlust: 0.8 },
+	allrad: { zug: 9, vornAnteil: 0.5, rutschV: 0.1, rutschH: 0.12, griffV: 1.1, griffH: 1.22, traege: 1.15, daempf: 1.5, gegenlenk: 0.55, fang: 1.2, driftlust: 0.3 },
 };
 
-function kennzeichen(text) {
+// Fahrleistung aus dem Datenblatt: Über einer Grenzgeschwindigkeit gilt Kraft = Leistung / Tempo, darunter begrenzt
+// der erste Gang (anfahr). Dagegen stehen Rollwiderstand und Luftwiderstand (wächst mit dem Quadrat des Tempos).
+// leistung = Leistung am Rad je kg, genau so groß, dass die Höchstgeschwindigkeit herauskommt (bei abgeregelten Autos
+// die echte Leistung minus 10 % Verlust, dafür ein Begrenzer). anfahr wird so gesucht, dass 0–100 km/h stimmt:
+// Darin stecken Schaltpausen und das Drehzahlband, die hier nicht einzeln gerechnet werden.
+const G = 9.81, ROLL = 0.012 * G, LUFT = 0.6; // LUFT = halbe Luftdichte
+export function stimmeAb(T, zug) {
+	const m = T.kg + 75, luft = LUFT * T.cwA / m, vEnde = T.vmax / 3.6; // 75 kg Fahrer wie in der Norm
+	const bedarf = (ROLL + luft * vEnde * vEnde) * vEnde, motor = T.kw * 1000 * 0.9 / m;
+	const leistung = T.abgeregelt ? Math.max(bedarf, motor) : bedarf;
+	const zeit = a => { let u = 0, t = 0; while (u < 100 / 3.6 && t < 40) { u += (Math.min(a, leistung / Math.max(u, 0.5)) - ROLL - luft * u * u) * 0.004; t += 0.004; } return t; };
+	let a = 1.5, b = zug;
+	for (let i = 0; i < 24; i++) { const mitte = (a + b) / 2; if (zeit(mitte) > T.null100) a = mitte; else b = mitte; }
+	return { leistung, luft, anfahr: (a + b) / 2, vEnde, masse: m };
+}
+
+function kzBild(text) {
 	const c = document.createElement('canvas'); c.width = 256; c.height = 56;
 	const x = c.getContext('2d');
 	x.fillStyle = '#f7f7f4'; x.fillRect(0, 0, 256, 56);
@@ -39,8 +60,9 @@ function kennzeichen(text) {
 	x.fillStyle = '#111'; x.font = '700 38px "Segoe UI", system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
 	x.fillText(text, 140, 30, 220);
 	const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-	return new THREE.MeshBasicMaterial({ map: t });
+	return t;
 }
+const kennzeichen = text => new THREE.MeshBasicMaterial({ map: kzBild(text) });
 
 // Seitenprofil (z = vorn/hinten, y = hoch) zu einem Körper der Breite b aufziehen.
 export function profilKoerper(punkte, b, material, rund = 0.04) {
@@ -114,9 +136,7 @@ function pflegeSpiegelung() {
 	setzeSpiegelung(THREE.MathUtils.clamp((0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) * himmel.intensity / 1.1, 0.05, 1));
 }
 
-const V_MAX = 47;      // m/s ≈ 170 km/h
 const V_RUECK = 9;     // m/s rückwärts
-const G = 9.81;
 const klemme = (v, a, b) => Math.max(a, Math.min(b, v));
 // Reifen: Seitenkraft (Anteil der Höchstkraft) je Schräglaufwinkel. Gipfel bei ca. 8°, danach rutscht der Reifen
 // und hält nur noch 70–90 %. Genau dieser Abfall lässt das Heck ausbrechen und macht Driften möglich.
@@ -137,6 +157,14 @@ export class Auto {
 		scene.add(this.gruppe);
 		this.pos = new THREE.Vector3();
 		this.fahr = { ...ANTRIEB[this.spec.antrieb || 'front'], ...this.spec.fahr };
+		Object.assign(this.fahr, stimmeAb(this.spec.technik, this.fahr.zug)); // echte Fahrleistung: leistung, luft, anfahr, vEnde, masse
+		// Fürs Rammen: Rechteck in der Draufsicht (halbe Länge/Breite), Masse und Trägheit beim Drehen
+		const L = this.modell.laenge, B = this.modell.breite;
+		this.kasten = { hl: L / 2 - 0.03, hb: B / 2, vz: 0 };
+		this.masse = this.fahr.masse; this.traegheit = this.masse * (L * L + B * B) / 12 * 1.5;
+		this.sx = 0; this.sz = 0; this.sg = 0;                    // Schub: Ein leeres Auto, das gerammt wurde, rutscht so weiter (m/s, rad/s)
+		this.ahnung = null;                                       // gleich nach einem Stoß: vermutete Bewegung eines fremden Autos, bis dessen Meldung kommt
+		this.serienKz = this.spec.kz; this.tuning = null; this.tuningText = '';
 		// tempo = Geschwindigkeit nach vorn (m/s), quer = seitliches Rutschen (links positiv), gier = Drehung (rad/s)
 		this.richtung = 0; this._u = 0; this.quer = 0; this.gier = 0; this.lenkung = 0; this.nick = 0; this.wank = 0;
 		this.ax = 0; this.ay = 0;                                 // geglättete Beschleunigung längs/quer (für Nicken, Wanken, Gewichtsverlagerung)
@@ -179,6 +207,7 @@ export class Auto {
 	entferne() {
 		meldeFahrzeugAb(this);
 		this.gruppe.removeFromParent();
+		raeumeTuning(this.modell);
 		for (const m of [...this.licht.vorn, ...this.licht.hinten]) m.dispose();
 		this.gruppe.traverse(o => { if (o.material?.map?.isCanvasTexture && o.material.isMeshBasicMaterial) { o.material.map.dispose(); o.material.dispose(); } });
 	}
@@ -207,6 +236,9 @@ export class Auto {
 		const fang = klemme((eingabe.lenk || 0) * Math.sign(heck0), 0, 1) * Math.min(1, Math.abs(heck0) / 0.2) * F.fang;
 		this.lenkung += (zielLenk - this.lenkung) * Math.min(1, dt * 8);
 		const d = this.lenkung, sd = Math.sin(d), cd = Math.cos(d);
+		// Über 120 km/h liegt das Heck zunehmend fester (wie Abtrieb und Fahrwerksregelung): Bei Autobahntempo bricht es bei
+		// einem Lenkfehler nicht gleich aus. Darunter bleibt alles beim Alten, Driften geht wie bisher.
+		const stabil = 1 + 0.3 * klemme((tempo0 - 33) / 27, 0, 1);
 
 		// In kleinen Schritten rechnen (höchstens 8 ms), damit die Reifenkräfte nicht aufschwingen
 		const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n;
@@ -214,11 +246,12 @@ export class Auto {
 		for (let i = 0; i < n; i++) {
 			// Längs: Gas und Bremse wie in GTA – Bremse im Stand fährt rückwärts, Gas beim Rückwärtsrollen bremst
 			let antrieb = 0, bremse = 0;
-			if (gas > 0) { if (u < -0.5) bremse += gas; else antrieb += gas * 7.5 * F.kraft * (1 - Math.max(0, u) / V_MAX); }
-			if (brems > 0) { if (u > 0.5) bremse += brems; else if (u > -V_RUECK) antrieb -= brems * 4.5; }
+			// Vorwärts: unten begrenzt der erste Gang (anfahr), darüber gilt Kraft = Leistung / Tempo; am Ende der Begrenzer
+			if (gas > 0) { if (u < -0.5) bremse += gas; else antrieb += gas * Math.min(F.anfahr, F.leistung / Math.max(u, 0.5)) * klemme((F.vEnde + 0.3 - u) / 0.3, 0, 1); }
+			if (brems > 0) { if (u > 0.5) bremse += brems; else if (u > -V_RUECK) antrieb -= brems * Math.min(4.5, F.anfahr); }
 			if (eingabe.stopp) { antrieb = 0; bremse = 1; }
 			if (hand) antrieb *= F.vornAnteil;                       // blockierte Hinterräder treiben nicht an
-			nutz = Math.min(1, Math.abs(antrieb) / F.zug);           // Auslastung der Antriebsräder (1 = sie drehen durch)
+			nutz = Math.min(1, Math.abs(antrieb) / F.anfahr);        // Auslastung der Antriebsräder (1 = volle Kraft im ersten Gang, sie drehen durch)
 			antrieb = klemme(antrieb, -F.zug, F.zug);
 			bremse = Math.min(1, bremse);
 			// Gewichtsverlagerung grob: beim Bremsen mehr Last (und Halt) vorn, beim Beschleunigen hinten
@@ -233,12 +266,12 @@ export class Auto {
 			const vqH = v - b * r; let fxH = 0, fyH;
 			alH = Math.atan2(vqH, Math.abs(u) + 1.5);
 			if (hand) { const l = Math.hypot(u, vqH) + 0.4; fxH = -0.85 * lastH * u / l; fyH = -0.85 * lastH * vqH / l; }
-			else fyH = -lastH * F.griffH * (1 + 0.3 * fang) * (1 - F.rutschH * (1 - 0.6 * Math.min(1, fang)) * nutz * nutz) * halt * reifen(alH);
+			else fyH = -lastH * F.griffH * stabil * (1 + 0.3 * fang) * (1 - F.rutschH * (1 - 0.6 * Math.min(1, fang)) * nutz * nutz) * halt * reifen(alH);
 			const fx = antrieb - kV * sd + fxH, fy = kV * cd + fyH;
 			const du = fx + v * r, dv = fy - u * r, dr = (a * kV * cd - b * fyH) / (a * b * F.traege) - F.daempf * (1 + fang) * r;
 			u += du * h; v += dv * h; r += dr * h;
 			// Bremse, Roll- und Luftwiderstand wirken gegen die Fahrt und halten das Auto am Ende an
-			const weg = (14 * bremse + 0.5 + 0.0009 * u * u + (gas === 0 ? 0.9 : 0)) * h;
+			const weg = (11 * bremse + ROLL + F.luft * u * u + (gas === 0 ? 0.7 : 0)) * h; // Bremse, Rollen, Luft, Motorbremse
 			u = Math.abs(u) <= weg ? 0 : u - Math.sign(u) * weg;
 			// Unter Schrittgeschwindigkeit rollt das Auto einfach dem Lenkeinschlag nach (kein Rutschen im Stand)
 			const sp = Math.hypot(u, v);
@@ -333,12 +366,13 @@ export class Auto {
 	lage() {
 		const p = hilf.copy(this.gruppe.position), q = hilfQ.copy(this.gruppe.quaternion), s = Math.sin(this.richtung), c = Math.cos(this.richtung);
 		const seit = (performance.now() - this.fahrZeit) / 1000, faehrt = seit < 0.3; // wird gerade von mir gefahren?
-		const vx = faehrt ? s * this._u + c * this.quer : 0, vz = faehrt ? c * this._u - s * this.quer : 0;
+		const schub = !faehrt && (this.sx || this.sz || this.sg); // leeres Auto rutscht nach einem Stoß
+		const vx = faehrt ? s * this._u + c * this.quer : schub ? this.sx : 0, vz = faehrt ? c * this._u - s * this.quer : schub ? this.sz : 0;
 		// Das letzte Bild ist schon ein paar Millisekunden alt: auf „jetzt“ vorrechnen, sonst ruckelt es bei den anderen
 		const alter = faehrt ? Math.min(0.1, seit) : 0;
 		let d = this.richtung;
 		if (alter > 0) { p.x += vx * alter; p.z += vz * alter; d += this.gier * alter; if (this.gier) q.premultiply(hilfQ2.setFromAxisAngle(HOCH, this.gier * alter)); }
-		return this.packe(p, q, d, vx, vz, faehrt ? this.gier : 0);
+		return this.packe(p, q, d, vx, vz, faehrt ? this.gier : schub ? this.sg : 0);
 	}
 
 	packe(p, q, d, vx, vz, gier) {
@@ -387,12 +421,104 @@ export class Auto {
 		this.richtung = e.y; this.nick = -e.x; this.wank = e.z;
 		this.gruppe.rotation.order = 'YXZ';
 		this.quer = 0; this.gier = 0; this.ax = this.ay = 0; this.hupt = false;
+		this.sx = this.sz = this.sg = 0; this.ahnung = null;
+	}
+
+	// ---------- Rammen ----------
+	// Wie bewegt sich das Auto gerade? → k = { x, z, vx, vz, w (Drehung), im, iI (Kehrwert von Masse und Trägheit) }
+	// Quelle je nach Lage: selbst gefahren (Fahrwerte), leer und geschoben (Schub), sonst die letzte Meldung aus dem Netz.
+	bewegung(jetzt, k = {}) {
+		const s = Math.sin(this.richtung), c = Math.cos(this.richtung);
+		if (jetzt - this.fahrZeit < 300) { k.vx = s * this._u + c * this.quer; k.vz = c * this._u - s * this.quer; k.w = this.gier; }
+		else if (this.sx || this.sz || this.sg) { k.vx = this.sx; k.vz = this.sz; k.w = this.sg; }
+		else if (this.ahnung && jetzt < this.ahnung.bis) { k.vx = this.ahnung.vx; k.vz = this.ahnung.vz; k.w = this.ahnung.w; }
+		else if (this.zielPos && jetzt - this.lageZeit < 500) { k.vx = this.zielV.x; k.vz = this.zielV.z; k.w = this.zielGier; }
+		else k.vx = k.vz = k.w = 0;
+		k.x = this.pos.x; k.z = this.pos.z; k.im = 1 / this.masse; k.iI = 1 / this.traegheit;
+		return k;
+	}
+
+	// Stoß (Impuls jx, jz in Newtonsekunden) an der Stelle (px, pz). Am Steuer: Er ändert Tempo, Rutschen und Drehung,
+	// das Reifenmodell fängt das Auto danach wieder ein (oder es dreht sich). Leeres Auto: Es rutscht weg (schiebe).
+	stoss(jx, jz, px, pz, jetzt) {
+		const s = Math.sin(this.richtung), c = Math.cos(this.richtung), im = 1 / this.masse;
+		const dw = ((pz - this.pos.z) * jx - (px - this.pos.x) * jz) / this.traegheit;
+		if (jetzt - this.fahrZeit < 300) {
+			const vx = s * this._u + c * this.quer + jx * im, vz = c * this._u - s * this.quer + jz * im;
+			this._u = vx * s + vz * c; this.quer = vx * c - vz * s; this.gier = klemme(this.gier + dw, -3.5, 3.5);
+		} else {
+			if (this.zielPos) { this.uebernimmAusModell(); this.zielPos = null; }
+			this.sx += jx * im; this.sz += jz * im; this.sg = klemme(this.sg + dw, -3.5, 3.5);
+		}
+	}
+
+	// Ein Stück zur Seite rücken (zwei Fahrzeuge stecken ineinander). false = dort ist eine Wand.
+	verschiebe(dx, dz, welt) {
+		if (welt.blockiert?.(this.pos.x + dx, this.pos.z + dz, 0.9)) return false;
+		if (this.zielPos) { this.uebernimmAusModell(); this.zielPos = null; }
+		this.pos.x += dx; this.pos.z += dz; this.gruppe.position.x = this.pos.x; this.gruppe.position.z = this.pos.z;
+		return true;
+	}
+
+	// Einmal pro Bild für leere Autos (beim Gastgeber): nach einem Stoß weiterrutschen, bis die Reifen es halten.
+	// Längs rollt es leichter, als es quer rutscht. Rückgabe true = es bewegt sich noch.
+	schiebe(dt, welt) {
+		if (!this.sx && !this.sz && !this.sg) return false;
+		const halt = () => { this.sx = this.sz = this.sg = 0; this._u = 0; this.schlupfV = this.schlupfH = 0; return false; };
+		if (this.fahrer) return halt();
+		const s0 = Math.sin(this.richtung), c0 = Math.cos(this.richtung);
+		const bremse = (v, a) => Math.abs(v) <= a * dt ? 0 : v - Math.sign(v) * a * dt;
+		const u = bremse(this.sx * s0 + this.sz * c0, 4.5), q = bremse(this.sx * c0 - this.sz * s0, 8.5);
+		this.sg = bremse(this.sg * (1 - Math.min(1, dt * 2.5)), 1.2);
+		if (Math.hypot(u, q) < 0.05 && Math.abs(this.sg) < 0.02) return halt();
+		this.sx = s0 * u + c0 * q; this.sz = c0 * u - s0 * q;
+		const m = this.modell, nx = this.pos.x + this.sx * dt, nz = this.pos.z + this.sz * dt, nr = this.richtung + this.sg * dt, sin = Math.sin(nr), cos = Math.cos(nr);
+		const hoehe = (zL, xL) => welt.boden(nx + sin * zL + cos * xL, nz + cos * zL - sin * xL, this.pos.y, 60);
+		const vl = hoehe(m.zVorn, m.spur), vr = hoehe(m.zVorn, -m.spur), hl = hoehe(m.zHinten, m.spur), hr = hoehe(m.zHinten, -m.spur);
+		let frei = vl && vr && hl && hr && Math.max(vl.y, vr.y, hl.y, hr.y) - this.pos.y < 0.7;
+		if (frei && welt.blockiert) { const halb = m.laenge / 2 - 0.55; for (const zl of [halb, 0, -halb]) if (welt.blockiert(nx + sin * zl, nz + cos * zl, 0.95)) { frei = false; break; } }
+		if (!frei) { this.sx *= -0.2; this.sz *= -0.2; this.sg *= -0.2; return true; } // Wand, Baum, Kante: abprallen
+		this.pos.x = nx; this.pos.z = nz; this.richtung = nr;
+		const k = Math.min(1, dt * 8);
+		this.pos.y += ((vl.y + vr.y + hl.y + hr.y) / 4 - this.pos.y) * k;
+		this.nick += (klemme(Math.atan2((vl.y + vr.y - hl.y - hr.y) / 2, m.radstand), -0.5, 0.5) - this.nick) * k;
+		this.wank += (klemme(Math.atan2((vl.y + hl.y - vr.y - hr.y) / 2, m.spur * 2), -0.4, 0.4) - this.wank) * k;
+		this._u = u; this.handbremse = false; this.schlupfV = this.schlupfH = Math.abs(q) > 1.2 ? 1 : 0; // quer rutschende Reifen malen Spuren
+		this.uebernimm(); this.dreheRaeder(dt);
+		return true;
+	}
+
+	// ---------- Tuning ----------
+	// roh = Tuning-Daten (tuning.js) aus Menü, Netz oder Vorlage; wird geprüft. Rückgabe true = es hat sich etwas geändert.
+	setzeTuning(roh) {
+		const t = pruefeTuning(roh), text = t ? JSON.stringify(t) : '';
+		if (text === this.tuningText) return false;
+		this.tuning = t; this.tuningText = text;
+		tuneKarosserie(this.modell, tuningWerte(t));
+		const kz = t?.k || this.serienKz;
+		if (kz !== this.spec.kz) {
+			this.spec = { ...this.spec, kz };
+			const mat = this.modell.intern.kz; mat.map.dispose(); mat.map = kzBild(kz); mat.needsUpdate = true;
+		}
+		return true;
 	}
 }
 
 // ---------- Hupe ----------
 // Ein Zweiklang je hupendem Auto, leiser mit der Entfernung. Einmal pro Bild aufrufen; ohr = eigene Position.
 let ton = null; const hupen = new Map();
+
+// Kurzer dumpfer Schlag beim Zusammenstoß (Rauschen durch einen Tiefpass). staerke = 0 … 1
+let rauschen = null;
+export function rumms(staerke) {
+	try {
+		ton ||= new (window.AudioContext || window.webkitAudioContext)(); if (ton.state === 'suspended') ton.resume();
+		if (!rauschen) { rauschen = ton.createBuffer(1, ton.sampleRate * 0.3, ton.sampleRate); const d = rauschen.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2; }
+		const q = ton.createBufferSource(), filter = ton.createBiquadFilter(), gain = ton.createGain();
+		q.buffer = rauschen; filter.type = 'lowpass'; filter.frequency.value = 500 + 900 * staerke; gain.gain.value = 0.1 + 0.3 * klemme(staerke, 0, 1);
+		q.connect(filter).connect(gain).connect(ton.destination); q.start();
+	} catch { /* kein Ton möglich: dann eben still */ }
+}
 export function pflegeHupen(autos, ohr) {
 	for (const a of autos) {
 		const an = a.hupt && !!a.fahrer && !a.istHeli, h = hupen.get(a);

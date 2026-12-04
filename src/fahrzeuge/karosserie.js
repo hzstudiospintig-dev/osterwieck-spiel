@@ -487,16 +487,18 @@ export function baueKarosserie(M, o) {
 	const lack = o.glanz
 		? new THREE.MeshPhysicalMaterial({ ...lackWerte, roughness: 0.42, metalness: o.metallic ? 0.45 : 0.1, clearcoat: 1, clearcoatRoughness: 0.05 })
 		: new THREE.MeshStandardMaterial({ ...lackWerte, roughness: o.metallic ? 0.26 : 0.2, metalness: o.metallic ? 0.45 : 0.15 });
-	lack.userData.spiegel = o.metallic ? 1 : 0.8; alleMaterialien.add(lack); lack.envMapIntensity = SPIEGELUNG * lack.userData.spiegel * (hellAlt < 0 ? 1 : hellAlt);
+	lack.userData.spiegel = o.metallic ? 1 : 0.8; alleMaterialien.add(lack);
+	lack.userData.serie = { farbe: o.farbe, rau: lack.roughness, metall: lack.metalness, spiegel: lack.userData.spiegel }; // Werte ab Werk (fürs Tuning) lack.envMapIntensity = SPIEGELUNG * lack.userData.spiegel * (hellAlt < 0 ? 1 : hellAlt);
 	const weiss = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3cc, emissiveIntensity: o.lichtAus.vorn, roughness: 0.2, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -12 });
 	const rot = new THREE.MeshStandardMaterial({ color: 0xa30d0d, emissive: 0xd01010, emissiveIntensity: o.lichtAus.hinten, roughness: 0.3, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -12 });
 	const mats = { lack, glas: T.glas, trim: T.trim, chrom: T.chrom, lichtV: weiss, lichtH: rot, kz: o.kzMaterial };
+	const aufbau = {}, radNetze = []; // Teile des Aufbaus und die vier Rad-Gitter (fürs Tuning)
 	for (const key of ['lack', 'trim', 'chrom', 'lichtV', 'lichtH', 'kz', 'glas']) {
 		if (!G.geo[key]) continue;
 		const m = new THREE.Mesh(G.geo[key], mats[key]);
 		if (key !== 'lack' && key !== 'glas') m.userData.keinSchatten = true; // die Hülle wirft den Schatten, Aufsätze nicht nötig
 		if (key === 'glas') m.renderOrder = 2;
-		gruppe.add(m);
+		gruppe.add(m); aufbau[key] = m;
 	}
 	// Räder. Vorderräder sitzen in einer Lenkgruppe.
 	const raeder = [], vorderraeder = [];
@@ -504,11 +506,97 @@ export function baueKarosserie(M, o) {
 		const lenk = new THREE.Group(); lenk.position.set(seite * M.spur, M.radR, z);
 		const rad = new THREE.Group(), netz = new THREE.Mesh(G.rad, T.rad);
 		if (seite < 0) netz.rotation.y = Math.PI;
-		rad.add(netz); lenk.add(rad); gruppe.add(lenk); raeder.push(rad); if (vorn) vorderraeder.push(lenk);
+		rad.add(netz); radNetze.push(netz); lenk.add(rad); gruppe.add(lenk); raeder.push(rad); if (vorn) vorderraeder.push(lenk);
 	}
 	const v = M.L / 2;
 	const licht = { vorn: [weiss], hinten: [rot], ort: new THREE.Vector3(0, 0.7, v + 0.15), ziel: new THREE.Vector3(0, -0.6, v + 22) };
 	gruppe.add(baueSchatten(M.B + 1.0, M.L + 1.0));
 	return { gruppe, raeder, vorderraeder, radstand: M.radstand, laenge: M.L, breite: M.B, zVorn: G.zVorn, zHinten: G.zHinten, sitze: G.sitze.map(s => ({ ...s })),
-		sitzY: M.sitzY ?? 0.5, spur: M.spur, radR: M.radR, licht, dreiecke: G.dreiecke, hoehe: M.H, dreituerer: M.tueren === 3 };
+		sitzY: M.sitzY ?? 0.5, spur: M.spur, radR: M.radR, licht, dreiecke: G.dreiecke, hoehe: M.H, dreituerer: M.tueren === 3,
+		intern: { M, fO: G.fO, lack, kz: o.kzMaterial, aufbau, radNetze, radMat: null, glasMat: null, fluegel: null, neon: null } };
+}
+
+// ---------- Tuning: ein gebautes Auto umbauen ----------
+// w = { lack: Farbe oder null (Serie), matt, felge: Farbe oder null, glas: 0 hell … 3 schwarz (1 = Serie),
+//       tief: Meter, spoiler, neon: Farbe oder 0 } – die Werte kommen aus tuning.js (tuningWerte).
+// Lack hat jedes Auto ohnehin eigen; Felgen und Scheiben bekommen nur dann ein eigenes Material, wenn sie von der
+// Serie abweichen. Heckflügel und Neon entstehen beim ersten Einschalten.
+const GLAS_STUFEN = [{ deck: 0.36, farbe: 0x121a22 }, null, { deck: 0.85, farbe: 0x070a0e }, { deck: 0.96, farbe: 0x030405 }];
+const frisch = m => { m.envMapIntensity = SPIEGELUNG * m.userData.spiegel * (hellAlt < 0 ? 1 : hellAlt); };
+const hilfsFarbe = new THREE.Color();
+export function tuneKarosserie(modell, w) {
+	const I = modell.intern, M = I.M, T = teile(), lack = I.lack, S = lack.userData.serie;
+	// Lack: Farbe und Glanz oder Matt
+	lack.color.setHex(w.lack ?? S.farbe);
+	lack.roughness = w.matt ? 0.8 : S.rau; lack.metalness = w.matt ? 0.05 : S.metall;
+	if (lack.isMeshPhysicalMaterial) { const klar = w.matt ? 0 : 1; if (lack.clearcoat !== klar) { lack.clearcoat = klar; lack.needsUpdate = true; } }
+	lack.userData.spiegel = w.matt ? 0.1 : S.spiegel; frisch(lack);
+	// Felgen: Die Farben stecken in den Ecken des Rad-Gitters; die Materialfarbe färbt sie um (der Reifen bleibt schwarz)
+	if (w.felge == null) {
+		if (I.radMat) { alleMaterialien.delete(I.radMat); I.radMat.dispose(); I.radMat = null; }
+	} else {
+		if (!I.radMat) { I.radMat = T.rad.clone(); alleMaterialien.add(I.radMat); frisch(I.radMat); }
+		const basis = hilfsFarbe.set(M.felge.farbe), f = I.radMat.color.set(w.felge);
+		f.setRGB(f.r / Math.max(0.05, basis.r), f.g / Math.max(0.05, basis.g), f.b / Math.max(0.05, basis.b));
+	}
+	for (const n of I.radNetze) n.material = I.radMat || T.rad;
+	// Scheiben
+	const g = GLAS_STUFEN[w.glas] || null;
+	if (!g) { if (I.glasMat) { alleMaterialien.delete(I.glasMat); I.glasMat.dispose(); I.glasMat = null; } }
+	else {
+		if (!I.glasMat) { I.glasMat = T.glas.clone(); alleMaterialien.add(I.glasMat); frisch(I.glasMat); }
+		I.glasMat.opacity = g.deck; I.glasMat.color.setHex(g.farbe);
+	}
+	if (I.aufbau.glas) I.aufbau.glas.material = I.glasMat || T.glas;
+	// Heckflügel und Neon
+	if (w.spoiler && !I.fluegel) { I.fluegel = baueFluegel(M, I.fO, lack); I.fluegel.traverse(o => { if (o.isMesh) o.castShadow = I.aufbau.lack.castShadow; }); modell.gruppe.add(I.fluegel); }
+	if (I.fluegel) I.fluegel.visible = !!w.spoiler;
+	if (w.neon && !I.neon) { I.neon = baueNeon(M); modell.gruppe.add(I.neon); }
+	if (I.neon) { I.neon.visible = !!w.neon; if (w.neon) for (const o of I.neon.children) o.material.color.setHex(w.neon); }
+	// Tieferlegung: Der Aufbau sinkt, die Räder bleiben auf der Straße
+	for (const key in I.aufbau) I.aufbau[key].position.y = -w.tief;
+	if (I.fluegel) I.fluegel.position.y = -w.tief;
+	if (I.neon) I.neon.children[1].position.y = I.neon.children[2].position.y = 0.17 - w.tief;
+}
+// Eigene Tuning-Teile eines Autos freigeben (wenn ein geholtes Auto verschwindet)
+export function raeumeTuning(modell) {
+	const I = modell.intern;
+	for (const m of [I.radMat, I.glasMat, I.lack]) if (m) { alleMaterialien.delete(m); m.dispose(); }
+	for (const g of [I.fluegel, I.neon]) g?.traverse(o => { if (o.isMesh) { o.geometry.dispose(); if (o.material !== I.lack && o.material !== stuetzMat) o.material.dispose(); } });
+}
+
+// Heckflügel: Limousine auf dem Kofferraumdeckel, Kombi und Kompakte an der Dachkante. Blatt in Wagenfarbe.
+let stuetzMat = null;
+function baueFluegel(M, fO, lack) {
+	const g = new THREE.Group(), limo = M.L - M.heckscheibe[1] > 0.4;
+	const s = limo ? M.L - 0.24 : M.heckscheibe[0] + 0.07, y0 = fO(s), hoch = limo ? 0.25 : 0.15, breit = M.B * (limo ? 0.84 : 0.7), z = M.L / 2 - s;
+	stuetzMat ||= new THREE.MeshStandardMaterial({ color: 0x0c0d0f, roughness: 0.5, metalness: 0.3 });
+	const blatt = new THREE.Mesh(new THREE.BoxGeometry(breit, 0.026, 0.25), lack); blatt.position.set(0, y0 + hoch, z); blatt.rotation.x = 0.17; g.add(blatt);
+	for (const v of [-1, 1]) {
+		const platte = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.12, 0.29), lack); platte.position.set(v * breit / 2, y0 + hoch + 0.01, z); platte.rotation.x = 0.17; g.add(platte);
+		const fuss = new THREE.Mesh(new THREE.BoxGeometry(0.035, hoch + 0.06, 0.1), stuetzMat); fuss.position.set(v * breit * 0.3, y0 + hoch / 2 - 0.03, z + 0.02); g.add(fuss);
+	}
+	return g;
+}
+// Neon-Unterbodenlicht: Lichtschein auf der Straße (hellt nur auf) und zwei Leuchtröhren unter den Schwellern
+let scheinBild = null;
+function baueNeon(M) {
+	if (!scheinBild) {
+		const c = document.createElement('canvas'); c.width = 64; c.height = 128;
+		const x = c.getContext('2d'); x.scale(1, 2);
+		const v = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+		v.addColorStop(0, 'rgba(255,255,255,1)'); v.addColorStop(0.45, 'rgba(255,255,255,0.8)'); v.addColorStop(0.75, 'rgba(255,255,255,0.28)'); v.addColorStop(1, 'rgba(255,255,255,0)');
+		x.fillStyle = v; x.fillRect(0, 0, 64, 64);
+		scheinBild = new THREE.CanvasTexture(c); scheinBild.colorSpace = THREE.SRGBColorSpace;
+	}
+	const g = new THREE.Group();
+	const geo = new THREE.PlaneGeometry(M.B + 1.7, M.L + 1.5); geo.rotateX(-Math.PI / 2);
+	const schein = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: scheinBild, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+	schein.position.y = 0.06; schein.renderOrder = 1; g.add(schein);
+	for (const v of [-1, 1]) {
+		const rohr = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, M.radstand * 0.78), new THREE.MeshBasicMaterial({ toneMapped: false }));
+		rohr.position.set(v * (M.B / 2 - 0.14), 0.17, M.L / 2 - M.vorn - M.radstand / 2); g.add(rohr);
+	}
+	g.traverse(o => { o.userData.keinSchatten = true; });
+	return g;
 }

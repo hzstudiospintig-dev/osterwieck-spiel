@@ -1,13 +1,15 @@
 // Hauptprogramm: verbindet Menü, Welt, Figur, Autos und Mehrspieler und läuft Bild für Bild.
 import * as THREE from 'three';
 import { baueFigur, baueSchild, baueSchatten, pruefeLook } from './figur.js';
-import { Auto, FUHRPARK, setzeFahrzeugLicht, fahrzeugLichtAn, pflegeFahrzeugLicht, pflegeHupen } from './autos.js';
+import { Auto, FUHRPARK, setzeFahrzeugLicht, fahrzeugLichtAn, pflegeFahrzeugLicht, pflegeHupen, rumms } from './autos.js';
 import { Spuren } from './fahrzeuge/spuren.js';
 import { Heli, Landeplatz, LANDEPLATZ } from './heli.js';
 import { Netz, neuerCode, MAX_SPIELER } from './netz.js';
 import { starteMenue } from './menue.js';
 import { starteTouch, starteController, KNOPF } from './touch.js';
 import { starteAuswahl } from './fahrzeuge/auswahl.js';
+import { starteRammen, rechteck, kreisTreffer } from './fahrzeuge/rammen.js';
+import { Garage, starteTuning, ladeVorlage, merkeVorlage } from './fahrzeuge/tuning.js';
 
 const el = id => document.getElementById(id);
 const V3 = THREE.Vector3;
@@ -62,6 +64,9 @@ const SPAWN = { jeSpieler: 2, gesamt: 12, leerMs: 10 * 60 * 1000 };
 let platz = null;                   // Hubschrauber-Landeplatz
 let spuren = null;                  // Reifenspuren und Drift-Rauch (fahrzeuge/spuren.js)
 const netz = new Netz();
+let garage = null;                  // Tuning-Fläche am Autohaus (fahrzeuge/tuning.js)
+let stolper = null;                 // von einem Auto angefahren: { t: Restzeit in s, vx, vz } – so lange rutscht die Figur weg
+let wackel = 0;                     // Kamerawackeln nach einem Zusammenstoß (Meter)
 // imAuto = Kennung des Fahrzeugs, in dem ich sitze (-1 = zu Fuß) · sitz = mein Platz darin (0 = Fahrer/Pilot)
 // bank = Sitzen auf einer Bank (null = nicht), siehe „Hinsetzen“
 const ich = { id: 'gastgeber', name: 'Spieler', look: null, figur: null, pos: new V3(), blick: 0, tempo: 0, vy: 0, imAuto: -1, sitz: -1, start: new V3(), amBoden: true, bank: null };
@@ -81,6 +86,9 @@ addEventListener('keydown', e => {
 	// Fahrzeug-Menü: V öffnet/schließt. Ist es offen, gehören Pfeile, Eingabe, Ziffern und Esc dem Menü.
 	if (e.code === 'KeyV' && !e.repeat && zustand === 'spiel') { pad.ruhe(); auswahl.schalte(); return; }
 	if (auswahl.offen && auswahl.taste(e.code)) { e.preventDefault(); return; }
+	// Tuning-Menü: auf der Tuning-Fläche öffnet T; offen gehören Pfeile, Eingabe und Esc dem Menü.
+	if (tuning.offen && tuning.taste(e.code)) { e.preventDefault(); return; }
+	if (e.code === 'KeyT' && !e.repeat && aufTuning()) { pad.ruhe(); oeffneTuning(); return; }
 	if (!tasten.has(e.code) && e.code === 'KeyE') einAus();
 	if (!tasten.has(e.code) && e.code === 'KeyF') platzWechsel();
 	if (!tasten.has(e.code) && e.code === 'KeyL' && zustand === 'spiel') setzeFahrzeugLicht(!fahrzeugLichtAn());
@@ -94,7 +102,7 @@ addEventListener('keyup', e => tasten.delete(e.code));
 addEventListener('blur', () => tasten.clear());
 // Handy: Steuerknüppel und Knöpfe (touch.js). Maus und Finger laufen über dieselben Zeiger-Ereignisse:
 // ein Zeiger = umsehen, zwei Finger = Zoom, ein Finger links unten = Steuerknüppel.
-const touch = starteTouch({ einAus: () => einAus(), platzWechsel: () => platzWechsel(), zumStart: () => { if (zustand === 'spiel' && ich.imAuto < 0) setzeAuf(ich.start); }, fahrzeuge: () => { if (zustand === 'spiel') auswahl.schalte(); } });
+const touch = starteTouch({ einAus: () => einAus(), platzWechsel: () => platzWechsel(), zumStart: () => { if (zustand === 'spiel' && ich.imAuto < 0) setzeAuf(ich.start); }, fahrzeuge: () => { if (zustand !== 'spiel') return; if (tuning.offen) tuning.schliesse(); else if (aufTuning()) oeffneTuning(); else auswahl.schalte(); } }); // auf der Tuning-Fläche öffnet der Auto-Knopf das Tuning
 // Controller (Xbox/PlayStation, Gamepad API): wird einmal pro Bild gelesen, siehe bedieneController().
 const pad = starteController({
 	beiVerbunden: () => kurzTipp('Controller verbunden', 3000),
@@ -106,7 +114,7 @@ canvas.addEventListener('pointerdown', e => {
 	try { canvas.setPointerCapture(e.pointerId); } catch { /* geht auch ohne */ }
 	if (e.pointerType === 'touch') { touch.aktiviere(); pad.ruhe(); if (touch.nimm(e)) return; }
 	// PC: ein Klick fängt die Maus (Zeiger verschwindet, Umsehen ohne Gedrückthalten wie in GTA); Esc gibt sie frei
-	if (e.pointerType === 'mouse' && zustand === 'spiel' && document.pointerLockElement !== canvas && canvas.requestPointerLock) {
+	if (e.pointerType === 'mouse' && zustand === 'spiel' && document.pointerLockElement !== canvas && canvas.requestPointerLock && !tuning.offen) {
 		try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch { /* Browser ohne Mausfang: Ziehen geht weiter */ }
 	}
 	if (document.pointerLockElement === canvas) return;
@@ -149,7 +157,8 @@ const taste = (...codes) => codes.some(c => tasten.has(c)) ? 1 : 0;
 // Im Auto zählen gas/brems (0 bis 1, analog): Der Controller gibt Gas mit RT und bremst mit LT, sein linker Stick lenkt nur.
 const begrenze = v => Math.max(-1, Math.min(1, v));
 const RUHE = { vor: 0, quer: 0, rennen: false, gas: 0, brems: 0, stopp: false, handbremse: false, hupe: false, hoch: 0 };
-const steuer = () => auswahl.offen ? RUHE : ({ // Fahrzeug-Menü offen: Figur und Fahrzeug bekommen keine Eingaben
+const HALT = { ...RUHE, handbremse: true }; // Tuning-Menü offen: Das Auto bleibt stehen
+const steuer = () => auswahl.offen ? RUHE : tuning.offen ? HALT : ({ // Fahrzeug-Menü offen: Figur und Fahrzeug bekommen keine Eingaben
 	vor: begrenze(taste('KeyW') - taste('KeyS') - touch.y - pad.ly),
 	quer: begrenze(taste('KeyA') - taste('KeyD') - touch.x - pad.lx),
 	rennen: !!taste('ShiftLeft', 'ShiftRight') || touch.rennen || pad.haelt(KNOPF.A),
@@ -168,6 +177,18 @@ function bedieneController(dt, jetzt) {
 	pad.lies(jetzt);
 	if (!pad.verbunden || zustand !== 'spiel') return;
 	// Fahrzeug-Menü: Steuerkreuz runter öffnet. Offen: Steuerkreuz/linker Stick wählt, A holt, X schaltet „direkt einsteigen“, B schließt.
+	// Tuning-Menü: Steuerkreuz/linker Stick hoch/runter = Zeile, links/rechts = Wert, A oder B = fertig; rechter Stick dreht weiter die Kamera
+	if (tuning.offen) {
+		const sx = Math.abs(pad.lx) > 0.6 ? Math.sign(pad.lx) : 0, sy = Math.abs(pad.ly) > 0.6 ? Math.sign(pad.ly) : 0;
+		if ((sx || sy) && jetzt - stickZeit > 230) { stickZeit = jetzt; tuning.bewege(sy ? 0 : sx, sy); } else if (!sx && !sy) stickZeit = 0;
+		if (pad.gedrueckt(KNOPF.LINKS)) tuning.bewege(-1, 0);
+		if (pad.gedrueckt(KNOPF.RECHTS)) tuning.bewege(1, 0);
+		if (pad.gedrueckt(KNOPF.HOCH)) tuning.bewege(0, -1);
+		if (pad.gedrueckt(KNOPF.RUNTER)) tuning.bewege(0, 1);
+		if (pad.gedrueckt(KNOPF.A) || pad.gedrueckt(KNOPF.B) || pad.gedrueckt(KNOPF.MENUE)) tuning.schliesse();
+		if (pad.rx || pad.ry) { kam.versatz -= pad.rx * dt * 2.6; kam.neig = THREE.MathUtils.clamp(kam.neig + pad.ry * dt * 1.6, -0.12, 1.35); kam.mausZeit = jetzt; }
+		return;
+	}
 	if (auswahl.offen) {
 		const sx = Math.abs(pad.lx) > 0.6 ? Math.sign(pad.lx) : 0, sy = Math.abs(pad.ly) > 0.6 ? Math.sign(pad.ly) : 0;
 		if ((sx || sy) && jetzt - stickZeit > 260) { stickZeit = jetzt; auswahl.bewege(sx, sx ? 0 : sy); } else if (!sx && !sy) stickZeit = 0;
@@ -180,7 +201,7 @@ function bedieneController(dt, jetzt) {
 		else if (pad.gedrueckt(KNOPF.B) || pad.gedrueckt(KNOPF.MENUE)) auswahl.schliesse();
 		return;
 	}
-	if (pad.gedrueckt(KNOPF.RUNTER)) { auswahl.oeffne(); return; }
+	if (pad.gedrueckt(KNOPF.RUNTER)) { if (aufTuning()) oeffneTuning(); else auswahl.oeffne(); return; } // auf der Tuning-Fläche: Tuning statt Fahrzeug-Menü
 	if (pad.rx || pad.ry) {
 		if (ich.imAuto >= 0) kam.versatz -= pad.rx * dt * 2.6; else kam.gier -= pad.rx * dt * 2.6;
 		kam.neig = THREE.MathUtils.clamp(kam.neig + pad.ry * dt * 1.6, -0.12, 1.35);
@@ -281,6 +302,7 @@ async function starteWelt() {
 	}
 	for (let i = 0; i <= HELI_ART; i++) baueFahrzeug(i, i); // die festen Fahrzeuge: Kennung = Art
 	platz = new Landeplatz(scene); platz.update(performance.now(), welt);
+	if (!GOOGLE) garage = new Garage(scene);
 	spuren = new Spuren(scene);
 	ich.figur = baueFigur(ich.look);
 	ich.figur.gruppe.add(baueSchatten(0.95, 0.95));
@@ -315,6 +337,8 @@ function richteWeltEin() {
 		const w = i * 2.4, r = 8 + i * 3, x = (welt.start?.x || 0) + Math.sin(w) * r, z = (welt.start?.z || 0) + Math.cos(w) * r, g = welt.boden(x, z, 0, 3000);
 		if (g) plaetze.push({ x, y: g.y, z });
 	}
+	// Die Tuning-Fläche bleibt frei: Stellplätze darauf fallen weg
+	if (garage) { const frei = plaetze.filter(p => !garage.drin(p.x, p.z, 3.5)); if (frei.length >= 8) plaetze = frei; }
 	const pkws = autos.filter(a => !a.istHeli);
 	for (let i = 0; i < pkws.length; i++) {
 		const p = plaetze[i % plaetze.length];
@@ -377,9 +401,9 @@ function setzeAuf(p) {
 
 // ---------- Laufen ----------
 function laufe(dt) {
-	const { vor, quer, rennen } = steuer();
+	const { vor, quer, rennen } = stolper ? RUHE : steuer(); // wer stolpert, lenkt kurz nicht
 	const staerke = Math.min(1, Math.hypot(vor, quer)); // Knüppel halb gedrückt = langsamer gehen
-	let tempo = 0;
+	let tempo = stolper ? stolpere(dt) : 0;
 	if (staerke > 0) {
 		const s = Math.sin(kam.gier), c = Math.cos(kam.gier);
 		let dx = s * vor + c * quer, dz = c * vor - s * quer;
@@ -397,9 +421,49 @@ function laufe(dt) {
 		else { ich.vy = 0; ich.pos.y += (g.y - ich.pos.y) * Math.min(1, dt * 14); }
 	}
 	ich.tempo = tempo;
-	ich.figur.gruppe.position.copy(ich.pos);
-	ich.figur.gruppe.rotation.y = ich.blick;
+	const fg = ich.figur.gruppe;
+	fg.position.copy(ich.pos);
+	fg.rotation.y = ich.blick;
+	if (stolper) { fg.rotation.order = 'YXZ'; fg.rotation.x = 0.5 * Math.sin(Math.min(1, stolper.t / STOLPER_ZEIT) * Math.PI); } else if (fg.rotation.x) fg.rotation.x = 0; // im Stolpern nach vorn kippen
 	ich.figur.bewege(dt, tempo);
+}
+
+// ---------- Figur und Fahrzeuge ----------
+// Die Figur ist ein Kreis von 35 cm, jedes Fahrzeug ein Rechteck (fahrzeuge/rammen.js). Jeder Spieler rechnet seine
+// eigene Figur: Steckt sie in einem Fahrzeug, wird sie hinausgeschoben. Kommt das Fahrzeug dabei mit Tempo auf sie zu,
+// wird sie weggeschubst und stolpert kurz (ohne Schaden).
+const STOLPER_ZEIT = 0.75, FIGUR_R = 0.35;
+function pruefeAnfahren(jetzt) {
+	const k = ramm.figur(ich.pos.x, ich.pos.y, ich.pos.z, FIGUR_R, jetzt); if (!k) return;
+	const x = ich.pos.x + k.nx * (k.tiefe + 0.01), z = ich.pos.z + k.nz * (k.tiefe + 0.01);
+	if (!welt.blockiert?.(x, z, 0.3)) { ich.pos.x = x; ich.pos.z = z; }
+	if (k.an > 1.5 && !(stolper && stolper.t > STOLPER_ZEIT - 0.3)) {
+		const v = Math.min(14, k.an * 0.9 + 1.5), sx = k.vx - k.nx * k.an, sz = k.vz - k.nz * k.an; // vom Auto weg, dazu etwas von seiner Fahrt
+		stolper = { t: STOLPER_ZEIT, vx: k.nx * v + sx * 0.4, vz: k.nz * v + sz * 0.4 };
+		if (ich.amBoden) { ich.vy = Math.min(4.2, 1.6 + k.an * 0.25); ich.amBoden = false; } // kleiner Hüpfer
+		rumms(Math.min(1, k.an / 12)); wackel = Math.min(0.3, wackel + 0.12);
+	}
+}
+// Wegrutschen nach dem Schubs. Rückgabe: Tempo für die Beinbewegung.
+function stolpere(dt) {
+	const v = Math.hypot(stolper.vx, stolper.vz);
+	if (v > 0.05) {
+		const dx = stolper.vx / v, dz = stolper.vz / v, w = v * dt;
+		if (!(geheNach(dx, dz, w) || geheNach(Math.sign(dx), 0, Math.abs(dx) * w) || geheNach(0, Math.sign(dz), Math.abs(dz) * w))) stolper.vx = stolper.vz = 0;
+	}
+	const f = Math.max(0, 1 - dt * 3.5); stolper.vx *= f; stolper.vz *= f;
+	stolper.t -= dt; if (stolper.t <= 0) stolper = null;
+	return Math.min(6.5, v);
+}
+// Am Steuer: Wer eine Figur anfährt, wird etwas langsamer (weggeschubst wird sie bei ihrem eigenen Spieler).
+const angefahren = new Map();
+function bremseAnFiguren(a, jetzt) {
+	if (a.istHeli || a.fahrt < 1.5) return;
+	const R = rechteck(a);
+	for (const s of andere.values()) {
+		if (!s.da || s.imAuto >= 0 || Math.abs(s.pos.y - a.pos.y) > 1.6 || jetzt - (angefahren.get(s.id) || 0) < 700) continue;
+		if (kreisTreffer(s.pos.x, s.pos.z, 0.4, R)) { angefahren.set(s.id, jetzt); a.tempo *= 0.88; wackel = Math.min(0.3, wackel + 0.08); rumms(0.3); }
+	}
 }
 
 // Springen (Leertaste, am Controller A tippen oder X): rund 0,7 m hoch, nur vom Boden aus.
@@ -414,6 +478,7 @@ function geheNach(dx, dz, weg) {
 	const fuehler = grund.boden(ich.pos.x + dx * 0.5, ich.pos.z + dz * 0.5, ich.pos.y, 60);
 	if (!fuehler || fuehler.y - ich.pos.y > 0.5) return false;
 	if (welt.blockiert?.(ich.pos.x + dx * weg, ich.pos.z + dz * weg, 0.35)) return false; // Hauswand, Baum
+	if (!ramm.figurFrei(ich.pos.x, ich.pos.z, ich.pos.x + dx * weg, ich.pos.z + dz * weg, ich.pos.y, FIGUR_R)) return false; // Fahrzeug im Weg
 	ich.pos.x += dx * weg; ich.pos.z += dz * weg;
 	return true;
 }
@@ -610,10 +675,12 @@ function macheFrei(besitzer, nurPruefen = false) {
 }
 
 // Stellt ein neues Fahrzeug in die Welt (Gastgeber oder wer allein spielt). ort = { x, y, z, r: Richtung }
-function spawne(art, besitzer, ort) {
+// tuning = Tuning-Vorlage des Spielers (nur Autos; wird in setzeTuning geprüft)
+function spawne(art, besitzer, ort, tuning) {
 	for (const a of autos) naechsteId = Math.max(naechsteId, a.id + 1);
 	const a = baueFahrzeug(naechsteId++, art, besitzer);
 	a.stelle(ort.x, ort.y, ort.z, ort.r);
+	if (tuning && a.setzeTuning) a.setzeTuning(tuning);
 	return a;
 }
 
@@ -665,10 +732,10 @@ function holeFahrzeug(art, einsteigen = true) {
 	const ein = einsteigen && ich.imAuto < 0;
 	if (allein()) {
 		macheFrei(ich.id);
-		const a = spawne(art, ich.id, ort);
+		const a = spawne(art, ich.id, ort, ladeVorlage());
 		if (ein) { a.plaetze[0] = ich.id; steigeEin(a.id, 0); }
 	} else { // der Gastgeber vergibt die Kennung und verteilt das Fahrzeug an alle
-		netz.sende({ t: 'spawn', k: art, p: [r2(ort.x), r2(ort.y), r2(ort.z)], r: r2(ort.r), e: ein ? 1 : 0 });
+		netz.sende({ t: 'spawn', k: art, p: [r2(ort.x), r2(ort.y), r2(ort.z)], r: r2(ort.r), e: ein ? 1 : 0, ...(heli ? null : { tu: ladeVorlage() || undefined }) });
 		if (ein) { spawnWunsch = performance.now(); einstiegZeit = spawnWunsch; }
 	}
 	kurzTipp(name + ' steht bereit.', 2200);
@@ -724,6 +791,50 @@ const auswahl = starteAuswahl({
 	},
 });
 
+// ---------- Rammen (fahrzeuge/rammen.js) ----------
+// Wer fährt, rechnet sein Auto. Den Gegenstoß bekommt, wer das andere Fahrzeug rechnet: dessen Fahrer, bei leeren
+// Fahrzeugen der Gastgeber. Mitspieler schicken alles an den Gastgeber, der reicht es an den Fahrer weiter.
+const ramm = starteRammen({
+	autos, grund,
+	schiebtLeere: () => allein(),
+	sende: (id, m) => {
+		if (netz.istGastgeber) { const a = fz(id); if (a?.fahrer && a.fahrer !== ich.id) netz.sendeAn(a.fahrer, m); }
+		else if (!allein()) netz.sende(m);
+	},
+	beiTreffer: s => { wackel = Math.min(0.35, wackel + s * 0.04); rumms(Math.min(1, s / 10)); },
+});
+// Nachricht „st“ (Stoß) für das Fahrzeug m.i. von = Absender (nur beim Gastgeber): Er muss das stoßende Auto m.v fahren.
+function empfangeStoss(m, von) {
+	const a = fz(m?.i), jetzt = performance.now(); if (!a || a.istHeli) return;
+	if (von !== undefined && fz(m.v)?.fahrer !== von) return;
+	if (a.fahrer === ich.id && ich.imAuto === a.id && ich.sitz === 0) ramm.empfange(a, m, jetzt, true);
+	else if (netz.istGastgeber) { if (a.fahrer) netz.sendeAn(a.fahrer, { t: 'st', i: m.i, v: m.v, j: m.j, p: m.p }); else ramm.empfange(a, m, jetzt, false); }
+}
+
+// ---------- Tuning-Garage (fahrzeuge/tuning.js) ----------
+// Mit einem Auto langsam auf die leuchtende Fläche am Autohaus fahren: Das Menü geht auf. Jede Änderung gilt sofort
+// für das gefahrene Auto, geht an den Gastgeber (der verteilt sie mit dem Weltstand) und wird als Vorlage gemerkt.
+const tuning = starteTuning({
+	beiAenderung: t => {
+		const a = fz(ich.imAuto); if (!a || a.istHeli || ich.sitz !== 0) return;
+		a.setzeTuning(t); merkeVorlage(t);
+		if (!allein()) netz.sende({ t: 'tu', i: a.id, tu: t });
+	},
+});
+let tuningBereit = true;            // erst wieder von selbst öffnen, wenn das Auto die Fläche verlassen hat
+const aufTuning = () => { const a = fz(ich.imAuto); return !!(garage && a && !a.istHeli && ich.sitz === 0 && zustand === 'spiel' && garage.drin(a.pos.x, a.pos.z)); };
+function oeffneTuning() {
+	const a = fz(ich.imAuto); if (!a || auswahl.offen) return;
+	if (document.pointerLockElement) document.exitPointerLock?.();
+	tuning.oeffne(a.spec.name, a.tuning);
+}
+function pflegeTuning(jetzt) {
+	if (!garage) return;
+	garage.update(jetzt, welt);
+	if (!aufTuning()) { tuningBereit = true; if (tuning.offen) tuning.schliesse(); }
+	else if (tuningBereit && !tuning.offen && fz(ich.imAuto).fahrt < 4) { tuningBereit = false; oeffneTuning(); }
+}
+
 // ---------- Kamera: folgt von hinten, weicht Häusern und Gelände aus ----------
 const kZiel = new V3(), kRicht = new V3();
 function fuehreKamera(dt, jetzt) {
@@ -754,6 +865,7 @@ function fuehreKamera(dt, jetzt) {
 	}
 	kam.abstand += (frei - kam.abstand) * Math.min(1, dt * (frei < kam.abstand ? 18 : 3));
 	camera.position.copy(kZiel).addScaledVector(kRicht, kam.abstand);
+	if (wackel > 0.003) { camera.position.x += (Math.random() - 0.5) * wackel; camera.position.y += (Math.random() - 0.5) * wackel; wackel *= Math.max(0, 1 - dt * 7); } // Rumms nach einem Zusammenstoß
 	camera.lookAt(kZiel);
 }
 
@@ -786,6 +898,7 @@ function setzeStand(s, m) {
 	s.zielBlick = zahl(m.r); s.tempo = THREE.MathUtils.clamp(zahl(m.a), 0, 10);
 	s.imAuto = Number.isInteger(m.v) && fz(m.v) ? m.v : -1;
 	// si = Sitzplatz (x, z), auf dem der Spieler sitzt oder sich gerade hinsetzt
+	s.stolpert = !!m.st; // wurde gerade angefahren
 	s.bank = s.imAuto < 0 && Array.isArray(m.si) && m.si.length === 2 && m.si.every(Number.isFinite) ? { x: m.si[0], z: m.si[1] } : null;
 	if (!s.da) { s.pos.copy(s.ziel); s.blick = s.zielBlick; s.da = true; }
 }
@@ -806,6 +919,9 @@ function bewegeAndere(dt) {
 			const zuFuss = s.imAuto < 0;
 			s.figur.gruppe.visible = zuFuss;
 			s.figur.gruppe.position.copy(s.pos); s.figur.gruppe.rotation.y = s.blick;
+			// Angefahren: Die Figur kippt kurz nach vorn (wie bei ihrem eigenen Spieler)
+			s.kipp = (s.kipp || 0) + ((s.stolpert && zuFuss ? 0.45 : 0) - (s.kipp || 0)) * Math.min(1, dt * 9);
+			if (s.kipp > 0.01) { s.figur.gruppe.rotation.order = 'YXZ'; s.figur.gruppe.rotation.x = s.kipp; } else if (s.figur.gruppe.rotation.x) s.figur.gruppe.rotation.x = 0;
 			// Sitzen: Ort und Drehung kommen wie beim Laufen übers Netz, die Haltung läuft hier im selben Takt mit.
 			s.sitzGrad = THREE.MathUtils.clamp(s.sitzGrad + (s.bank ? dt : -dt) / SITZ.dauer, 0, 1);
 			const e = sitzStufe(s.sitzGrad);
@@ -827,8 +943,12 @@ function vomMitspieler(id, m) {
 	} else if (m.t === 'spawn') { // Fahrzeug holen: Der Mitspieler hat die freie Stelle bei sich gesucht, der Gastgeber vergibt die Kennung
 		const ok = Number.isInteger(m.k) && m.k >= 0 && m.k <= HELI_ART && Array.isArray(m.p) && m.p.length === 3 && m.p.every(Number.isFinite) && Number.isFinite(+m.r);
 		if (!ok || !s.da || Math.hypot(m.p[0] - s.ziel.x, m.p[2] - s.ziel.z) > 80 || !macheFrei(id)) return;
-		const a = spawne(m.k, id, { x: m.p[0], y: m.p[1], z: m.p[2], r: +m.r });
+		const a = spawne(m.k, id, { x: m.p[0], y: m.p[1], z: m.p[2], r: +m.r }, m.tu);
 		if (m.e && !sitzVon(id)) a.plaetze[0] = id; // direkt einsteigen
+	} else if (m.t === 'st') { // Stoß beim Rammen: für mein Auto, ein leeres Auto oder zum Weiterreichen an dessen Fahrer
+		empfangeStoss(m, id);
+	} else if (m.t === 'tu') { // Tuning: Nur wer am Steuer sitzt, baut das Auto um
+		const a = fz(m.i); if (a && !a.istHeli && a.fahrer === id) a.setzeTuning(m.tu);
 	} else if (m.t === 'ein') { // Einsteigen: erster freier Platz, der Fahrersitz zuerst
 		const a = fz(m.i), frei = a ? a.plaetze.indexOf(null) : -1;
 		if (frei >= 0 && !sitzVon(id)) a.plaetze[frei] = id;
@@ -855,6 +975,7 @@ function begruesse(id, m) {
 // Mitspieler: Weltstand vom Gastgeber
 let letztesW = 0, getrennt = false;
 function vomGastgeber(m) {
+	if (m?.t === 'st') { empfangeStoss(m); return; } // Stoß beim Rammen für mein Auto
 	if (!m || m.t !== 'w' || !autos.length) return;
 	letztesW = performance.now();
 	const gesehen = new Set();
@@ -883,6 +1004,7 @@ function vomGastgeber(m) {
 		if (Array.isArray(l.pl)) for (let s = 0; s < a.plaetze.length; s++) a.plaetze[s] = typeof l.pl[s] === 'string' ? l.pl[s] : null;
 		const meinSitz = a.plaetze.indexOf(ich.id);
 		if (neu) a.setzeLage(l, true);
+		if (a.setzeTuning && (neu || !(ich.imAuto === i && ich.sitz === 0))) a.setzeTuning(l.tu); // am Steuer bestimme ich das Tuning selbst
 		if (meinSitz >= 0) {
 			// einsteigen: selbst gewünscht (E) oder gerade mit „direkt einsteigen“ geholt
 			if (ich.imAuto !== i) { if (einstiegWunsch === i || (neu && ich.imAuto < 0 && a.besitzer === ich.id && jetzt - spawnWunsch < 5000)) { spawnWunsch = 0; steigeEin(i, meinSitz); } }
@@ -902,13 +1024,14 @@ function funke(jetzt) {
 	if (!netz.aktiv || jetzt - letzterFunk < 60) return;
 	letzterFunk = jetzt;
 	const meinStand = { p: [r2(ich.pos.x), r2(ich.pos.y), r2(ich.pos.z)], r: r2(ich.blick), a: r2(ich.tempo), v: ich.imAuto };
+	if (stolper) meinStand.st = 1; // gerade angefahren: Die anderen sehen mich stolpern
 	if (ich.bank?.ziel) meinStand.si = [r2(ich.bank.ort.x), r2(ich.bank.ort.z)]; // ich sitze (oder setze mich gerade) auf diesem Platz
 	if (netz.istGastgeber) {
 		if (!netz.leitungen.size) return;
 		const sp = [{ id: ich.id, n: ich.name, k: ich.look, ...meinStand }];
-		for (const s of andere.values()) if (s.da) sp.push({ id: s.id, n: s.name, k: JSON.parse(s.kText), p: [r2(s.ziel.x), r2(s.ziel.y), r2(s.ziel.z)], r: r2(s.zielBlick), a: s.tempo, v: s.imAuto, ...(s.bank ? { si: [s.bank.x, s.bank.z] } : null) });
-		// i = Kennung · geholte Fahrzeuge zusätzlich: k = Art, o = wer es geholt hat
-		netz.rundruf({ t: 'w', sp, au: autos.map(a => ({ i: a.id, ...(a.gespawnt ? { k: a.art, o: a.besitzer } : null), ...(a.fahrer && a.fahrer !== ich.id ? a.lageZiel() : a.lage()), pl: a.plaetze })) });
+		for (const s of andere.values()) if (s.da) sp.push({ id: s.id, n: s.name, k: JSON.parse(s.kText), p: [r2(s.ziel.x), r2(s.ziel.y), r2(s.ziel.z)], r: r2(s.zielBlick), a: s.tempo, v: s.imAuto, ...(s.bank ? { si: [s.bank.x, s.bank.z] } : null), ...(s.stolpert ? { st: 1 } : null) });
+		// i = Kennung · geholte Fahrzeuge zusätzlich: k = Art, o = wer es geholt hat · tu = Tuning (nur wenn umgebaut)
+		netz.rundruf({ t: 'w', sp, au: autos.map(a => ({ i: a.id, ...(a.gespawnt ? { k: a.art, o: a.besitzer } : null), ...(a.tuning ? { tu: a.tuning } : null), ...(a.fahrer && a.fahrer !== ich.id ? a.lageZiel() : a.lage()), pl: a.plaetze })) });
 	} else {
 		const m = { t: 's', ...meinStand };
 		if (ich.imAuto >= 0 && ich.sitz === 0 && fz(ich.imAuto)) m.au = fz(ich.imAuto).lage(); // nur der Fahrer meldet die Lage des Fahrzeugs
@@ -954,6 +1077,7 @@ function zeigeAn(jetzt) {
 			if (!tipp && ich.sitz === 0 && drin.rotor < 0.95) tipp = 'Rotor fährt hoch …';
 			else if (!tipp && ich.sitz === 0 && drin.amBoden) tipp = mitPad ? 'RT: abheben' : nurText ? 'Steigen halten zum Abheben' : 'Leertaste: abheben';
 		}
+		if (!tipp && !tuning.offen && aufTuning()) tipp = (mitPad ? 'Steuerkreuz runter' : nurText ? 'Auto-Knopf oben rechts' : 'T') + ': Tuning';
 		if (!tipp && ich.sitz > 0 && !drin.plaetze[0]) tipp = nurText ? (drin.istHeli ? 'Pilotensitz ist frei' : 'Fahrersitz ist frei') : (mitPad ? 'X' : 'F') + (drin.istHeli ? ': auf den Pilotensitz' : ': auf den Fahrersitz');
 	} else if (ich.bank) {
 		if (!tipp && !nurText && ich.bank.ziel && ich.bank.g >= 1) tipp = (mitPad ? 'Y' : 'E') + ': Aufstehen';
@@ -962,6 +1086,7 @@ function zeigeAn(jetzt) {
 		if (nah && !tipp) tipp = (nurText ? '' : (mitPad ? 'Y' : 'E') + ': einsteigen (') + nah.spec.name + (nah.fahrer ? ', als Mitfahrer' : '') + (nurText ? '' : ')');
 		// Kein Fahrzeug in Reichweite: freier Sitzplatz in der Nähe?
 		if (!nah) sitzNah = naechsterSitz();
+		if (!tipp && !nah && garage?.drin(ich.pos.x, ich.pos.z)) tipp = 'Tuning: mit einem Auto hineinfahren';
 		if (sitzNah && !tipp) tipp = nurText ? (SITZ_NAME[sitzNah.art] || 'Sitzplatz') : (mitPad ? 'Y' : 'E') + ': Hinsetzen';
 	}
 	touch.zeige({ drin: !!drin, nah: !!nah, lenkt: ich.sitz === 0, heli: !!drin?.istHeli, fahrerFrei: !!drin && !drin.plaetze[0], sitz: ich.bank ? 'sitzt' : sitzNah ? 'frei' : '' });
@@ -1021,16 +1146,21 @@ function bild(jetzt) {
 				const s = steuer();
 				// Auto: gas, brems, stopp, lenk, handbremse, hupe · Hubschrauber: vor, lenk, hoch
 				a.fahre(dt, { gas: s.gas, brems: s.brems, stopp: s.stopp, vor: s.vor, lenk: s.quer, handbremse: s.handbremse, hupe: s.hupe, hoch: s.hoch }, grund);
+				ramm.fahrer(a, jetzt); bremseAnFiguren(a, jetzt); // Rammen: mein Auto gegen alle anderen Fahrzeuge
 			}
 			ich.pos.copy(a.pos); ich.tempo = 0;
+			if (stolper) { stolper = null; ich.figur.gruppe.rotation.x = 0; }
 		} else if (ich.bank) sitze(dt);
-		else laufe(dt);
+		else { pruefeAnfahren(jetzt); laufe(dt); }
 		halteImFeld();
 		if (einstiegWunsch >= 0 && jetzt - einstiegZeit > 1500) einstiegWunsch = -1;
 		for (const a of autos) {
 			if (a.istHeli && !a.fahrer && !a.amBoden && allein()) a.sinke(dt, grund); // Pilot weg: Heli sinkt zu Boden
 			else if (!(a.id === ich.imAuto && ich.sitz === 0)) a.folge(dt, grund);
 		}
+		if (allein()) ramm.leere(dt, jetzt); // leere Autos, die gerammt wurden, rutschen weiter (rechnet der Gastgeber)
+		ramm.sende(jetzt);
+		pflegeTuning(jetzt);
 		// Reifenspuren unter rutschenden Rädern (alle Autos, auch die der Mitspieler); Rauch nur auf „hoch“ und „mittel“
 		const mitRauch = stufe >= 2;
 		for (const a of autos) a.zeichneSpuren?.(spuren, mitRauch);
@@ -1054,4 +1184,4 @@ function bild(jetzt) {
 requestAnimationFrame(bild);
 
 // Zum Prüfen in der Browser-Konsole: window.spiel
-window.spiel = { ich, autos, fz, SPAWN, auswahl, holeFahrzeug, andere, netz, kam, tasten, touch, pad, steuer, get spuren() { return spuren; }, camera, scene, platzWechsel, setzeFahrzeugLicht, get platz() { return platz; }, get stufe() { return STUFEN[stufe].name; }, get welt() { return welt; }, get tageszeit() { return tageszeit; }, get zustand() { return zustand; }, get sitzplaetze() { return sitzplaetze; }, SITZ, get fps() { return fps; }, get rechenMs() { return rechenMs; }, einAus };
+window.spiel = { ramm, tuning, oeffneTuning, aufTuning, get garage() { return garage; }, get stolper() { return stolper; }, ich, autos, fz, SPAWN, auswahl, holeFahrzeug, andere, netz, kam, tasten, touch, pad, steuer, get spuren() { return spuren; }, camera, scene, platzWechsel, setzeFahrzeugLicht, get platz() { return platz; }, get stufe() { return STUFEN[stufe].name; }, get welt() { return welt; }, get tageszeit() { return tageszeit; }, get zustand() { return zustand; }, get sitzplaetze() { return sitzplaetze; }, SITZ, get fps() { return fps; }, get rechenMs() { return rechenMs; }, einAus };

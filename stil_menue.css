@@ -1,0 +1,43 @@
+/* Charakter-Auswahl im Start-Menü. Wird von src/menue.js eingebunden (ergänzt stil.css). */
+#menue .mTabs { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 2px; }
+#menue .mTabs button { background: transparent; color: var(--leise); border: 1px solid var(--rand); border-radius: 999px;
+  padding: 8px 13px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+#menue .mTabs button.an { background: #2b3a49; color: var(--text); border-color: #55708c; font-weight: 600; }
+#menue .mSeiten { min-height: 310px; }
+#menue .mSeite { display: grid; gap: 10px; align-content: start; }
+#menue .wahl button.mWitz { border-style: dashed; border-color: rgba(255, 176, 46, 0.6); }
+#menue .wahl.mFarben { gap: 8px; padding: 3px; }
+#menue .wahl.mFarben button { width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.28); }
+#menue .wahl.mFarben button.an { border-color: #0d1116; outline: 3px solid var(--akzent); outline-offset: 1px; }
+#menue .mLegende { font-size: 12px; color: var(--leise); margin: 0; }
+#menue .mLegende i { display: inline-block; width: 22px; height: 12px; border: 1px dashed rgba(255, 176, 46, 0.7); border-radius: 4px; vertical-align: -2px; margin-right: 5px; }
+
+/* Vorschau: drehbar, Knöpfe „Zufall“ und „Verpeilt“ darunter */
+#menue .vorschau { position: relative; }
+#menue #vorschau { touch-action: pan-y; cursor: grab; }
+#menue .mDrehTipp { position: absolute; top: 8px; left: 0; right: 0; text-align: center; font-size: 11px; color: var(--leise); pointer-events: none; }
+#menue .mKnoepfe { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; gap: 6px; justify-content: space-between; pointer-events: none; }
+#menue .mKnoepfe button { pointer-events: auto; flex: 1 1 0; background: rgba(13, 17, 22, 0.78); color: var(--text); border: 1px solid var(--rand);
+  border-radius: 8px; padding: 9px 6px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+#menue .mKnoepfe button:active { background: var(--akzent); color: #1a1205; }
+
+/* Handy hoch: Vorschau bleibt beim Scrollen oben stehen, Knöpfe links und rechts neben der Figur */
+@media (max-width: 700px) {
+  #menue .vorschau { position: sticky; top: 0; z-index: 3; box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35); }
+  #menue .vorschau canvas { height: 200px; }
+  #menue .mKnoepfe button { flex: 0 0 92px; }
+  #menue .mSeiten { min-height: 250px; }
+  #menue .mDrehTipp { text-align: left; left: 10px; }
+}
+/* Handy quer: eine Spalte für Name und Reiter, die Felder eines Reiters zweispaltig, Vorschau bleibt stehen */
+@media (max-height: 520px) and (min-width: 560px) {
+  #menue .felder { grid-template-columns: 1fr; }
+  #menue .mSeite { grid-template-columns: 1fr 1fr; gap: 8px 14px; }
+  #menue .mSeiten { min-height: 0; }
+  #menue .vorschau { position: sticky; top: 0; flex: 0 0 150px; }
+  #menue .vorschau canvas { width: 150px; }
+  #menue .vorschau canvas { height: 205px; }
+  #menue .mKnoepfe { position: static; padding: 0 4px 4px; gap: 4px; }
+  #menue .mKnoepfe button { flex: 1 1 0; padding: 8px 2px; font-size: 12px; }
+  #menue .mDrehTipp { display: none; }
+}

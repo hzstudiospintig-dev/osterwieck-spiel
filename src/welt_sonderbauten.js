@@ -2,6 +2,7 @@
 // Gebäudemodell fehlen oder dort nur ein grauer Klotz sind. Die Beschreibung steht in daten/stadt/sonderbauten.json
 // (Lage aus OpenStreetMap/LoD2/Luftbild, Gestalt aus Straßenfotos abgeleitet, Quellen: werkzeug/sonderbauten_quellen.md).
 // Auch Schilder und Farbbänder an Märkten, die im Gebäudemodell stehen (Netto, Aldi, Rossmann, KiK, alter EDEKA), und ein Zaun.
+// Dazu ein ganzer Hof (Hof Rimbeck West): Häuser mit Satteldach, Hecken, Pflaster, Bäume und fest geparkte Autos.
 // Alle Zeichen und Schilder sind hier selbst gemalt (einfache Flächen und Schrift), es werden keine Logo-Dateien
 // und keine Fotos geladen. Je Bau entsteht ein Gitter (ein Zeichenaufruf), dazu höchstens eins für Bodenflächen
 // und eins für den Lichtschein bei Nacht. Zusammenstöße laufen über welt.blockiert() (Einträge in welt.zellen).
@@ -39,13 +40,13 @@ class Bauer {
 		}
 		this.idx.push(o, o + 1, o + 2, o, o + 2, o + 3); this.n += 4;
 	}
-	dreieck(a, b, c, farbe, glut = null, nach = null) {
+	dreieck(a, b, c, farbe, glut = null, nach = null, uv = null) {
 		const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
 		let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
-		let ecken = [a, b, c];
-		if (nach && nx * nach[0] + ny * nach[1] + nz * nach[2] < 0) { ecken = [a, c, b]; nx = -nx; ny = -ny; nz = -nz; }
+		let ecken = [a, b, c], bild = uv;
+		if (nach && nx * nach[0] + ny * nach[1] + nz * nach[2] < 0) { ecken = [a, c, b]; if (uv) bild = [uv[0], uv[2], uv[1]]; nx = -nx; ny = -ny; nz = -nz; }
 		const f = this.c.set(farbe), g = glut || [0, 0, 0, 0], o = this.n;
-		for (let i = 0; i < 3; i++) { this.pos.push(...ecken[i]); this.norm.push(nx, ny, nz); this.uv.push(0.004, 0.996); this.farbe.push(f.r, f.g, f.b); this.glut.push(g[0], g[1], g[2], g[3] || 0); }
+		for (let i = 0; i < 3; i++) { this.pos.push(...ecken[i]); this.norm.push(nx, ny, nz); this.uv.push(bild ? bild[i][0] : 0.004, bild ? bild[i][1] : 0.996); this.farbe.push(f.r, f.g, f.b); this.glut.push(g[0], g[1], g[2], g[3] || 0); }
 		this.idx.push(o, o + 1, o + 2); this.n += 3;
 	}
 	gitter(stoff) {
@@ -123,7 +124,30 @@ export class Sonderbauten {
 		const scheinBild = new THREE.CanvasTexture(k); scheinBild.colorSpace = THREE.SRGBColorSpace; scheinBild.userData.geteilt = true;
 		const schein = new THREE.MeshBasicMaterial({ map: scheinBild, vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -7, fog: false, visible: false });
 		schein.userData.geteilt = true;
-		this.S = { stoff, flach, schein };
+		// Bodenflächen mit gemaltem Muster (Kopfsteinpflaster, Betonplatten mit Grasfugen): kleine Bilder, die sich wiederholen
+		const muster = (male) => {
+			const m = document.createElement('canvas'); m.width = m.height = 128; male(m.getContext('2d'));
+			const b = new THREE.CanvasTexture(m); b.colorSpace = THREE.SRGBColorSpace; b.wrapS = b.wrapT = THREE.RepeatWrapping; b.anisotropy = 4; b.userData.geteilt = true;
+			const st = new THREE.MeshStandardMaterial({ map: b, vertexColors: true, roughness: 0.95, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+			st.userData.geteilt = true; return st;
+		};
+		const zufall = n => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
+		const kopf = muster(x => { // Steine in versetzten Reihen, dunkle Fugen (Bild = 2 m)
+			x.fillStyle = '#55554f'; x.fillRect(0, 0, 128, 128);
+			for (let r = 0; r < 8; r++) for (let k = -1; k < 8; k++) {
+				const h = 150 + Math.round(zufall(r * 8 + ((k + 8) % 8)) * 70);
+				x.fillStyle = `rgb(${h},${h},${h - 6})`; x.beginPath(); x.roundRect(k * 16 + (r % 2) * 8 + 1.5, r * 16 + 1.5, 13, 13, 3.5); x.fill();
+			}
+		});
+		const platten = muster(x => { // Betonplatten 2 × 1 m im Verband, Gras in den Fugen (Bild = 4 m)
+			x.fillStyle = '#6e8250'; x.fillRect(0, 0, 128, 128);
+			for (let r = 0; r < 4; r++) for (let k = -1; k < 2; k++) {
+				const h = 196 + Math.round(zufall(r * 2 + ((k + 2) % 2) + 40) * 26);
+				x.fillStyle = `rgb(${h},${h - 3},${h - 10})`; x.fillRect(k * 64 + (r % 2) * 32 + 1.5, r * 32 + 1.5, 61, 29);
+			}
+		});
+		this.S = { stoff, flach, schein, kopf, platten };
+		this.musterMass = { kopf: 2, platten: 4 };
 	}
 
 	// Ein Schild malen: Grundfläche (Rechteck oder Raute), Streifen, Schriftzeilen, einfache Bildzeichen (Auto, Haus).
@@ -171,7 +195,14 @@ export class Sonderbauten {
 		}
 		const K = this.welt.K, x0 = t.i * K, z0 = t.j * K, frei = [];
 		for (const liste of this.jeKachel.values()) for (const b of liste) for (const p of b.frei || []) frei.push(p);
-		if (!frei.length) return;
+		const eigen = () => { // fest geparkte Autos und gesetzte Bäume der Sonderbauten dieser Kachel (einmal je Kachel)
+			if (d.sonderDazu) return; d.sonderDazu = true;
+			for (const b of this.jeKachel.get(t.i + ',' + t.j) || []) {
+				for (const a of b.autos || []) (d.autos = d.autos || []).push(Math.round((a.x - x0) * 10), Math.round((a.z - z0) * 10), a.dreh, a.l, a.b, a.form || 0, parseInt(a.f.slice(1), 16));
+				for (const a of b.baeume || []) (d.baeume = d.baeume || []).push(Math.round((a[0] - x0) * 10), Math.round((a[1] - z0) * 10), Math.round(a[2] * 10), Math.round(a[3] * 10), a[4] || 0);
+			}
+		};
+		if (!frei.length) { eigen(); return; }
 		const drin = (x, z) => frei.some(p => imVieleck(x, z, p));
 		const siebe = (liste, breite, teiler) => {
 			if (!liste || !liste.length || typeof liste[0] !== 'number') return liste;
@@ -179,7 +210,8 @@ export class Sonderbauten {
 			for (let n = 0; n < liste.length; n += breite) if (!drin(x0 + liste[n] / teiler, z0 + liste[n + 1] / teiler)) for (let k = 0; k < breite; k++) neu.push(liste[n + k]);
 			return neu;
 		};
-		d.autos = siebe(d.autos, 7, 10); d.baeume = siebe(d.baeume, 5, 10); d.buesche = siebe(d.buesche, 3, 10);
+		if (!d.sonderDazu) { d.autos = siebe(d.autos, 7, 10); d.baeume = siebe(d.baeume, 5, 10); d.buesche = siebe(d.buesche, 3, 10); }
+		eigen();
 	}
 
 	// Beim Bau einer Kachel: alle Sonderbauten, deren Ankerpunkt in ihr liegt.
@@ -190,7 +222,7 @@ export class Sonderbauten {
 	}
 
 	baue(t, b) {
-		const w = this.welt, fest = new Bauer(), flach = new Bauer(), schein = new Bauer();
+		const w = this.welt, fest = new Bauer(), flach = new Bauer(), schein = new Bauer(), gemustert = { kopf: new Bauer(), platten: new Bauer() };
 		const grund = b.g != null ? b.g - w.h0 : w.hoehe(b.x, b.z) + (b.hoch || 0);
 		const fuss = (teil, x, z) => (teil.gel ? w.hoehe(x, z) : grund) + (teil.y || 0);
 		const glut = (g, voll = 0) => g == null ? null : typeof g === 'number' ? [g, g, g, voll] : [g[0] * (g[3] ?? 1), g[1] * (g[3] ?? 1), g[2] * (g[3] ?? 1), 0];
@@ -227,7 +259,7 @@ export class Sonderbauten {
 				const n = teil.seiten || 10, r = teil.r, y = fuss(teil, teil.x, teil.z), liegt = teil.liegend != null;
 				const a = (teil.liegend || 0) * GRAD, lx = Math.cos(a), lz = -Math.sin(a), qx = Math.sin(a), qz = Math.cos(a);
 				const punkt = (k, s) => { // k = Winkelschritt, s = 0/1 Anfang/Ende der Achse
-					const wk = k / n * Math.PI * 2, c = Math.cos(wk) * r, d = Math.sin(wk) * r;
+					const rr = s && teil.ro != null ? teil.ro : r, wk = k / n * Math.PI * 2, c = Math.cos(wk) * rr, d = Math.sin(wk) * rr; // ro = Radius oben (Kegel)
 					if (!liegt) return [teil.x + c, y + s * teil.h, teil.z + d];
 					const u = (s - 0.5) * teil.h; return [teil.x + lx * u + qx * c, y + d, teil.z + lz * u + qz * c];
 				};
@@ -239,6 +271,41 @@ export class Sonderbauten {
 					if (liegt || teil.deckel) { fest.dreieck(m0, p0, p1, f, g, [m0[0] - m[0], m0[1] - m[1], m0[2] - m[2]]); fest.dreieck(m1, q0, q1, f, g, [m1[0] - m[0], m1[1] - m[1], m1[2] - m[2]]); }
 				}
 				if (teil.block) { const ring = []; for (let k = 0; k < 6; k++) ring.push(teil.x + Math.cos(k / 6 * Math.PI * 2) * Math.max(r, 0.12), teil.z + Math.sin(k / 6 * Math.PI * 2) * Math.max(r, 0.12)); sperre(ring, y + teil.h + 0.5); }
+			} else if (teil.art === 'haus') {
+				// Haus mit Satteldach: Mitte (x, z), Länge l längs der Drehrichtung (= First), Breite b, Traufe tr und First fi (Höhen ab y).
+				// fw = Wandfarben je Seite (v0/v1 = Giebelwand bei −l/2 / +l/2, s0/s1 = Längswand bei −b/2 / +b/2), fg = Giebeldreiecke [v0, v1],
+				// fd = Dach, fo = Ortgang und Traufkante, ue/ug = Dachüberstand an Traufe/Giebel
+				const a = (teil.dreh || 0) * GRAD, L = [Math.cos(a), -Math.sin(a)], Q = [Math.sin(a), Math.cos(a)], y0 = fuss(teil, teil.x, teil.z);
+				const unten = y0 - (teil.tief ?? 0.8), tr = y0 + teil.tr, fi = y0 + teil.fi, hl = teil.l / 2, hb = teil.b / 2, fw = teil.fw || {};
+				const P = (u, v, y) => [teil.x + L[0] * u + Q[0] * v, y, teil.z + L[1] * u + Q[1] * v];
+				for (const s of [-1, 1]) {
+					fest.viereck(P(-hl, s * hb, unten), P(hl, s * hb, unten), P(hl, s * hb, tr), P(-hl, s * hb, tr), fw[s < 0 ? 's0' : 's1'] || f, { nach: [Q[0] * s, 0, Q[1] * s] });
+					const c = fw[s < 0 ? 'v0' : 'v1'] || f, cg = (teil.fg || [])[s < 0 ? 0 : 1] || c, n = [L[0] * s, 0, L[1] * s];
+					fest.viereck(P(s * hl, -hb, unten), P(s * hl, hb, unten), P(s * hl, hb, tr), P(s * hl, -hb, tr), c, { nach: n });
+					fest.dreieck(P(s * hl, -hb, tr), P(s * hl, hb, tr), P(s * hl, 0, fi), cg, null, n);
+				}
+				const ue = teil.ue ?? 0.35, ug = teil.ug ?? 0.25, st = (fi - tr) / hb, fd = teil.fd || '#a3492f', fo = teil.fo || '#5a5d60', dick = 0.16, hu = 0.03;
+				for (const s of [-1, 1]) {
+					const ty = tr - ue * st + hu, tv = s * (hb + ue), nach = [Q[0] * s * st, 1, Q[1] * s * st];
+					fest.viereck(P(-hl - ug, tv, ty), P(hl + ug, tv, ty), P(hl + ug, 0, fi + hu), P(-hl - ug, 0, fi + hu), fd, { nach });
+					fest.viereck(P(-hl - ug, tv, ty - dick), P(hl + ug, tv, ty - dick), P(hl + ug, 0, fi + hu - dick), P(-hl - ug, 0, fi + hu - dick), teil.fu || '#d9d4c8', { nach: [-nach[0], -1, -nach[2]] });
+					fest.viereck(P(-hl - ug, tv, ty - dick), P(hl + ug, tv, ty - dick), P(hl + ug, tv, ty), P(-hl - ug, tv, ty), fo, { nach: [Q[0] * s, 0, Q[1] * s] }); // Traufkante
+					for (const e of [-1, 1]) fest.viereck(P(e * (hl + ug), tv, ty - dick), P(e * (hl + ug), 0, fi + hu - dick), P(e * (hl + ug), 0, fi + hu), P(e * (hl + ug), tv, ty), fo, { nach: [L[0] * e, 0, L[1] * e] }); // Ortgang
+				}
+				if (teil.block) sperre([...P(-hl, -hb, 0), ...P(hl, -hb, 0), ...P(hl, hb, 0), ...P(-hl, hb, 0)].filter((_, i) => i % 3 !== 1), fi + 2);
+			} else if (teil.art === 'viereck') {
+				// freie Fläche aus vier Ecken [x, y, z] (y ab Bau-Grund), z. B. Solarfeld oder Dachfenster auf einer Dachfläche
+				const e = teil.e.map(p => [p[0], grund + p[1], p[2]]);
+				fest.viereck(e[0], e[1], e[2], e[3], f, { glut: g, nach: teil.nach || [0, 1, 0] });
+			} else if (teil.art === 'kugel') {
+				// Kugel oder Ei (Busch, Baumkrone, Schirm): Mitte in Höhe y über dem Boden, Radius r, Höhen-Radius ry
+				const n = teil.seiten || 8, m = 5, r = teil.r, ry = teil.ry ?? r, yM = fuss(teil, teil.x, teil.z);
+				const pk = (i, j) => { const wi = i / n * Math.PI * 2, wj = (j / m - 0.5) * Math.PI, c = Math.cos(wj) * r; return [teil.x + Math.cos(wi) * c, yM + Math.sin(wj) * ry, teil.z + Math.sin(wi) * c]; };
+				for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
+					const p0 = pk(i, j), p1 = pk(i + 1, j), p2 = pk(i + 1, j + 1), p3 = pk(i, j + 1), mi = pk(i + 0.5, j + 0.5), nach = [mi[0] - teil.x, (mi[1] - yM) * r / ry, mi[2] - teil.z];
+					if (j === 0) fest.dreieck(p0, p2, p3, f, g, nach); else if (j === m - 1) fest.dreieck(p0, p1, p3, f, g, nach); else fest.viereck(p0, p1, p2, p3, f, { glut: g, nach });
+				}
+				if (teil.block) { const ring = []; for (let k = 0; k < 6; k++) ring.push(teil.x + Math.cos(k / 6 * Math.PI * 2) * r * 0.8, teil.z + Math.sin(k / 6 * Math.PI * 2) * r * 0.8); sperre(ring, yM + ry + 0.5); }
 			} else if (teil.art === 'prisma') {
 				// Grundriss p als Klotz von y bis y + h: Seiten f, Deckel fo, Unterseite fu (leuchtet mit gu)
 				const p = teil.p, y = grund + (teil.y || 0), unten = y - (teil.tief || 0), oben = y + teil.h, n = p.length / 2;
@@ -268,6 +335,7 @@ export class Sonderbauten {
 				}
 			} else if (teil.art === 'zaun') {
 				// niedriger Stabzaun entlang einer Linie, dem Gelände folgend: Pfosten, zwei Holme, senkrechte Stäbe; jedes Stück sperrt
+				// (masche = Maschenweite in m: Maschendraht statt Stäben; fp = Farbe der Pfosten)
 				const p = teil.p, h = teil.h || 0.95, feld = teil.feld || 2.5, stab = teil.stab || 0.14, fp = teil.fp || f;
 				for (let i = 0; i < p.length - 2; i += 2) {
 					const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], l = Math.hypot(dx, dz) || 1, ex = dx / l, ez = dz / l, n = Math.max(1, Math.round(l / feld));
@@ -278,6 +346,18 @@ export class Sonderbauten {
 					for (let k = 0; k < n; k++) {
 						const a = ort(l * k / n), b2 = ort(l * (k + 1) / n);
 						for (const [u, d] of [[h - 0.06, 0.05], [0.1, 0.05]]) fest.viereck([a[0], a[1] + u, a[2]], [b2[0], b2[1] + u, b2[2]], [b2[0], b2[1] + u + d, b2[2]], [a[0], a[1] + u + d, a[2]], f, { nach });
+						if (teil.masche) { // Maschendraht: schräge Drähte in beide Richtungen (Maschenweite teil.masche) statt senkrechter Stäbe
+							const lf = l / n, u0 = 0.12, hh = h - 0.2, mw = teil.masche, dr = 0.008;
+							const pu = (s, y) => [a[0] + (b2[0] - a[0]) * s / lf, a[1] + (b2[1] - a[1]) * s / lf + y, a[2] + (b2[2] - a[2]) * s / lf];
+							for (const ri of [1, -1]) for (let c = -Math.ceil(hh / mw) * mw; c < lf; c += mw) {
+								// Draht von (c, unten) nach (c + hh, oben), auf das Feld zugeschnitten; ri = −1 spiegelt längs
+								const s0 = Math.max(c, 0), s1 = Math.min(c + hh, lf); if (s1 - s0 < 0.02) continue;
+								const y0 = u0 + (s0 - c), y1 = u0 + (s1 - c), f0 = ri > 0 ? s0 : lf - s0, f1 = ri > 0 ? s1 : lf - s1;
+								const p0 = pu(f0, y0), p1 = pu(f1, y1);
+								fest.viereck([p0[0], p0[1] - dr, p0[2]], [p1[0], p1[1] - dr, p1[2]], [p1[0], p1[1] + dr, p1[2]], [p0[0], p0[1] + dr, p0[2]], f, { nach });
+							}
+							continue;
+						}
 						const m = Math.max(1, Math.round(l / n / stab));
 						for (let j = 1; j < m; j++) {
 							const t0 = j / m, x = a[0] + (b2[0] - a[0]) * t0, y = a[1] + (b2[1] - a[1]) * t0, z = a[2] + (b2[2] - a[2]) * t0;
@@ -314,8 +394,9 @@ export class Sonderbauten {
 					}
 					dreiecke = neu; if (!geteilt) break;
 				}
-				const hoch = teil.y ?? 0.06;
-				for (const d of dreiecke) flach.dreieck(...d.map(p => [p[0], w.hoehe(p[0], p[1]) + hoch, p[1]]), f, null, [0, 1, 0]);
+				const hoch = teil.y ?? 0.06, ziel = gemustert[teil.muster] || flach, mass = this.musterMass[teil.muster] || 1; // muster: kopf | platten
+				const md = (teil.mdreh || 0) * GRAD, mc = Math.cos(md), ms = Math.sin(md); // Muster längs der Drehrichtung ausrichten
+				for (const d of dreiecke) ziel.dreieck(...d.map(p => [p[0], w.hoehe(p[0], p[1]) + hoch, p[1]]), f, null, [0, 1, 0], d.map(p => [(p[0] * mc - p[1] * ms) / mass, (p[0] * ms + p[1] * mc) / mass]));
 			} else if (teil.art === 'parkreihe') {
 				// Stellplatzlinien: n Plätze nebeneinander längs der Drehrichtung, Tiefe quer dazu (doppelt = beidseitig einer Mittellinie)
 				const a = (teil.dreh || 0) * GRAD, lx = Math.cos(a), lz = -Math.sin(a), qx = Math.sin(a), qz = Math.cos(a), br = teil.breite || 2.6, tief = teil.tiefe || 5, st = 0.07;
@@ -340,6 +421,7 @@ export class Sonderbauten {
 		if (haus) { haus.castShadow = true; haus.receiveShadow = true; haus.name = 'sonderbau-' + b.name; t.gruppe.add(haus); }
 		const boden = flach.gitter(this.S.flach);
 		if (boden) { boden.receiveShadow = true; boden.name = 'sonderboden-' + b.name; t.gruppe.add(boden); }
+		for (const art in gemustert) { const m = gemustert[art].gitter(this.S[art]); if (m) { m.receiveShadow = true; m.name = 'sonderboden-' + art + '-' + b.name; t.gruppe.add(m); } }
 		const licht = schein.gitter(this.S.schein);
 		if (licht) { licht.renderOrder = 2; licht.name = 'sonderlicht-' + b.name; t.gruppe.add(licht); }
 	}

@@ -1,62 +1,68 @@
-// Bewuchs auf den Feldern in 3D: Getreide, Raps, Mais, Stoppeln in Reihen, Wiese als hohes Gras.
-// Was wo wächst, in welche Richtung die Reihen laufen und welche Farbe der Bestand hat, hat werkzeug/baue_stadt.py
-// aus dem Luftbild und OSM gelesen (bewuchs_raster) und je Kachel abgelegt: Feld "feld" = 50 × 50 Felder zu 5 m,
-// erst 2500 Bytes (Art · 16 + Reihenrichtung in 16 Schritten zu 11,25°), dahinter 2500 Farben zu 16 Bit (5-6-5).
-// Gezeichnet wird nur rund um die Stelle vor der Kamera, alles in EINEM Zeichenaufruf (ein Vorrat an Pflanzenstücken,
-// der mit der Kamera wandert). Zum Rand des Umkreises werden die Pflanzen flacher, dahinter bleibt das Luftbild –
-// die Farbe ist dieselbe, deshalb fällt der Übergang auch aus dem Hubschrauber kaum auf.
-// Auf den Stufen minimal und niedrig ist der Bewuchs aus.
+// Bewuchs auf den Feldern in 3D: Getreide, Raps, Mais, Stoppeln und Wiese als "Fell" über dem Luftbild.
+// Was wo wächst und in welche Richtung die Reihen laufen, hat werkzeug/baue_stadt.py aus dem Luftbild und OSM gelesen
+// (bewuchs_raster) und je Kachel abgelegt: Feld "feld" = 50 × 50 Felder zu 5 m, erst 2500 Bytes (Art · 16 +
+// Reihenrichtung in 16 Schritten zu 11,25°), dahinter 2500 Farben zu 16 Bit (hier nicht mehr gebraucht).
+//
+// So wird gezeichnet (Schichten, englisch "shell texturing"): Über jeder Kachel liegt die Feldfläche mehrfach
+// übereinander – jede Schicht ein Stück höher. Ein Halm-Muster entscheidet je Bildpunkt, ob dort in dieser Höhe noch ein
+// Halm steht; sonst bleibt die Schicht durchsichtig. Die Farbe kommt aus dem Luftbild (unten dunkler, Spitzen heller).
+// Wo das Luftbild deutlich von seiner Umgebung abweicht (Fahrgassen, kahle Stellen), wächst nichts – die Treckerspuren
+// bleiben als Lücken sichtbar. Mit der Entfernung wird der Bestand stufenlos flacher und dünner, bis nur noch das
+// Luftbild übrig ist: kein Umkreis, keine Kante. Je Kachel EIN Zeichenaufruf (alle Schichten zusammen).
 import * as THREE from 'three';
 
 const FELD = 5, N = 50; // Kantenlänge eines Felds in Metern, Felder je Kachelkante
-// Umkreis in Metern und höchste Zahl an Pflanzenstücken je Qualitätsstufe
-const STUFE = { mittel: { R: 22, zahl: 2600 }, hoch: { R: 40, zahl: 8000 } };
-// Je Art: hoch = Wuchshöhe von–bis (m), reihe = Abstand der Reihen, lang = Abstand der Stücke in der Reihe,
-// ton = Farbe, die zum (auf Äckern sehr dunklen) Luftbild dazukommt: frisches Grün, Rapsgelb, Stroh. Zum Rand des
-// Umkreises geht die Farbe in die reine Luftbildfarbe über.
-const ARTEN = [
-	null,
-	{ name: 'Wiese', hoch: [0.3, 0.55], reihe: 0.8, lang: 0.85, ton: [0.09, 0.15, 0.04], wild: true },
-	{ name: 'Getreide', hoch: [0.5, 0.68], reihe: 0.6, lang: 1.3, ton: [0.07, 0.15, 0.03] },
-	{ name: 'Raps', hoch: [1.15, 1.45], reihe: 0.7, lang: 1.3, ton: [0.17, 0.16, 0.0] },
-	{ name: 'Mais', hoch: [1.8, 2.3], reihe: 0.75, lang: 1.0, ton: [0.05, 0.13, 0.02] },
-	{ name: 'Stoppel', hoch: [0.12, 0.2], reihe: 0.5, lang: 1.4, ton: [0.16, 0.13, 0.06] },
-];
-const OBEN = new THREE.Vector3(0, 1, 0);
-// fester Zufallswert 0…1 aus zwei ganzen Zahlen (dieselbe Pflanze steht immer an derselben Stelle)
+// Je Qualitätsstufe: R = bis dahin (Meter) reicht der Bewuchs, n = Zahl der Schichten. minimal: aus.
+const STUFE = { niedrig: { R: 45, n: 3 }, mittel: { R: 110, n: 8 }, hoch: { R: 180, n: 16 } };
+// Wuchshöhe je Art in Metern (Nummern wie in baue_stadt.py: 1 Wiese, 2 Getreide, 3 Raps, 4 Mais, 5 Stoppel)
+const HOCH = [0, 0.2, 0.75, 1.2, 2.0, 0.15];
+// fester Zufallswert 0…1 aus ganzen Zahlen
 function streu(a, b, k) { const s = Math.sin(a * 127.1 + b * 311.7 + k * 74.7) * 43758.5453; return s - Math.floor(s); }
+
+// Halm-Muster (kachelbar, 128 × 128): Rot = wie hoch der Halm an dieser Stelle wird (Büschel mit Spitze in der Mitte,
+// dazwischen niedriger Unterwuchs), Grün = weiche Flecken (größere Unterschiede im Bestand), Blau = Helligkeit je Büschel
+function halmBild() {
+	const G = 128, d = new Uint8Array(G * G * 4), r = new Float32Array(G * G), b = new Float32Array(G * G).fill(0.5);
+	for (let i = 0; i < G * G; i++) r[i] = 0.16 + streu(i % G, (i / G) | 0, 1) * 0.12;
+	for (let n = 0; n < 620; n++) {
+		const mx = streu(n, 1, 2) * G, my = streu(n, 2, 2) * G, rad = 1.8 + streu(n, 3, 2) * 2.6, gipfel = 0.66 + streu(n, 4, 2) * 0.34, hell = streu(n, 5, 2);
+		for (let y = Math.floor(my - rad); y <= my + rad; y++) for (let x = Math.floor(mx - rad); x <= mx + rad; x++) {
+			const a = Math.hypot(x + 0.5 - mx, y + 0.5 - my) / rad;
+			if (a >= 1) continue;
+			const o = ((y + G) % G) * G + (x + G) % G, w = gipfel * (1 - a * a);
+			if (w > r[o]) { r[o] = w; b[o] = hell; }
+		}
+	}
+	const fleck = (x, y) => { // weiches Rauschen aus 8 × 8 Stützwerten
+		const fx = x / 16, fy = y / 16, a = Math.floor(fx), c = Math.floor(fy), u = fx - a, v = fy - c, s = (p, q) => streu(p % 8, q % 8, 3);
+		const g = t => t * t * (3 - 2 * t);
+		return (s(a, c) * (1 - g(u)) + s(a + 1, c) * g(u)) * (1 - g(v)) + (s(a, c + 1) * (1 - g(u)) + s(a + 1, c + 1) * g(u)) * g(v);
+	};
+	for (let i = 0; i < G * G; i++) { d[i * 4] = r[i] * 255; d[i * 4 + 1] = fleck(i % G, (i / G) | 0) * 255; d[i * 4 + 2] = b[i] * 255; d[i * 4 + 3] = 255; }
+	const t = new THREE.DataTexture(d, G, G, THREE.RGBAFormat);
+	t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
+	t.userData.geteilt = true;
+	return t;
+}
+
+// Schichten einer Stufe: je Schicht (Höhe 0…1, Reichweite 0…1). Die oberste Schicht reicht am weitesten, die übrigen
+// fallen mit der Entfernung nach und nach weg (immer die, die zwischen zwei anderen liegt) – der Bestand wird dünner.
+function schichten(n) {
+	const rang = new Array(n + 1).fill(-1); let naechster = 0;
+	rang[n] = naechster++;
+	const schlange = [[0, n]];
+	while (schlange.length) { const [a, b] = schlange.shift(), m = (a + b) >> 1; if (m === a || m === b) { continue; } if (rang[m] < 0) rang[m] = naechster++; schlange.push([m, b], [a, m]); }
+	for (let k = 1; k <= n; k++) if (rang[k] < 0) rang[k] = naechster++;
+	const werte = new Float32Array(n * 2);
+	for (let k = n, o = 0; k >= 1; k--, o += 2) { werte[o] = k / n; werte[o + 1] = 1 - 0.85 * Math.pow(rang[k] / Math.max(1, n - 1), 0.6); } // von oben nach unten (vorn liegende Schichten zuerst)
+	return new THREE.InstancedBufferAttribute(werte, 2);
+}
 
 export class Felder {
 	constructor(welt) {
-		this.welt = welt; this.ort = new THREE.Vector3(1e9, 0, 1e9); this.blick = new THREE.Vector3();
-		// Bild eines Pflanzenstücks: unten dicht, oben einzelne Halme (hell auf durchsichtigem Grund; die Farbe kommt je Stück dazu)
-		const c = document.createElement('canvas'); c.width = 128; c.height = 64;
-		const g = c.getContext('2d');
-		for (let n = 0; n < 70; n++) {
-			const x = streu(n, 1, 1) * 128, h = 64 * (0.4 + streu(n, 2, 1) * 0.6), neig = (streu(n, 3, 1) - 0.5) * 9, grau = 228 + Math.floor(streu(n, 4, 1) * 27);
-			g.strokeStyle = `rgb(${grau},${grau},${grau})`; g.lineWidth = 2.5 + streu(n, 5, 1) * 2.5;
-			g.beginPath(); g.moveTo(x, 64); g.lineTo(x + neig, 64 - h); g.stroke();
-		}
-		g.fillStyle = 'rgb(240,240,240)'; g.fillRect(0, 52, 128, 12); // unten geschlossen: aus der Ferne bleibt ein voller Bestand
-		const bild = new THREE.CanvasTexture(c); bild.colorSpace = THREE.SRGBColorSpace; bild.wrapS = THREE.RepeatWrapping;
-		// Form eines Stücks: eine Fläche längs der Reihe, eine quer dazu; unten dunkler (Schatten im Bestand), Normalen nach oben
-		// (gleichmäßig hell, von beiden Seiten sichtbar – jede Fläche ist dafür in beiden Drehrichtungen eingetragen)
-		const geo = new THREE.BufferGeometry(), p = [], uv = [], nrm = [], col = [], idx = [];
-		const flaeche = (x0, z0, x1, z1, u0, u1) => {
-			const o = p.length / 3;
-			p.push(x0, 0, z0, x1, 0, z1, x1, 1, z1, x0, 1, z0); uv.push(u0, 0, u1, 0, u1, 1, u0, 1);
-			for (let n = 0; n < 4; n++) nrm.push(0, 1, 0);
-			col.push(0.8, 0.85, 0.77, 0.8, 0.85, 0.77, 1, 1, 1, 1, 1, 1);
-			idx.push(o, o + 1, o + 2, o, o + 2, o + 3, o, o + 2, o + 1, o, o + 3, o + 2);
-		};
-		flaeche(-0.5, 0, 0.5, 0, 0, 1); flaeche(0.12, -0.5, 0.12, 0.5, 0.2, 0.75);
-		geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-		geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.setIndex(idx);
-		this.max = STUFE.hoch.zahl;
-		this.netz = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ map: bild, alphaTest: 0.45, vertexColors: true }), this.max);
-		this.netz.count = 0; this.netz.visible = false; this.netz.frustumCulled = false; this.netz.receiveShadow = true; this.netz.castShadow = false;
-		this.netz.name = 'felder'; welt.scene.add(this.netz);
-		this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._o = new THREE.Vector3(); this._s = new THREE.Vector3(); this._f = new THREE.Color();
+		this.welt = welt;
+		this.U = { halm: { value: halmBild() }, feld: { value: new THREE.Vector4(0, 0, 0, 0) } }; // feld: x = Reichweite, y = Zeit (Wind)
+		this.schicht = {}; for (const k in STUFE) this.schicht[k] = schichten(STUFE[k].n);
 	}
 	// Kachel geladen: Bewuchs-Raster auspacken
 	lies(t, d) {
@@ -72,68 +78,117 @@ export class Felder {
 		if (sp < 0 || ze < 0 || sp >= N || ze >= N) return 0;
 		return t.feld[ze * N + sp] >> 4;
 	}
-	// jedes Bild: neu füllen, wenn die Kamera ein Stück weiter ist oder sich Kacheln/Stufe geändert haben (alt)
-	update(kam, alt) {
-		const w = this.welt, Q = STUFE[w.letzteStufe?.name];
-		if (!Q) { if (this.netz.visible) { this.netz.count = 0; this.netz.visible = false; } return; }
-		const hoch = kam.y - w.hoehe(kam.x, kam.z);
-		w.camera.getWorldDirection(this.blick); this.blick.y = 0;
-		if (this.blick.lengthSq() > 1e-6) this.blick.normalize();
-		// Mitte des Umkreises: ein Stück vor der Kamera, aus der Höhe (Hubschrauber) weiter vorn – dort schaut man hin
-		const vor = Q.R * 0.55 + THREE.MathUtils.clamp(hoch - 3, 0, 60) * 0.8;
-		const gx = kam.x + this.blick.x * vor, gz = kam.z + this.blick.z * vor;
-		if (!alt && Math.hypot(gx - this.ort.x, gz - this.ort.z) < Q.R * 0.1) return;
-		this.ort.set(gx, 0, gz);
-		if (hoch > 110) { this.netz.count = 0; this.netz.visible = false; return; }
-		this.fuelle(gx, gz, Q);
-	}
-	fuelle(gx, gz, Q) {
-		const w = this.welt, K = w.K, R = Q.R, netz = this.netz, max = Math.min(Q.zahl, this.max);
-		const m = this._m, q = this._q, ort = this._o, mass = this._s, farbe = this._f;
-		let n = 0;
-		const i0 = Math.floor((gx - R) / K), i1 = Math.floor((gx + R) / K), j0 = Math.floor((gz - R) / K), j1 = Math.floor((gz + R) / K);
-		for (let i = i0; i <= i1 && n < max; i++) for (let j = j0; j <= j1 && n < max; j++) {
-			const t = w.kacheln.get((i + 512) * 1024 + (j + 512));
-			if (!t || t.zustand !== 'da' || !t.feld) continue;
-			const ex = i * K + t.feldV[0], ez = j * K + t.feldV[1]; // Ecke des Rasters in der Welt
-			const s0 = Math.max(0, Math.floor((gx - R - ex) / FELD)), s1 = Math.min(N - 1, Math.floor((gx + R - ex) / FELD));
-			const z0 = Math.max(0, Math.floor((gz - R - ez) / FELD)), z1 = Math.min(N - 1, Math.floor((gz + R - ez) / FELD));
-			for (let ze = z0; ze <= z1 && n < max; ze++) for (let sp = s0; sp <= s1 && n < max; sp++) {
-				const wert = t.feld[ze * N + sp], A = ARTEN[wert >> 4];
-				if (!A) continue;
-				const x0 = ex + sp * FELD, zz0 = ez + ze * FELD;
-				if (Math.hypot(Math.max(x0 - gx, 0, gx - x0 - FELD), Math.max(zz0 - gz, 0, gz - zz0 - FELD)) > R) continue;
-				const f16 = t.feld[N * N + (ze * N + sp) * 2] | (t.feld[N * N + (ze * N + sp) * 2 + 1] << 8);
-				const fr = (f16 >> 11) / 31, fg = ((f16 >> 5) & 63) / 63, fb = (f16 & 31) / 31;
-				// Reihen: Richtung (rx, rz), quer dazu (qx, qz). Die Reihen liegen auf einem Gitter über die ganze Welt, damit sie
-				// von Feld zu Feld und von Kachel zu Kachel durchlaufen.
-				const wi = (wert & 15) * Math.PI / 16, rx = Math.cos(wi), rz = Math.sin(wi), qx = -rz, qz = rx;
-				let ka = Infinity, kb = -Infinity, ma = Infinity, mb = -Infinity;
-				for (let e = 0; e < 4; e++) {
-					const cx = x0 + (e & 1) * FELD, cz = zz0 + (e >> 1) * FELD, a = cx * qx + cz * qz, b = cx * rx + cz * rz;
-					ka = Math.min(ka, a); kb = Math.max(kb, a); ma = Math.min(ma, b); mb = Math.max(mb, b);
-				}
-				for (let k = Math.ceil(ka / A.reihe); k <= kb / A.reihe && n < max; k++) {
-					const versatz = streu(k, wert & 15, 1);
-					for (let l = Math.ceil(ma / A.lang - versatz); l <= mb / A.lang - versatz && n < max; l++) {
-						let a = k * A.reihe, b = (l + versatz) * A.lang;
-						if (A.wild) { a += (streu(k, l, 2) - 0.5) * A.reihe; b += (streu(k, l, 3) - 0.5) * A.lang; }
-						const x = a * qx + b * rx, z = a * qz + b * rz;
-						if (x < x0 || x >= x0 + FELD || z < zz0 || z >= zz0 + FELD) continue;
-						const dd = Math.hypot(x - gx, z - gz);
-						if (dd > R) continue;
-						const nah = 1 - Math.pow(dd / R, 2.5), h = (A.hoch[0] + streu(k, l, 4) * (A.hoch[1] - A.hoch[0])) * nah;
-						if (h < 0.05) continue;
-						q.setFromAxisAngle(OBEN, A.wild ? streu(k, l, 5) * Math.PI : -wi);
-						m.compose(ort.set(x, w.hoehe(x, z) - 0.04, z), q, mass.set(A.lang * 1.12, h, A.reihe * 0.95));
-						netz.setMatrixAt(n, m);
-						const hell = 1.14 + streu(k, l, 6) * 0.16, ab = 1 - 0.22 * nah;
-						netz.setColorAt(n, farbe.setRGB(Math.min(1, (fr * ab + A.ton[0] * nah) * hell), Math.min(1, (fg * ab + A.ton[1] * nah) * hell), Math.min(1, (fb * ab + A.ton[2] * nah) * hell), THREE.SRGBColorSpace));
-						n++;
-					}
-				}
-			}
+
+	// Kachel wird gebaut (nach dem Boden): Gitter über alle Felder mit Bewuchs. Je Eckpunkt: Wuchshöhe (am Feldrand 0,
+	// so läuft der Bestand flach aus) und Reihenrichtung.
+	baue(t) {
+		if (!t.feld) return;
+		const w = this.welt, K = w.K, f = t.feld, ex = t.i * K + t.feldV[0], ez = t.j * K + t.feldV[1], M = N + 1;
+		const art = (sp, ze) => f[Math.max(0, Math.min(N - 1, ze)) * N + Math.max(0, Math.min(N - 1, sp))];
+		const nummer = new Int32Array(M * M).fill(-1), pos = [], nor = [], uv = [], hoch = [], reihe = [], idx = [];
+		let yMin = Infinity, yMax = -Infinity;
+		const ecke = (sp, ze) => {
+			const o = ze * M + sp;
+			if (nummer[o] >= 0) return nummer[o];
+			const x = ex + sp * FELD, z = ez + ze * FELD;
+			// Höhe und Neigung nur innerhalb der eigenen Kachel abfragen (deren Höhen sind sicher da)
+			const hh = (a, b) => w.hoehe(Math.max(t.i * K, Math.min((t.i + 1) * K - 0.01, a)), Math.max(t.j * K, Math.min((t.j + 1) * K - 0.01, b)));
+			const y = hh(x, z) - 0.08, nx = (hh(x - 2.5, z) - hh(x + 2.5, z)) / 5, nz = (hh(x, z - 2.5) - hh(x, z + 2.5)) / 5, l = Math.hypot(nx, 1, nz);
+			pos.push(x, y, z); nor.push(nx / l, 1 / l, nz / l); uv.push((x - t.i * K) / K, 1 - (z - t.j * K) / K);
+			yMin = Math.min(yMin, y); yMax = Math.max(yMax, y);
+			hoch.push(Math.min(HOCH[art(sp - 1, ze - 1) >> 4] || 0, HOCH[art(sp, ze - 1) >> 4] || 0, HOCH[art(sp - 1, ze) >> 4] || 0, HOCH[art(sp, ze) >> 4] || 0));
+			const wert = art(sp, ze), wi = (wert & 15) * Math.PI / 16;
+			reihe.push(Math.cos(wi), Math.sin(wi), (wert >> 4) > 1 ? 1 : 0); // Wiese: keine Reihen
+			return nummer[o] = pos.length / 3 - 1;
+		};
+		for (let ze = 0; ze < N; ze++) for (let sp = 0; sp < N; sp++) {
+			if (!(f[ze * N + sp] >> 4)) continue;
+			const a = ecke(sp, ze), b = ecke(sp + 1, ze), c = ecke(sp, ze + 1), d = ecke(sp + 1, ze + 1);
+			if (hoch[a] + hoch[b] + hoch[c] + hoch[d] <= 0) continue;
+			idx.push(c, b, a, b, c, d); // der letzte Eckpunkt gibt dem Dreieck die Reihenrichtung
 		}
-		netz.count = n; netz.visible = n > 0; netz.instanceMatrix.needsUpdate = true; if (netz.instanceColor) netz.instanceColor.needsUpdate = true;
+		if (!idx.length) return;
+		const g = new THREE.InstancedBufferGeometry();
+		g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+		g.setAttribute('aHoch', new THREE.Float32BufferAttribute(hoch, 1)); g.setAttribute('aReihe', new THREE.Float32BufferAttribute(reihe, 3)); g.setIndex(idx);
+		g.boundingSphere = new THREE.Sphere(new THREE.Vector3((t.i + 0.5) * K, (yMin + yMax) / 2, (t.j + 0.5) * K), Math.hypot(K * 0.72, (yMax - yMin) / 2 + 3));
+		const stufe = STUFE[w.letzteStufe?.name] ? w.letzteStufe.name : 'hoch';
+		g.setAttribute('aSchicht', this.schicht[stufe]); g.instanceCount = STUFE[stufe].n;
+		const m = new THREE.Mesh(g, this.stoff());
+		m.name = 'felder'; m.visible = false; m.receiveShadow = true; m.castShadow = false; m.matrixAutoUpdate = false;
+		t.feldNetz = m; t.feldStufe = stufe; w.ziel.add(m);
+		if (t.feldBild) this.bild(t, t.feldBild);
+	}
+	// Das Luftbild der Kachel ist da (welt_amt.js, baueBoden): erst jetzt kann der Bewuchs seine Farbe bekommen
+	bild(t, bild) {
+		t.feldBild = bild;
+		const m = t.feldNetz; if (!m) return;
+		m.material.map = bild; m.material.userData.lod.value = Math.max(0, Math.log2(bild.image?.width || 1024) - 5); m.material.needsUpdate = true;
+		m.userData.bereit = true;
+	}
+	// Material einer Kachel (alle teilen sich ein Programm): Standard-Material wie der Boden (gleiches Licht, Schatten,
+	// Nebel, nachts dunkel), ergänzt um Schichthöhe, Halm-Muster und Lücken in den Fahrgassen
+	stoff() {
+		const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
+		const lod = { value: 5 }; mat.userData.lod = lod;
+		mat.onBeforeCompile = sh => {
+			sh.uniforms.uHalm = this.U.halm; sh.uniforms.uFeld = this.U.feld; sh.uniforms.uLod = lod;
+			sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
+				attribute vec2 aSchicht; attribute float aHoch; attribute vec3 aReihe;
+				uniform vec4 uFeld;
+				varying vec3 vWelt; varying vec4 vFeld; varying float vNah; flat varying vec3 vReihe;`)
+				.replace('#include <begin_vertex>', `#include <begin_vertex>
+				float fAbstand = distance(position, cameraPosition);
+				vNah = 1.0 - smoothstep(uFeld.x * 0.3, uFeld.x, fAbstand);   // mit der Entfernung wird der Bestand flacher
+				float fHoch = aHoch * vNah;
+				transformed.y += aSchicht.x * fHoch;
+				float fGrenze = aSchicht.y * uFeld.x;                        // bis dahin gibt es diese Schicht
+				vFeld = vec4(aSchicht.x, fHoch, fAbstand > fGrenze ? 1.0 : 0.0, fGrenze);
+				vReihe = aReihe; vWelt = transformed;`)
+				.replace('#include <project_vertex>', `#include <project_vertex>
+				if (vFeld.z > 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);    // Schicht zu weit weg: gar nicht erst zeichnen`);
+			sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+				uniform sampler2D uHalm; uniform vec4 uFeld; uniform float uLod;
+				varying vec3 vWelt; varying vec4 vFeld; varying float vNah; flat varying vec3 vReihe;`)
+				.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+				float fHell = 1.0; vec3 fLuft = vec3(1.0);
+				#ifdef USE_MAP
+				{
+					if (vFeld.z > 0.0 || vFeld.x * vFeld.y < 0.025) discard;
+					float fD = distance(vWelt, cameraPosition), fWeg = smoothstep(vFeld.w * 0.7, vFeld.w * 0.95, fD);
+					// Fahrgassen und kahle Stellen: dort ist das Luftbild deutlich heller (Erde im Getreide) oder viel dunkler
+					// (Gasse im Raps) als das Mittel seiner Umgebung (rund 8 m)
+					fLuft = texture2D(map, vMapUv).rgb; vec3 fMittel = textureLod(map, vMapUv, uLod).rgb;
+					float fAb = (dot(fLuft, vec3(0.3333)) - dot(fMittel, vec3(0.3333))) / (dot(fMittel, vec3(0.3333)) + 0.004);
+					float fBestand = (1.0 - smoothstep(0.25, 0.7, fAb)) * (1.0 - smoothstep(0.38, 0.6, -fAb));
+					// Lage im Muster: quer zu den Reihen / längs der Reihen; oben biegt der Wind die Halme
+					vec2 q = vec2(dot(vWelt.xz, vec2(-vReihe.y, vReihe.x)), dot(vWelt.xz, vReihe.xy));
+					q += vFeld.x * vFeld.x * vFeld.y * 0.1 * vec2(sin(uFeld.y * 1.3 + vWelt.x * 0.21 + vWelt.z * 0.13), cos(uFeld.y * 1.05 + vWelt.z * 0.17 - vWelt.x * 0.09));
+					// Halme (fein), Büschel (mittel) und Horste (grob): aus der Nähe einzelne Halme, von weitem bleibt das Relief
+					vec4 h1 = texture2D(uHalm, q * vec2(1.7, 1.2)), h2 = texture2D(uHalm, q * vec2(0.21, 0.15) + 0.13), h3 = texture2D(uHalm, q * 0.033 + 0.37);
+					float fZeile = (0.5 + 0.5 * cos(q.x * 6.2832 / 0.45)) * (1.0 - smoothstep(12.0, 35.0, fD));
+					float fHalm = (0.72 * h1.r + 0.22 * h2.g + 0.16 * h3.r + 0.1 * h3.g + 0.02) * mix(1.0, 0.82 + 0.2 * fZeile, vReihe.z) * fBestand;
+					if (fHalm < vFeld.x + fWeg) discard;
+					float fSpitze = vFeld.x / max(fHalm, 0.05); // 1 = oberstes Stück dieses Halms
+					fHell = mix(1.0, (0.55 + 0.7 * fSpitze * fSpitze + 0.5 * vFeld.x * vFeld.x) * (0.86 + 0.28 * h1.b), vNah); // unten dunkel (Schatten im Bestand), Spitzen hell
+				}
+				#endif`)
+				.replace('#include <map_fragment>', 'diffuseColor.rgb = diffuseColor.rgb * fLuft * fHell + max(fHell - 1.0, 0.0) * vec3(0.02, 0.034, 0.008);'); // Spitzen etwas frischer als das (auf Äckern sehr dunkle) Luftbild
+		};
+		mat.customProgramCacheKey = () => 'feld-schichten';
+		return mat;
+	}
+	// jedes Bild: Reichweite und Wind einstellen, Kacheln außer Reichweite ausblenden, Schichtzahl der Stufe anpassen
+	update(kam) {
+		const w = this.welt, name = w.letzteStufe?.name, Q = STUFE[name], K = w.K;
+		this.U.feld.value.set(Q ? Q.R : 0, (performance.now() / 1000) % 3600, 0, 0);
+		const hoch = Q ? Math.max(0, kam.y - w.hoehe(kam.x, kam.z) - 3) : 0;
+		for (const t of w.kacheln.values()) {
+			const m = t.feldNetz; if (!m) continue;
+			if (!Q || !m.userData.bereit) { m.visible = false; continue; }
+			if (t.feldStufe !== name) { m.geometry.setAttribute('aSchicht', this.schicht[name]); m.geometry.instanceCount = Q.n; m.geometry._maxInstanceCount = undefined; t.feldStufe = name; }
+			const dx = Math.max(t.i * K - kam.x, 0, kam.x - (t.i + 1) * K), dz = Math.max(t.j * K - kam.z, 0, kam.z - (t.j + 1) * K);
+			m.visible = Math.hypot(dx, dz, hoch) < Q.R;
+		}
 	}
 }
