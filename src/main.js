@@ -162,7 +162,7 @@ const HALT = { ...RUHE, handbremse: true }; // Tuning-Menü offen: Das Auto blei
 const steuer = () => auswahl.offen ? RUHE : tuning.offen ? HALT : ({ // Fahrzeug-Menü offen: Figur und Fahrzeug bekommen keine Eingaben
 	vor: begrenze(taste('KeyW') - taste('KeyS') - touch.y - pad.ly),
 	quer: begrenze(taste('KeyA') - taste('KeyD') - touch.x - pad.lx),
-	rennen: !!taste('ShiftLeft', 'ShiftRight') || touch.rennen || pad.haelt(KNOPF.A),
+	rennen: !!taste('ShiftLeft', 'ShiftRight') || touch.rennen || padRennen,
 	gas: Math.min(1, taste('KeyW') + Math.max(0, -touch.y) * 1.25 + pad.rt),
 	brems: Math.min(1, taste('KeyS') + Math.max(0, touch.y) * 1.25 + pad.lt),
 	stopp: touch.bremse,                // Touch-Knopf „Bremse“: nur bremsen, nicht rückwärts
@@ -174,6 +174,7 @@ const steuer = () => auswahl.offen ? RUHE : tuning.offen ? HALT : ({ // Fahrzeug
 // Controller einmal pro Bild: rechter Stick = Kamera, dazu die Knöpfe (Belegung wie in GTA, siehe LIESMICH.md).
 // Sticks und Schultertasten für Laufen/Fahren liest steuer() direkt.
 let stickZeit = 0;                  // letzter Schritt im Fahrzeug-Menü per Stick (ms)
+let padRennen = false;              // Sprint per L3 aktiv
 function bedieneController(dt, jetzt) {
 	pad.lies(jetzt);
 	if (!pad.verbunden || zustand !== 'spiel') return;
@@ -211,7 +212,10 @@ function bedieneController(dt, jetzt) {
 	const drin = ich.imAuto >= 0;
 	if (pad.gedrueckt(KNOPF.Y)) einAus();
 	if (pad.gedrueckt(KNOPF.X)) { if (drin) platzWechsel(); else springe(); }
-	if (!drin && pad.losgelassen(KNOPF.A) && pad.haltDauer(KNOPF.A) < 260 && jetzt - auswahl.zuZeit > 400) springe();   // A kurz tippen = springen, halten = rennen
+	if (!drin && pad.gedrueckt(KNOPF.A) && jetzt - auswahl.zuZeit > 400) springe();   // A = springen
+	// L3 (linken Stick drücken) = sprinten wie in GTA/CoD: bleibt an, bis der Stick losgelassen wird
+	if (!drin && pad.gedrueckt(KNOPF.L3)) padRennen = true;
+	if (drin || Math.hypot(pad.lx, pad.ly) < 0.25) padRennen = false;
 	if (pad.gedrueckt(KNOPF.B) || pad.gedrueckt(KNOPF.R3)) { kam.versatz = 0; kam.mausZeit = 0; if (!drin) kam.gier = ich.blick; dauerTipp = ''; } // zurück: Kamera hinter die Figur, Hinweis weg
 	if (pad.gedrueckt(KNOPF.HOCH)) setzeFahrzeugLicht(!fahrzeugLichtAn());
 	if (pad.gedrueckt(KNOPF.ANSICHT) && !drin) setzeAuf(ich.start);
