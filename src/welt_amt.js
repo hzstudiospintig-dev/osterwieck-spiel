@@ -1137,7 +1137,6 @@ export class Welt {
 				}
 				if (w.oe) { // gemessene Fenster, Türen, Tore dieser Wand (aus eigenen Fahrtbildern, werkzeug/fahrvideo_seg.py): [Mitte, Unterkante, Breite, Höhe, Art 0/1/2]
 					for (const [u, yu, b, hh, art] of w.oe) feld(u, yu, b, hh, art === 0 ? (istFach ? 1 : 0) : art === 2 ? 1 : 0, art === 0 ? 0 : 1);
-					continue;
 				}
 				if (kirche) { // hohe, schmale Fenster in einer Reihe
 					const plaetze = Math.max(1, Math.round(breit / 4.5));
@@ -1151,6 +1150,8 @@ export class Welt {
 				for (let s = 0; s < stock; s++) for (let k = 0; k < plaetze; k++) {
 					if (istFach && (k % 4 === 0 || k % 4 === 3)) { if (!(s === 0 && k === tuerPlatz)) continue; } // Gefache mit Strebe bleiben zu
 					const mitte = (k + 0.5) * platzB;
+					// Wand mit gemessenen Öffnungen: Geschosse, in denen gemessene Fenster stehen, bekommen kein Standardraster; Tür/Tor nur, wenn dort nichts gemessen ist
+					if (w.oe && (s === 0 && k === tuerPlatz ? w.oe.some(o => Math.abs(o[0] - mitte) < platzB / 2 + o[2] / 2 && o[1] < 2) : w.oe.some(o => o[4] === 0 && o[1] < (s + 1) * stockH && o[1] + o[3] > s * stockH))) continue;
 					if (s === 0 && k === tuerPlatz) { feld(mitte, 0, Math.min(1.05, platzB - 0.2), Math.min(2.1, stockH - 0.25), 0, 1); continue; }
 					if (!istFach && z() < 0.1) continue; // hin und wieder eine Lücke
 					const fb = istFach ? Math.min(0.82, platzB - 0.3) : Math.min(1.1, platzB - 0.7), fh = Math.min(istFach ? 1.05 : 1.35, stockH - 1.25);
