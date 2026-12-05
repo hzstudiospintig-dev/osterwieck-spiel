@@ -4,6 +4,7 @@ import { baueFigur, baueSchild, baueSchatten, pruefeLook } from './figur.js';
 import { Auto, FUHRPARK, setzeFahrzeugLicht, fahrzeugLichtAn, pflegeFahrzeugLicht, pflegeHupen, rumms } from './autos.js';
 import { Spuren } from './fahrzeuge/spuren.js';
 import { Heli, Landeplatz, LANDEPLATZ } from './heli.js';
+import { Moto, MOTOS, MOTO_ART0, baueMotoModell } from './moto.js';
 import { Netz, neuerCode, MAX_SPIELER } from './netz.js';
 import { starteMenue } from './menue.js';
 import { starteTouch, starteController, KNOPF } from './touch.js';
@@ -58,6 +59,7 @@ const autos = [];                   // alle Fahrzeuge: erst die festen (8 Autos,
 const fzNachId = new Map();
 const fz = id => fzNachId.get(id) || null;
 const HELI_ART = FUHRPARK.length;   // „Art“ eines Fahrzeugs: 0 bis 7 = Auto aus FUHRPARK, 8 = Hubschrauber (immer die Nummer nach dem letzten Auto)
+const LETZTE_ART = MOTO_ART0 + MOTOS.length - 1; // Motorräder (Stark Varg grau/weiß) hängen hinter dem Hubschrauber: Art 9 und 10, keine festen Fahrzeuge in der Welt
 const ERSTE_SPAWN_ID = 100;
 // Grenzen für geholte Fahrzeuge: je Spieler, insgesamt, und nach so vielen Millisekunden ohne Insassen verschwinden sie
 const SPAWN = { jeSpieler: 2, gesamt: 12, leerMs: 10 * 60 * 1000 };
@@ -78,17 +80,18 @@ let einstiegWunsch = -1, einstiegZeit = 0;
 let spawnWunsch = 0;                // wann ich zuletzt ein Fahrzeug mit „direkt einsteigen“ beim Gastgeber bestellt habe (ms)
 let dauerTipp = '';
 // ego = Ego-Sicht (aus den Augen der Figur) im jetzigen Modus; egoJe merkt sie getrennt für zu Fuß, Auto und Heli
-const kam = { gier: 0, neig: 0.3, abstand: 4.2, versatz: 0, mausZeit: 0, zoom: 1, modus: 'fuss', zoomJe: { fuss: 1, auto: 1, heli: 1 }, ego: false, egoJe: { fuss: false, auto: false, heli: false }, egoVersteckt: false };
+const kam = { gier: 0, neig: 0.3, abstand: 4.2, versatz: 0, mausZeit: 0, zoom: 1, modus: 'fuss', zoomJe: { fuss: 1, auto: 1, heli: 1, moto: 1 }, ego: false, egoJe: { fuss: false, auto: false, heli: false, moto: false }, egoVersteckt: false };
 // Kamera-Stufen wie in GTA (Controller: Ansicht/Share/Touchpad kurz · Tastatur: C): Name und Zoom-Faktor auf den Grundabstand
 // (zu Fuß 4,2 m · Auto 9 m · Hubschrauber 17 m). Zu Fuß, im Auto und im Heli merkt sich das Spiel den Zoom getrennt (kam.zoomJe).
 const KAM_STUFEN = {
 	fuss: [['nah', 0.7], ['mittel', 1], ['weit', 1.8]],
 	auto: [['nah', 0.7], ['mittel', 1], ['weit', 1.5], ['Verfolger', 2.6]],
 	heli: [['nah', 0.7], ['mittel', 1], ['weit', 1.6], ['sehr weit', 2.6]],
+	moto: [['nah', 0.7], ['mittel', 1], ['weit', 1.6], ['Verfolger', 2.8]],   // Motorrad: Grundabstand 5,6 m
 };
 // Zu Fuß / Auto / Heli gewechselt? Dann den Zoom des alten Modus merken und den des neuen holen.
 function gleicheKamModus() {
-	const a = fz(ich.imAuto), m = a ? (a.istHeli ? 'heli' : 'auto') : 'fuss';
+	const a = fz(ich.imAuto), m = a ? (a.istHeli ? 'heli' : a.istMoto ? 'moto' : 'auto') : 'fuss';
 	if (m !== kam.modus) {
 		kam.zoomJe[kam.modus] = kam.zoom; kam.zoom = kam.zoomJe[m];
 		kam.egoJe[kam.modus] = kam.ego; kam.ego = kam.egoJe[m]; kam.modus = m;
@@ -677,8 +680,21 @@ function setzeFigur(figur, a, s) {
 	if (a) {
 		const o = a.sitze[s];
 		a.gruppe.add(g); g.position.set(o.x, a.sitzY - 0.92 * figur.groesse / 1.8, o.z); g.rotation.set(0, 0, 0);
-		figur.sitze(true, s === 0); g.visible = true;
+		if (a.istMoto) figur.sitzeMoto(true); else figur.sitze(true, s === 0);
+		g.visible = true;
 	} else { scene.add(g); figur.sitze(false); }
+}
+
+// Motorrad: Wheelie zu hoch → der Fahrer wird abgeworfen (steigt mit Stolpern aus, kein Spielende); hart gelandet → Rumms und Wackeln.
+function pflegeMotoEreignis(a) {
+	const e = a.ereignis; a.ereignis = null;
+	if (e.art === 'landung') { wackel = Math.min(0.3, wackel + 0.12 * e.staerke); rumms(0.25 + 0.4 * e.staerke); return; }
+	const s = Math.sin(a.richtung), c = Math.cos(a.richtung), v = Math.min(8, Math.max(2.5, e.staerke));
+	steigeAus(false);
+	stolper = { t: STOLPER_ZEIT * 1.4, vx: s * v * 0.6, vz: c * v * 0.6 };
+	if (ich.amBoden) { ich.vy = 3.2; ich.amBoden = false; }
+	wackel = Math.min(0.35, wackel + 0.2); rumms(0.8);
+	kurzTipp('Abgeworfen! Wheelie zu hoch.', 2200);
 }
 
 // ---------- Fahrzeuge holen (Fahrzeug-Menü) ----------
@@ -690,7 +706,9 @@ const istLeer = a => a.plaetze.every(p => p === null);
 // Baut ein Fahrzeug und trägt es ein. besitzer angegeben = geholtes Fahrzeug (Kennung des Spielers, der es geholt hat).
 function baueFahrzeug(id, art, besitzer) {
 	const geholt = besitzer !== undefined;
+	const kz = geholt ? 'HZ OW ' + (100 + id % 900) : undefined;
 	const a = art === HELI_ART ? new Heli(id, scene)
+		: art > HELI_ART ? new Moto(id, scene, { art, kz })
 		: new Auto(id, scene, { art, glanz: STUFEN[stufe].name === 'hoch', kz: geholt ? 'HZ OW ' + (100 + id % 900) : undefined }); // Klarlack nur auf Stufe „hoch“
 	a.art = art; a.gespawnt = geholt; a.besitzer = geholt ? besitzer : null; a.genutzt = performance.now();
 	autos.push(a); fzNachId.set(id, a);
@@ -769,18 +787,18 @@ function sucheSpawnplatz(heli) {
 
 // Aus dem Fahrzeug-Menü: Fahrzeug dieser Art holen. einsteigen = gleich auf den Fahrersitz (nur wer zu Fuß ist).
 function holeFahrzeug(art, einsteigen = true) {
-	if (zustand !== 'spiel' || !Number.isInteger(art) || art < 0 || art > HELI_ART) return false;
-	const heli = art === HELI_ART, name = heli ? 'Hubschrauber' : FUHRPARK[art].name;
+	if (zustand !== 'spiel' || !Number.isInteger(art) || art < 0 || art > LETZTE_ART) return false;
+	const heli = art === HELI_ART, moto = art > HELI_ART, name = heli ? 'Hubschrauber' : moto ? MOTOS[art - MOTO_ART0].name : FUHRPARK[art].name;
 	if (!macheFrei(ich.id, true)) { kurzTipp('Deine ' + SPAWN.jeSpieler + ' geholten Fahrzeuge sind besetzt. Erst muss eins leer sein.', 3500); return false; }
 	const ort = sucheSpawnplatz(heli);
-	if (!ort) { kurzTipp('Hier ist kein Platz für ' + (heli ? 'den Hubschrauber' : 'das Auto') + '. Geh auf eine freie Fläche.', 3500); return false; }
+	if (!ort) { kurzTipp('Hier ist kein Platz für ' + (heli ? 'den Hubschrauber' : moto ? 'das Motorrad' : 'das Auto') + '. Geh auf eine freie Fläche.', 3500); return false; }
 	const ein = einsteigen && ich.imAuto < 0;
 	if (allein()) {
 		macheFrei(ich.id);
 		const a = spawne(art, ich.id, ort, ladeVorlage());
 		if (ein) { a.plaetze[0] = ich.id; steigeEin(a.id, 0); }
 	} else { // der Gastgeber vergibt die Kennung und verteilt das Fahrzeug an alle
-		netz.sende({ t: 'spawn', k: art, p: [r2(ort.x), r2(ort.y), r2(ort.z)], r: r2(ort.r), e: ein ? 1 : 0, ...(heli ? null : { tu: ladeVorlage() || undefined }) });
+		netz.sende({ t: 'spawn', k: art, p: [r2(ort.x), r2(ort.y), r2(ort.z)], r: r2(ort.r), e: ein ? 1 : 0, ...(heli || moto ? null : { tu: ladeVorlage() || undefined }) });
 		if (ein) { spawnWunsch = performance.now(); einstiegZeit = spawnWunsch; }
 	}
 	kurzTipp(name + ' steht bereit.', 2200);
@@ -791,25 +809,28 @@ function holeFahrzeug(art, einsteigen = true) {
 // gehängt, fotografiert und zurückgestellt. Geschieht einmal, beim ersten Öffnen des Menüs.
 let foto = null;
 function fahrzeugBild(art) {
-	const a = fz(art); if (!a) return null;
+	let a = fz(art), temp = null;
+	if (!a && art >= MOTO_ART0) { temp = baueMotoModell(MOTOS[art - MOTO_ART0]); a = { gruppe: temp.gruppe, istMoto: true }; temp.gruppe.rotation.order = 'YXZ'; } // Motorräder stehen nicht fest in der Welt: Modell nur fürs Bild bauen
+	if (!a) return null;
 	const B = 480, H = 300;
 	if (!foto) {
 		foto = { szene: new THREE.Scene(), kamera: new THREE.PerspectiveCamera(26, B / H, 0.5, 200), ziel: new THREE.WebGLRenderTarget(B, H), roh: new Uint8Array(B * H * 4) };
 		foto.szene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f96, 2.4));
 		const l = new THREE.DirectionalLight(0xffffff, 2.2); l.position.set(0.6, 1, 0.8); foto.szene.add(l);
 	}
-	const g = a.gruppe, eltern = g.parent, pos = g.position.clone(), quat = g.quaternion.clone(), sichtbar = g.visible;
+	const g = a.gruppe, eltern = g.parent || null, pos = g.position.clone(), quat = g.quaternion.clone(), sichtbar = g.visible;
 	const versteckt = g.children.filter(o => o.visible && (o.userData.platz || o.isLight || o.userData.fleck)); // Insassen, Lichtkegel, Schattenfleck
 	for (const o of versteckt) o.visible = false;
 	foto.szene.add(g); g.position.set(0, 0, 0); g.quaternion.identity(); g.rotation.y = 0.75; g.visible = true;
-	const heli = !!a.istHeli, d = heli ? 23 : 8;
-	foto.kamera.position.set(0, d * 0.3 + (heli ? 1.4 : 0.6), d); foto.kamera.lookAt(heli ? -1.4 : 0, heli ? 1.4 : 0.62, heli ? -1.2 : 0);
+	const heli = !!a.istHeli, d = heli ? 23 : a.istMoto ? 5.2 : 8;
+	foto.kamera.position.set(0, d * 0.3 + (heli ? 1.4 : a.istMoto ? 0.25 : 0.6), d); foto.kamera.lookAt(heli ? -1.4 : 0, heli ? 1.4 : a.istMoto ? 0.55 : 0.62, heli ? -1.2 : 0);
 	const vorZiel = renderer.getRenderTarget(), farbe = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
 	renderer.setRenderTarget(foto.ziel); renderer.setClearColor(0x000000, 0); renderer.clear();
 	renderer.render(foto.szene, foto.kamera);
 	renderer.readRenderTargetPixels(foto.ziel, 0, 0, B, H, foto.roh);
 	renderer.setRenderTarget(vorZiel); renderer.setClearColor(farbe, alpha);
-	eltern.add(g); g.position.copy(pos); g.quaternion.copy(quat); g.visible = sichtbar;
+	if (eltern) { eltern.add(g); g.position.copy(pos); g.quaternion.copy(quat); g.visible = sichtbar; }
+	else { foto.szene.remove(g); for (const mt of [...temp.licht.vorn, ...temp.licht.hinten, temp.intern.kz]) { mt.map?.dispose(); mt.dispose(); } }
 	for (const o of versteckt) o.visible = true;
 	// Bildpunkte auf eine Leinwand: oben/unten tauschen und von linearen Werten auf Bildschirm-Helligkeit umrechnen
 	const c = document.createElement('canvas'); c.width = B; c.height = H;
@@ -825,7 +846,7 @@ function fahrzeugBild(art) {
 
 const ANTRIEB_NAME = { front: 'Frontantrieb', heck: 'Heckantrieb', allrad: 'Allrad' };
 const auswahl = starteAuswahl({
-	arten: [...FUHRPARK.map(f => ({ name: f.name, unter: ANTRIEB_NAME[f.antrieb] + ' · 5 Plätze' })), { name: 'Hubschrauber', unter: 'fliegt · 4 Plätze' }],
+	arten: [...FUHRPARK.map(f => ({ name: f.name, unter: ANTRIEB_NAME[f.antrieb] + ' · 5 Plätze' })), { name: 'Hubschrauber', unter: 'fliegt · 4 Plätze' }, ...MOTOS.map(mo => ({ name: mo.name, unter: 'Elektro-Motocross · 1 Platz' }))],
 	bild: fahrzeugBild,
 	beiWahl: (art, einsteigen) => holeFahrzeug(art, einsteigen),
 	beiOeffnen: () => { // Maus freigeben (zum Anklicken), Stand der eigenen Fahrzeuge zeigen
@@ -862,13 +883,13 @@ function empfangeStoss(m, von) {
 const tuning = starteTuning({
 	scene,
 	beiAenderung: t => {
-		const a = fz(ich.imAuto); if (!a || a.istHeli || ich.sitz !== 0) return;
+		const a = fz(ich.imAuto); if (!a || a.istHeli || a.istMoto || ich.sitz !== 0) return;
 		a.setzeTuning(t); merkeVorlage(t);
 		if (!allein()) netz.sende({ t: 'tu', i: a.id, tu: t });
 	},
 });
 let tuningBereit = true;            // erst wieder von selbst öffnen, wenn das Auto die Fläche verlassen hat
-const aufTuning = () => { const a = fz(ich.imAuto); return !!(garage && a && !a.istHeli && ich.sitz === 0 && zustand === 'spiel' && garage.drin(a.pos.x, a.pos.z)); };
+const aufTuning = () => { const a = fz(ich.imAuto); return !!(garage && a && !a.istHeli && !a.istMoto && ich.sitz === 0 && zustand === 'spiel' && garage.drin(a.pos.x, a.pos.z)); };
 function oeffneTuning() {
 	const a = fz(ich.imAuto); if (!a || auswahl.offen) return;
 	if (document.pointerLockElement) document.exitPointerLock?.();
@@ -900,7 +921,7 @@ function fuehreKamera(dt, jetzt) {
 	}
 	if (!auswahl.offen) {
 		kam.gier += (taste('ArrowLeft') - taste('ArrowRight')) * dt * 1.8;
-		kam.neig = THREE.MathUtils.clamp(kam.neig + (taste('ArrowUp') - taste('ArrowDown')) * dt, -0.12, 1.35);
+		if (!(a?.istMoto && ich.sitz === 0)) kam.neig = THREE.MathUtils.clamp(kam.neig + (taste('ArrowUp') - taste('ArrowDown')) * dt, -0.12, 1.35); // auf dem Motorrad steuern Pfeil hoch/runter den Wheelie
 	}
 	if (kam.ego && ich.figur && !ich.bank) { egoKamera(a); return; }
 	zeigeIchFigur();
@@ -917,6 +938,7 @@ function fuehreKamera(dt, jetzt) {
 	camera.position.copy(kZiel).addScaledVector(kRicht, kam.abstand);
 	if (wackel > 0.003) { camera.position.x += (Math.random() - 0.5) * wackel; camera.position.y += (Math.random() - 0.5) * wackel; wackel *= Math.max(0, 1 - dt * 7); } // Rumms nach einem Zusammenstoß
 	camera.lookAt(kZiel);
+	if (a?.istMoto) camera.rotateZ(-a.wank * 0.12);
 	if (camera.near !== 0.4) { camera.near = 0.4; camera.updateProjectionMatrix(); }
 }
 
@@ -926,15 +948,16 @@ const egoAuge = new V3();
 function egoKamera(a) {
 	if (a) {
 		const o = a.sitze[ich.sitz] || a.sitze[0];
-		egoAuge.set(o.x, a.sitzY + 0.43 * ich.figur.groesse, o.z);
+		if (a.egoPunkt) egoAuge.copy(a.egoPunkt); else egoAuge.set(o.x, a.sitzY + 0.43 * ich.figur.groesse, o.z); // Motorrad: über dem Lenker
 		a.gruppe.localToWorld(egoAuge);
 	} else egoAuge.set(ich.pos.x, ich.pos.y + ich.figur.groesse * 0.93, ich.pos.z);
 	ich.figur.gruppe.visible = false; kam.egoVersteckt = true; // jedes Bild, andere Stellen schalten sie sonst wieder an
-	const hoch = THREE.MathUtils.clamp(0.3 - kam.neig, -1.2, 1.2), cn = Math.cos(hoch);
+	const hoch = THREE.MathUtils.clamp(0.3 - kam.neig - (a?.istMoto ? 0.32 : 0), -1.2, 1.2), cn = Math.cos(hoch);
 	camera.position.copy(egoAuge);
 	if (wackel > 0.003) { camera.position.y += (Math.random() - 0.5) * wackel * 0.3; wackel *= 0.9; }
 	kZiel.set(egoAuge.x + Math.sin(kam.gier) * cn, egoAuge.y + Math.sin(hoch), egoAuge.z + Math.cos(kam.gier) * cn);
 	camera.lookAt(kZiel);
+	if (a?.istMoto) camera.rotateZ(-a.wank * 0.3); // Kamera kippt nur zu einem Teil mit der Schräglage
 	if (camera.near !== 0.15) { camera.near = 0.15; camera.updateProjectionMatrix(); } // nah genug für Lenkrad und Armaturen
 }
 // Eigene Figur wieder zeigen, wenn die Ego-Sicht sie versteckt hatte.
@@ -1016,14 +1039,14 @@ function vomMitspieler(id, m) {
 		setzeStand(s, m);
 		if (s.imAuto >= 0 && m.au && fz(s.imAuto).fahrer === id && lageOk(m.au)) fz(s.imAuto).setzeLage(m.au);
 	} else if (m.t === 'spawn') { // Fahrzeug holen: Der Mitspieler hat die freie Stelle bei sich gesucht, der Gastgeber vergibt die Kennung
-		const ok = Number.isInteger(m.k) && m.k >= 0 && m.k <= HELI_ART && Array.isArray(m.p) && m.p.length === 3 && m.p.every(Number.isFinite) && Number.isFinite(+m.r);
+		const ok = Number.isInteger(m.k) && m.k >= 0 && m.k <= LETZTE_ART && Array.isArray(m.p) && m.p.length === 3 && m.p.every(Number.isFinite) && Number.isFinite(+m.r);
 		if (!ok || !s.da || Math.hypot(m.p[0] - s.ziel.x, m.p[2] - s.ziel.z) > 80 || !macheFrei(id)) return;
 		const a = spawne(m.k, id, { x: m.p[0], y: m.p[1], z: m.p[2], r: +m.r }, m.tu);
 		if (m.e && !sitzVon(id)) a.plaetze[0] = id; // direkt einsteigen
 	} else if (m.t === 'st') { // Stoß beim Rammen: für mein Auto, ein leeres Auto oder zum Weiterreichen an dessen Fahrer
 		empfangeStoss(m, id);
 	} else if (m.t === 'tu') { // Tuning: Nur wer am Steuer sitzt, baut das Auto um
-		const a = fz(m.i); if (a && !a.istHeli && a.fahrer === id) a.setzeTuning(m.tu);
+		const a = fz(m.i); if (a && !a.istHeli && !a.istMoto && a.fahrer === id) a.setzeTuning(m.tu);
 	} else if (m.t === 'ein') { // Einsteigen: erster freier Platz, der Fahrersitz zuerst
 		const a = fz(m.i), frei = a ? a.plaetze.indexOf(null) : -1;
 		if (frei >= 0 && !sitzVon(id)) a.plaetze[frei] = id;
@@ -1070,7 +1093,7 @@ function vomGastgeber(m) {
 		if (i >= ERSTE_SPAWN_ID) {
 			if (a && a.art !== l.k) { entferneFahrzeug(a); a = null; }
 			if (!a) {
-				if (!Number.isInteger(l.k) || l.k < 0 || l.k > HELI_ART || da.size >= HELI_ART + 1 + SPAWN.gesamt) continue;
+				if (!Number.isInteger(l.k) || l.k < 0 || l.k > LETZTE_ART || da.size >= HELI_ART + 1 + SPAWN.gesamt) continue;
 				a = baueFahrzeug(i, l.k, typeof l.o === 'string' ? l.o : ''); neu = true;
 			}
 		}
@@ -1164,7 +1187,7 @@ function zeigeAn(jetzt) {
 		if (!tipp && !nah && garage?.drin(ich.pos.x, ich.pos.z)) tipp = 'Tuning: mit einem Auto hineinfahren';
 		if (sitzNah && !tipp) tipp = nurText ? (SITZ_NAME[sitzNah.art] || 'Sitzplatz') : (mitPad ? 'Y' : 'E') + ': Hinsetzen';
 	}
-	touch.zeige({ drin: !!drin, nah: !!nah, lenkt: ich.sitz === 0, heli: !!drin?.istHeli, fahrerFrei: !!drin && !drin.plaetze[0], sitz: ich.bank ? 'sitzt' : sitzNah ? 'frei' : '' });
+	touch.zeige({ drin: !!drin, nah: !!nah, lenkt: ich.sitz === 0, heli: !!drin?.istHeli, moto: !!drin?.istMoto, fahrerFrei: !!drin && !drin.plaetze[0], sitz: ich.bank ? 'sitzt' : sitzNah ? 'frei' : '' });
 	if (MESSEN) el('mess').textContent = fps + ' Bilder/s · ' + rechenMs.toFixed(1) + ' ms · Stufe ' + STUFEN[stufe].name;
 	if (!tipp && Math.hypot(ich.pos.x, ich.pos.z) > welt.radius - 40) tipp = 'Rand der Spielwelt.';
 	el('tipp').textContent = tipp;
@@ -1220,7 +1243,10 @@ function bild(jetzt) {
 			if (ich.sitz === 0) { // am Steuer: selbst fahren bzw. fliegen
 				const s = steuer();
 				// Auto: gas, brems, stopp, lenk, handbremse, hupe · Hubschrauber: vor, lenk, hoch
-				a.fahre(dt, { gas: s.gas, brems: s.brems, stopp: s.stopp, vor: s.vor, lenk: s.quer, handbremse: s.handbremse, hupe: s.hupe, hoch: s.hoch }, grund);
+				const ziehS = a.istMoto && taste('KeyS') && s.gas > 0.15; // Motorrad: S zusammen mit Gas zieht das Vorderrad hoch, S allein bremst
+				a.fahre(dt, { gas: s.gas, brems: ziehS ? Math.min(1, pad.lt + Math.max(0, touch.y) * 1.25) : s.brems, stopp: s.stopp, vor: s.vor, lenk: s.quer, handbremse: s.handbremse, hupe: s.hupe, hoch: s.hoch,
+					zug: a.istMoto ? Math.max(taste('ArrowDown'), ziehS ? 1 : 0, Math.max(0, pad.ly), touch.hoch ? 1 : 0) : 0, druck: a.istMoto ? Math.max(taste('ArrowUp'), Math.max(0, -pad.ly)) : 0 }, grund);
+				if (a.istMoto && a.ereignis) pflegeMotoEreignis(a);
 				ramm.fahrer(a, jetzt); bremseAnFiguren(a, jetzt); // Rammen: mein Auto gegen alle anderen Fahrzeuge
 			}
 			ich.pos.copy(a.pos); ich.tempo = 0;
@@ -1259,4 +1285,4 @@ function bild(jetzt) {
 requestAnimationFrame(bild);
 
 // Zum Prüfen in der Browser-Konsole: window.spiel
-window.spiel = { ramm, tuning, oeffneTuning, aufTuning, get garage() { return garage; }, get stolper() { return stolper; }, ich, autos, fz, SPAWN, auswahl, holeFahrzeug, andere, netz, kam, tasten, touch, pad, steuer, get spuren() { return spuren; }, camera, scene, platzWechsel, setzeFahrzeugLicht, get platz() { return platz; }, get stufe() { return STUFEN[stufe].name; }, get welt() { return welt; }, get tageszeit() { return tageszeit; }, get zustand() { return zustand; }, get sitzplaetze() { return sitzplaetze; }, SITZ, get fps() { return fps; }, get rechenMs() { return rechenMs; }, einAus };
+window.spiel = { renderer, Moto, ramm, tuning, oeffneTuning, aufTuning, get garage() { return garage; }, get stolper() { return stolper; }, ich, autos, fz, SPAWN, auswahl, holeFahrzeug, andere, netz, kam, tasten, touch, pad, steuer, get spuren() { return spuren; }, camera, scene, platzWechsel, setzeFahrzeugLicht, get platz() { return platz; }, get stufe() { return STUFEN[stufe].name; }, get welt() { return welt; }, get tageszeit() { return tageszeit; }, get zustand() { return zustand; }, get sitzplaetze() { return sitzplaetze; }, SITZ, get fps() { return fps; }, get rechenMs() { return rechenMs; }, einAus };

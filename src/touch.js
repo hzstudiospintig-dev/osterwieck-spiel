@@ -63,15 +63,16 @@ export function starteTouch({ einAus, zumStart, platzWechsel, fahrzeuge }) {
 	// als Mitfahrer „Fahrer“ (wenn der Fahrersitz frei ist).
 	// lage: { drin: im Fahrzeug, nah: Fahrzeug in Reichweite, lenkt: am Steuer, heli, fahrerFrei,
 	//         sitz: 'sitzt' = sitzt auf einer Bank, 'frei' = freier Sitzplatz in Reichweite, '' = nichts }
-	t.zeige = ({ drin, nah, lenkt, heli, fahrerFrei, sitz }) => {
+	t.zeige = ({ drin, nah, lenkt, heli, moto, fahrerFrei, sitz }) => {
 		el('tEin').textContent = drin ? 'Aussteigen' : sitz === 'sitzt' ? 'Aufstehen' : sitz === 'frei' && !nah ? 'Hinsetzen' : 'Einsteigen';
 		el('tEin').classList.toggle('matt', !drin && !nah && !sitz);
 		el('tRennen').hidden = drin; el('tStart').hidden = drin;
 		el('tBremse').hidden = el('tHand').hidden = !(drin && lenkt && !heli);
-		el('tHoch').hidden = el('tRunter').hidden = !(drin && lenkt && heli);
+		el('tHoch').hidden = !(drin && lenkt && (heli || moto)); el('tRunter').hidden = !(drin && lenkt && heli);
+		el('tHoch').textContent = moto ? 'Wheelie' : 'Steigen'; // Motorrad: halten = Vorderrad hochziehen
 		el('tFahrer').hidden = !(drin && !lenkt && fahrerFrei);
 		el('tFahrer').textContent = heli ? 'Pilot' : 'Fahrer';
-		if (!(drin && lenkt && heli)) { t.hoch = t.runter = false; el('tHoch').classList.remove('an'); el('tRunter').classList.remove('an'); }
+		if (!(drin && lenkt && (heli || moto))) { t.hoch = t.runter = false; el('tHoch').classList.remove('an'); el('tRunter').classList.remove('an'); }
 		if (!(drin && lenkt && !heli)) { t.bremse = t.hand = false; el('tBremse').classList.remove('an'); el('tHand').classList.remove('an'); }
 	};
 

@@ -1,0 +1,460 @@
+// Das Motorrad: Stark Varg (Elektro-Motocross) in zwei Farben, Grau und Weiß. Gebaut aus einfachen Formen wie die Autos
+// (kein fremdes Modell, kein Markenlogo). Fahrtrichtung ist +Z, links ist +X.
+// Ein Moto ist ein Auto mit anderer Fahrphysik (class Moto extends Auto): Netz, Rammen, Einsteigen, Licht und Hupe laufen
+// über dieselbe Schnittstelle wie bei den Autos. Neu hier: Schräglage in Kurven und der Wheelie (Vorderrad hoch).
+// Art-Nummern im Netz und im Fahrzeug-Menü: Autos 0 … FUHRPARK.length − 1, Hubschrauber = FUHRPARK.length, Motorräder danach
+// (MOTO_ART0, MOTO_ART0 + 1). Hinten anfügen, nie umsortieren.
+import * as THREE from 'three';
+import { Auto, FUHRPARK, kennzeichen, LICHT_AUS, profilKoerper } from './autos.js';
+import { baueSchatten } from './figur.js';
+import { DETAIL_WEITE } from './fahrzeuge/karosserie.js';
+
+export const MOTO_ART0 = FUHRPARK.length + 1;
+
+// Datenblatt im „50-PS-Modus“ (Ole besitzt eine Stark Varg; Werte aus dem Gedächtnis, nicht nachgeschlagen):
+// kw = Leistung, kg = Gewicht ohne Fahrer, vmax = Höchsttempo in km/h (abgeregelt), null100 = Sekunden auf 100 km/h.
+const VARG_TECHNIK = { motor: 'Elektro, 37 kW (50-PS-Modus), Riemenantrieb', kw: 37, kg: 118, vmax: 120, abgeregelt: true, null100: 3.3, cwA: 0.42 };
+export const MOTOS = [
+	{ modell: 'varg', name: 'Stark Varg grau', farbe: 0x7d848b, kz: 'HZ OW 109', antrieb: 'heck', fahr: { zug: 12 }, technik: VARG_TECHNIK },
+	{ modell: 'varg', name: 'Stark Varg weiß', farbe: 0xeeeeea, kz: 'HZ OW 110', antrieb: 'heck', fahr: { zug: 12 }, technik: VARG_TECHNIK },
+];
+
+// ---------- Fahrverhalten: alle Werte zum Nachstimmen ----------
+// Lenken: Das Motorrad folgt einer Wunsch-Gierrate (rad/s). Im Stand gar nicht (es steht auf der Stütze und kippt nicht),
+// langsam sehr eng, schnell ruhig und stabil. Die Schräglage ergibt sich daraus: tan(Winkel) = Tempo × Gierrate / g.
+export const LENKEN = {
+	R_MIN: 2.2,      // m: engster Kreis bei Schrittgeschwindigkeit
+	A_QUER: 10,      // m/s²: so viel Seitenkraft halten die Stollenreifen (1 g ≈ 45° Schräglage)
+	V_STAB: 28,      // m/s: bei diesem Tempo ist der Lenkausschlag auf die Hälfte gedämpft (stabil bei Tempo)
+	K_FOLGE: 9,      // 1/s: wie schnell die Gierrate dem Wunsch folgt
+	LEHN_MAX: 0.95,  // rad: größte Schräglage (≈ 54°)
+	LEHN_FOLGE: 9,   // 1/s: wie schnell sich das Motorrad hinlegt bzw. aufrichtet
+};
+
+// Wheelie: Winkel des Vorderrads über dem Boden θ (rad, 0 = beide Räder am Boden). Modell: θ'' = Heben − Schwerkraft − Dämpfung · θ'.
+// Heben = Gas · Tempofaktor + Gasstoß + Ziehen − Drücken − Bremse. Die Schwerkraft zieht das Vorderrad am stärksten am Boden
+// herunter, im Bereich der Balance (um 52°) kaum noch; darüber kippt das Motorrad nach hinten (Schwerkraft schiebt weiter hoch).
+// Alle Beschleunigungen in rad/s², Winkel in Grad (werden unten umgerechnet).
+export const WHEELIE = {
+	GAS_HEBT: 8,         // Heben bei vollem Gas und niedrigem Tempo
+	V_VOLL: 9,           // m/s (≈ 32 km/h): bis hier hebt Gas voll, darüber wird es schwächer
+	V_AUS: 25,           // m/s (≈ 90 km/h): ab hier wirkt Gas nur noch mit GAS_MIN
+	GAS_MIN: 0.3,        // kleinster Tempofaktor des Gases (bei hohem Tempo)
+	GAS_TRAEGE: 0.15,    // s: das Gas wirkt etwas verzögert aufs Heben (macht Tastatur-Tippen gutmütiger)
+	RUCK: 16,            // zusätzliches Heben bei einem Gas-Sprung (von wenig auf viel Gas), nur bei niedrigem bis mittlerem Tempo
+	RUCK_TAU: 0.3,       // s: so schnell vergisst das Motorrad das frühere Gas (Gas-Sprung = jetziges Gas minus das gemittelte)
+	RUCK_V0: 14,         // m/s (≈ 50 km/h): bis hier wirkt der Gas-Sprung voll
+	RUCK_V1: 25,         // m/s (≈ 90 km/h): darüber wirkt er gar nicht mehr
+	RUCK_BIS: 18,        // Grad: nur wenn das Vorderrad (fast) unten ist, zählt der Gas-Sprung
+	ZUG: 7,              // Stick zurück bzw. Pfeil runter / S mit Gas: zieht das Vorderrad hoch
+	DRUCK: 9,            // Stick nach vorn bzw. Pfeil hoch: drückt es hinunter
+	BREMSE: 7,           // Bremse (Hinterradbremse zählt 0,8): holt das Vorderrad herunter
+	DAEMPF: 6.5,           // 1/s: Dämpfung der Drehung (größer = träger, gutmütiger)
+	BODEN: 6,            // Schwerkraft am Boden: so viel Heben braucht es, um das Vorderrad überhaupt zu lösen (0,75 × GAS_HEBT)
+	T1: 12, G_T1: 2.2,   // bei T1 Grad ist die Schwerkraft nur noch G_T1 (das Vorderrad ist aus dem Gröbsten heraus)
+	BALANCE: 52, G_BAL: 3,   // ab hier steigt die Gegenkraft wieder: Vollgas allein pendelt sich bei ca. 65° ein (Ole 05.12.: nicht zu empfindlich)
+	KIPP: 76,            // Grad: darüber kippt es nach hinten, der Fahrer wird abgeworfen
+	G_KIPP: 13.5,        // Gegenkraft bei KIPP: nur Vollgas + Zurückziehen zusammen (≈15) kommt darüber – und auch das erst nach 1–2 s
+	LANDUNG: 1.6,        // rad/s: schneller als das zurück auf den Boden gibt Rums und Kamerawackeln
+};
+const RAD = Math.PI / 180;
+const W = WHEELIE;
+const klemme = (v, a, b) => Math.max(a, Math.min(b, v));
+const G = 9.81, ROLL = 0.012 * G, V_RUECK = 6;
+// Schwerkraft am Vorderrad über dem Winkel (stückweise linear, siehe WHEELIE)
+function schwerkraft(t) {
+	const t1 = W.T1 * RAD, tb = W.BALANCE * RAD, tk = W.KIPP * RAD;
+	if (t <= t1) return W.BODEN + (W.G_T1 - W.BODEN) * t / t1;
+	if (t <= tb) return W.G_T1 + (W.G_BAL - W.G_T1) * (t - t1) / (tb - t1);
+	return W.G_BAL + (W.G_KIPP - W.G_BAL) * (t - tb) / (tk - tb);
+}
+
+// ---------- Modell ----------
+// Maße in Metern: Radstand 1,48 · Sitzhöhe 0,96 · Lenker 1,19 hoch und 0,80 breit · Räder 21" vorn und 18" hinten.
+const ACHSE_V = { z: 0.74, y: 0.35 }, ACHSE_H = { z: -0.74, y: 0.335 };
+const KOPF = { z: 0.36, y: 1.06 };           // Lenkkopf
+const GABEL_WINKEL = 28 * RAD;               // Gabelwinkel zur Senkrechten
+const SITZ = { x: 0, z: -0.1 };              // Hüfte des Fahrers
+const SITZ_Y = 1.06;                         // Höhe der Hüfte (Sitzbank 0,96)
+const LENKER = { z: 0.3, y: 1.19, breit: 0.8 };
+
+let lager = null;
+const matte = (farbe, rau, metall = 0) => new THREE.MeshStandardMaterial({ color: farbe, roughness: rau, metalness: metall, side: THREE.DoubleSide });
+const tmp = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THREE.Euler(), p: new THREE.Vector3(), s: new THREE.Vector3(), a: new THREE.Vector3(), b: new THREE.Vector3() };
+
+// Sammelt Formen nach Material und verschmilzt sie zu je einem Gitter. Position und Drehung (rx, ry, rz) wie in three.js.
+class Sammler {
+	constructor() { this.liste = {}; this.dreiecke = 0; }
+	// geo: fertige Form · key: Material
+	form(key, geo, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
+		const g = geo.index ? geo.toNonIndexed() : geo.clone();
+		tmp.m.compose(tmp.p.set(x, y, z), tmp.q.setFromEuler(tmp.e.set(rx, ry, rz, 'YXZ')), tmp.s.set(sx, sy, sz));
+		g.applyMatrix4(tmp.m);
+		(this.liste[key] ||= []).push(g);
+		return this;
+	}
+	kiste(key, b, h, t, x, y, z, rx = 0, ry = 0, rz = 0) { return this.form(key, new THREE.BoxGeometry(b, h, t), x, y, z, rx, ry, rz); }
+	// Rohr zwischen zwei Punkten (z, y) bei Seite x (und optional x2 am anderen Ende)
+	rohr(key, x, p, q, r, seiten = 6, x2 = x) {
+		tmp.a.set(x, p[1], p[0]); tmp.b.set(x2, q[1], q[0]);
+		const d = tmp.b.clone().sub(tmp.a), l = d.length(), geo = new THREE.CylinderGeometry(r, r, l, seiten, 1);
+		const mitte = tmp.a.clone().add(tmp.b).multiplyScalar(0.5);
+		tmp.q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+		const g = geo.toNonIndexed(); g.applyMatrix4(tmp.m.compose(mitte, tmp.q, tmp.s.set(1, 1, 1)));
+		(this.liste[key] ||= []).push(g);
+		return this;
+	}
+	// Zylinder, Achse entlang x
+	walze(key, r, laenge, x, y, z, seiten = 10, offen = false) {
+		return this.form(key, new THREE.CylinderGeometry(r, r, laenge, seiten, 1, offen), x, y, z, 0, 0, Math.PI / 2);
+	}
+	// Seitenprofil (Punkte { z, y }) auf die Breite b gezogen, Mitte bei x = 0
+	profil(key, punkte, b, rund = 0.01) { return this.form(key, profilKoerper(punkte, b, null, rund).geometry); }
+	// Alles vom Material key zu einem Gitter (nur Ort und Normale)
+	fertig(key, mat4) {
+		const gs = this.liste[key]; if (!gs?.length) return null;
+		let n = 0; for (const g of gs) n += g.attributes.position.count;
+		const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
+		let o = 0;
+		for (const g of gs) { pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); o += g.attributes.position.count; }
+		const geo = new THREE.BufferGeometry();
+		geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+		if (mat4) { geo.applyMatrix4(mat4); }
+		this.dreiecke += n / 3;
+		return geo;
+	}
+}
+
+// Rad mit Stollenreifen: Reifen (jeder zweite Abschnitt ein Stollen), Felge, Nabe und Speichen. nah = fein, sonst grob.
+function baueRad(R, rimR, breite, nah) {
+	const s = new Sammler(), tube = (R - rimR) / 2, tub = nah ? 24 : 14;
+	const torus = new THREE.TorusGeometry(R - tube, tube, nah ? 6 : 5, tub);
+	if (nah) { // Stollen: jeder zweite Abschnitt des Reifens wächst nach außen, dazwischen Rillen
+		const pos = torus.attributes.position, nor = torus.attributes.normal;
+		for (let j = 0; j <= 6; j++) for (let i = 0; i <= tub; i++) {
+			const k = j * (tub + 1) + i, d = i % 2 ? 0.013 : -0.004;
+			pos.setXYZ(k, pos.getX(k) + nor.getX(k) * d, pos.getY(k) + nor.getY(k) * d, pos.getZ(k) + nor.getZ(k) * d);
+		}
+	}
+	s.form('gummi', torus, 0, 0, 0, 0, Math.PI / 2, 0, 1, 1, breite / (2 * tube));
+	s.walze('metall', rimR + 0.004, breite * 0.78, 0, 0, 0, nah ? 18 : 10, true);
+	if (nah) {
+		s.walze('metall', 0.034, 0.1, 0, 0, 0, 8);
+		for (const w of [0, Math.PI / 3, 2 * Math.PI / 3]) s.kiste('metall', 0.008, rimR * 2 - 0.02, 0.008, 0, 0, 0, w, 0, 0);
+	} else s.walze('metall', rimR * 0.5, breite * 0.5, 0, 0, 0, 6);
+	return s;
+}
+
+// Baut das 3D-Modell eines Motorrads. Rückgabe wie bei baueKarosserie (autos.js) – dieselbe Schnittstelle für Auto und Moto.
+export function baueMotoModell(spec) {
+	if (!lager) {
+		lager = {
+			schwarz: matte(0x16171a, 0.65, 0.2), gummi: matte(0x0b0b0c, 0.95), metall: matte(0x8d9298, 0.4, 0.8), feder: matte(0xd9730d, 0.5, 0.3),
+			sitz: matte(0x101113, 0.9), gold: matte(0xb08a2e, 0.35, 0.8),
+		};
+	}
+	const lackMat = matte(spec.farbe, 0.42, 0.1);
+	const nah = new Sammler(), fern = new Sammler(), vorn = new Sammler(), vornFern = new Sammler();
+	const AV = ACHSE_V, AH = ACHSE_H, K = KOPF;
+	const dz = Math.sin(GABEL_WINKEL), dy = -Math.cos(GABEL_WINKEL); // Richtung der Gabel (z, y), von oben nach unten
+	const gabelPunkt = t => [K.z + dz * t, K.y + dy * t];            // Punkt auf der Gabelachse im Abstand t vom Lenkkopf
+
+	// ----- starre Teile (Rahmen, Akku, Motor, Schwinge, Verkleidung, Sitz) -----
+	for (const s of [-1, 1]) {
+		const x = s * 0.07;
+		nah.rohr('schwarz', x, [K.z, K.y - 0.02], [-0.1, 0.9], 0.022).rohr('schwarz', x, [-0.1, 0.9], [-0.3, 0.5], 0.022); // Hauptrohr
+		nah.rohr('schwarz', x, [-0.1, 0.9], [-0.62, 0.88], 0.016);                                                         // Heckrahmen
+		nah.rohr('schwarz', x, [K.z - 0.03, K.y - 0.1], [0.16, 0.42], 0.02).rohr('schwarz', x, [0.16, 0.42], [-0.22, 0.34], 0.02); // Unterzug
+		nah.rohr('schwarz', s * 0.088, [-0.3, 0.47], [AH.z, AH.y], 0.024);                                                 // Schwinge
+		nah.kiste('metall', 0.07, 0.02, 0.11, s * 0.235, 0.385, -0.02);                                                     // Fußraste
+		nah.kiste('schwarz', 0.17, 0.02, 0.03, s * 0.15, 0.39, -0.04);                                                      // Rastenhalter
+		fern.rohr('schwarz', x, [K.z, K.y - 0.02], [-0.3, 0.5], 0.03, 4).rohr('schwarz', x, [-0.1, 0.9], [-0.62, 0.88], 0.02, 4).rohr('schwarz', s * 0.088, [-0.3, 0.47], [AH.z, AH.y], 0.028, 4);
+	}
+	nah.kiste('schwarz', 0.2, 0.025, 0.06, 0, 0.465, -0.58);                                                                // Quertraverse der Schwinge
+	// Akku (der große schwarze Block im Rahmen) mit Deckel in Wagenfarbe, Motor mit Endkappen, Unterfahrschutz
+	nah.kiste('schwarz', 0.22, 0.46, 0.5, 0, 0.62, 0.06).kiste('metall', 0.2, 0.02, 0.5, 0, 0.39, 0.06);
+	nah.walze('schwarz', 0.1, 0.26, 0, 0.44, -0.24, 12).walze('metall', 0.062, 0.3, 0, 0.44, -0.24, 8);
+	nah.kiste('metall', 0.16, 0.014, 0.58, 0, 0.25, 0.0, 0.05);
+	fern.kiste('schwarz', 0.22, 0.46, 0.5, 0, 0.62, 0.06).walze('schwarz', 0.1, 0.26, 0, 0.44, -0.24, 6);
+	// Federbein (Feder orange, Dämpfer schwarz) vom Heck zur Schwinge
+	nah.rohr('feder', 0, [-0.14, 0.93], [-0.36, 0.5], 0.03, 8).rohr('schwarz', 0, [-0.36, 0.5], [-0.28, 0.66], 0.016).rohr('schwarz', 0, [-0.14, 0.93], [-0.2, 0.82], 0.016);
+	fern.rohr('feder', 0, [-0.14, 0.93], [-0.36, 0.5], 0.03, 4);
+	// Verkleidung in Wagenfarbe: seitliche Spoiler, Tankdeckel (Akkudeckel), Heck, vorderes Schutzblech
+	for (const s of [-1, 1]) {
+		const profilSeite = [{ z: 0.4, y: 1.04 }, { z: 0.2, y: 1.02 }, { z: -0.02, y: 0.97 }, { z: -0.2, y: 0.9 }, { z: -0.2, y: 0.6 }, { z: 0.12, y: 0.66 }, { z: 0.32, y: 0.82 }];
+		const g = profilKoerper(profilSeite, 0.05, null, 0.008).geometry;
+		nah.form('lack', g, s * 0.135, 0, 0); fern.form('lack', g, s * 0.135, 0, 0);
+	}
+	const deckel = profilKoerper([{ z: 0.36, y: 1.03 }, { z: 0.1, y: 1.07 }, { z: -0.12, y: 1.0 }, { z: -0.12, y: 0.9 }, { z: 0.3, y: 0.98 }], 0.2, null, 0.012).geometry;
+	nah.form('lack', deckel); fern.form('lack', deckel);
+	const heck = profilKoerper([{ z: -0.5, y: 0.97 }, { z: -0.78, y: 0.92 }, { z: -0.93, y: 0.82 }, { z: -0.93, y: 0.78 }, { z: -0.7, y: 0.86 }, { z: -0.45, y: 0.9 }], 0.16, null, 0.01).geometry;
+	nah.form('lack', heck); fern.form('lack', heck);
+	// Sitzbank: lang, schmal, schwarz
+	const sitz = profilKoerper([{ z: 0.32, y: 0.98 }, { z: 0.2, y: 1.0 }, { z: -0.45, y: 0.97 }, { z: -0.6, y: 0.95 }, { z: -0.6, y: 0.88 }, { z: -0.3, y: 0.88 }, { z: 0.1, y: 0.9 }], 0.27, null, 0.03).geometry;
+	nah.form('sitz', sitz); fern.form('sitz', sitz);
+	// Kennzeichenhalter: Spritzschutz hinten, Halter und Rücklicht
+	nah.rohr('schwarz', 0, [-0.8, 0.82], [-0.9, 0.7], 0.012, 5).kiste('schwarz', 0.3, 0.1, 0.012, 0, 0.745, -0.915, -0.18);
+	// Skid-Teile des Hecks: Griff
+	nah.rohr('schwarz', 0, [-0.35, 0.93], [-0.5, 0.95], 0.014, 5);
+
+	// ----- lenkbarer Teil (Gabel, Lenker, Schutzblech, Nummerntafel, Scheinwerfer), in Wagen-Koordinaten gebaut -----
+	for (const s of [-1, 1]) {
+		const x = s * 0.1;
+		vorn.rohr('gold', x, gabelPunkt(0.2), gabelPunkt(0.46), 0.021, 6).rohr('metall', x, gabelPunkt(0.4), gabelPunkt(0.805), 0.017, 6);
+		vorn.rohr('schwarz', x, gabelPunkt(-0.12), gabelPunkt(0.22), 0.02, 5);
+		vorn.kiste('schwarz', 0.04, 0.12, 0.07, s * 0.115, AV.y, AV.z); // Achsaufnahme
+		// Bremssattel
+		vorn.kiste('metall', 0.03, 0.06, 0.04, s * 0.085, AV.y + 0.12, AV.z - 0.05);
+		vornFern.rohr('gold', x, gabelPunkt(0.05), gabelPunkt(0.805), 0.024, 4);
+	}
+	vorn.kiste('schwarz', 0.3, 0.04, 0.07, 0, K.y - 0.01, K.z - 0.02);  // Gabelbrücke unten
+	vorn.kiste('schwarz', 0.3, 0.04, 0.07, 0, K.y + 0.1, K.z - 0.06);   // Gabelbrücke oben
+	vorn.walze('metall', 0.15, 0.004, 0.04, AV.y, AV.z, 14);            // Bremsscheibe
+	// Lenker: Mitte zu den Griffen, leicht nach hinten gezogen, mit Griffen und Hebeln
+	const lm = [LENKER.z + 0.015, LENKER.y], le = [LENKER.z - 0.04, LENKER.y + 0.02];
+	for (const s of [-1, 1]) {
+		vorn.rohr('schwarz', 0, [K.z - 0.07, K.y + 0.1], lm, 0.014, 5, s * 0.1).rohr('schwarz', s * 0.1, lm, le, 0.011, 5, s * LENKER.breit / 2);
+		vorn.walze('gummi', 0.017, 0.13, s * (LENKER.breit / 2 - 0.05), le[1], le[0], 8);
+		vorn.kiste('metall', 0.012, 0.012, 0.13, s * (LENKER.breit / 2 - 0.15), le[1] - 0.005, le[0] + 0.07);
+	}
+	vornFern.kiste('schwarz', LENKER.breit, 0.03, 0.04, 0, LENKER.y, LENKER.z);
+	// Schutzblech vorn (Bogen über dem Rad) und Nummerntafel
+	const bogen = new THREE.CylinderGeometry(0.392, 0.392, 0.11, nah ? 9 : 6, 1, true, 0.15, 1.5);
+	bogen.rotateZ(Math.PI / 2);
+	const blech = new THREE.CylinderGeometry(0.392, 0.392, 0.11, 6, 1, true, 0.2, 1.4); blech.rotateZ(Math.PI / 2);
+	nah.form('lack', bogen, 0, 0, 0); // wird unten ins Lenk-Gitter verschoben
+	nah.liste.lack.pop();
+	const lackVorn = new Sammler();
+	lackVorn.form('lack', bogen, 0, AV.y, AV.z, -0.08, 0, 0);
+	const tafelRx = -GABEL_WINKEL, tafelP = gabelPunkt(0.2);
+	lackVorn.kiste('lack', 0.24, 0.22, 0.014, 0, tafelP[1] + 0.02, tafelP[0] + 0.1, tafelRx);
+	lackVorn.kiste('lack', 0.1, 0.012, 0.3, 0, K.y + 0.11, K.z - 0.12, 0.35);
+	const lackVornFern = new Sammler();
+	lackVornFern.form('lack', blech, 0, AV.y, AV.z, -0.08, 0, 0);
+	lackVornFern.kiste('lack', 0.24, 0.22, 0.014, 0, tafelP[1] + 0.02, tafelP[0] + 0.1, tafelRx);
+
+	// ----- Leuchten und Kennzeichen (eigene Materialien je Moto) -----
+	const weiss = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3cc, emissiveIntensity: LICHT_AUS.vorn, roughness: 0.2, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -12 });
+	const rot = new THREE.MeshStandardMaterial({ color: 0xa30d0d, emissive: 0xd01010, emissiveIntensity: LICHT_AUS.hinten, roughness: 0.3, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -12 });
+	const kzMat = kennzeichen(spec.kz);
+	const lampeP = gabelPunkt(0.2);
+	const lampe = new THREE.BoxGeometry(0.15, 0.08, 0.05);
+	const lampeVorn = new Sammler().kiste('licht', 0.15, 0.08, 0.05, 0, lampeP[1] - 0.04, lampeP[0] + 0.115, tafelRx);
+	const rueck = new THREE.BoxGeometry(0.1, 0.035, 0.02);
+
+	// ----- Bau der Gitter und Gruppen -----
+	const gruppe = new THREE.Group(), stufen = new THREE.LOD(), nahG = new THREE.Group(), fernG = new THREE.Group();
+	const mesh = (geo, mat, keinSchatten = false) => { const m = new THREE.Mesh(geo, mat); if (keinSchatten) m.userData.keinSchatten = true; return m; };
+	const matVon = { schwarz: lager.schwarz, gummi: lager.gummi, metall: lager.metall, feder: lager.feder, sitz: lager.sitz, gold: lager.gold, lack: lackMat };
+	const aufbau = {};
+	for (const key of Object.keys(nah.liste)) { const g = nah.fertig(key); if (g) { nahG.add(mesh(g, matVon[key], key !== 'lack' && key !== 'schwarz')); aufbau[key] = g; } }
+	// Lenkteil: Alles in den Rahmen des Lenkkopfs umrechnen (Ursprung = Lenkkopf, y entlang der Lenkachse)
+	const zuLenk = new THREE.Matrix4().makeRotationX(GABEL_WINKEL).multiply(new THREE.Matrix4().makeTranslation(0, -K.y, -K.z));
+	const rahmen = new THREE.Group(); rahmen.position.set(0, K.y, K.z); rahmen.rotation.x = -GABEL_WINKEL;
+	const lenkKern = new THREE.Group(); rahmen.add(lenkKern);
+	for (const key of Object.keys(vorn.liste)) { const g = vorn.fertig(key, zuLenk); if (g) lenkKern.add(mesh(g, matVon[key], key !== 'schwarz')); }
+	{ const g = lackVorn.fertig('lack', zuLenk); lenkKern.add(mesh(g, lackMat, true)); }
+	{ const g = lampeVorn.fertig('licht', zuLenk); lenkKern.add(mesh(g, weiss, true)); }
+	nahG.add(rahmen);
+	// Räder (nah drehen sich; Mitte der Achse)
+	const radV = new THREE.Group(), radH = new THREE.Group();
+	const rv = baueRad(AV.y, 0.267, 0.1, true), rh = baueRad(AH.y, 0.228, 0.125, true);
+	for (const [r, g] of [[rv, radV], [rh, radH]]) for (const key of ['gummi', 'metall']) { const geo = r.fertig(key); if (geo) g.add(mesh(geo, matVon[key], key !== 'gummi' || true)); }
+	{ const p = new THREE.Vector3(0, AV.y, AV.z).applyMatrix4(zuLenk); radV.position.copy(p); lenkKern.add(radV); }
+	radH.position.set(0, AH.y, AH.z); nahG.add(radH);
+	// Rücklicht, Kennzeichen
+	const rueckLicht = mesh(rueck, rot, true); rueckLicht.position.set(0, 0.8, -0.93); nahG.add(rueckLicht);
+	const kzFlaeche = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.066), kzMat);
+	kzFlaeche.position.set(0, 0.746, -0.924); kzFlaeche.rotation.set(-0.18, Math.PI, 0); kzFlaeche.userData.keinSchatten = true; nahG.add(kzFlaeche);
+
+	// Fernmodell: Lack, alles Dunkle in einem Gitter, die Leuchten; Räder stehen
+	const dunkelF = new Sammler();
+	for (const key of ['schwarz', 'sitz']) for (const g of fern.liste[key] || []) (dunkelF.liste.schwarz ||= []).push(g);
+	for (const g of fern.liste.feder || []) (dunkelF.liste.schwarz ||= []).push(g);
+	for (const g of vornFern.liste.gold || []) (dunkelF.liste.schwarz ||= []).push(g);
+	for (const g of vornFern.liste.schwarz || []) (dunkelF.liste.schwarz ||= []).push(g);
+	for (const [R, rim, br, az, ay] of [[AV.y, 0.267, 0.1, AV.z, AV.y], [AH.y, 0.228, 0.125, AH.z, AH.y]]) {
+		const r = baueRad(R, rim, br, false); const t = new THREE.Matrix4().makeTranslation(0, ay, az);
+		for (const key of ['gummi', 'metall']) for (const g of r.liste[key] || []) (dunkelF.liste.schwarz ||= []).push(g.clone().applyMatrix4(t));
+	}
+	const lackF = new Sammler(); for (const g of fern.liste.lack || []) (lackF.liste.lack ||= []).push(g); for (const g of lackVornFern.liste.lack || []) (lackF.liste.lack ||= []).push(g);
+	fernG.add(mesh(lackF.fertig('lack'), lackMat), mesh(dunkelF.fertig('schwarz'), lager.schwarz, true));
+	fernG.add(mesh(new THREE.BoxGeometry(0.15, 0.08, 0.05), weiss, true).translateY(1.03).translateZ(0.48), mesh(rueck, rot, true).translateY(0.8).translateZ(-0.93));
+
+	stufen.addLevel(nahG, 0); stufen.addLevel(fernG, DETAIL_WEITE, 0.08);
+	gruppe.add(stufen);
+	gruppe.add(baueSchatten(1.0, 2.6));
+	const licht = { vorn: [weiss], hinten: [rot], ort: new THREE.Vector3(0, 1.0, 0.55), ziel: new THREE.Vector3(0, -0.5, 22) };
+	let dreiecke = 0; nahG.traverse(o => { if (o.isMesh) dreiecke += o.geometry.attributes.position.count / 3; });
+	let dreieckeFern = 0; fernG.traverse(o => { if (o.isMesh) dreieckeFern += o.geometry.attributes.position.count / 3; });
+	return {
+		gruppe, raeder: [radV, radH], vorderraeder: [lenkKern], radstand: AV.z - AH.z, laenge: 2.1, breite: LENKER.breit, zVorn: AV.z, zHinten: AH.z,
+		sitze: [{ x: SITZ.x, z: SITZ.z }], sitzY: SITZ_Y, spur: 0, radR: AV.y, licht, dreiecke, dreieckeFern, hoehe: 1.25, stufen,
+		egoPunkt: new THREE.Vector3(0, 1.36, 0.04), // Auge der Ego-Sicht: über dem Lenker
+		intern: { M: null, kz: kzMat, lack: null, radMat: null, glasMat: null, fluegel: null, neon: null },
+	};
+}
+
+// ---------- Das Motorrad in der Welt ----------
+export class Moto extends Auto {
+	// opt.art = MOTO_ART0 + Variante · opt.kz = eigenes Kennzeichen (für geholte Motorräder)
+	constructor(id, scene, opt = {}) {
+		const art = opt.art ?? MOTO_ART0;
+		super(id, scene, { art, spec: MOTOS[art - MOTO_ART0], baue: baueMotoModell, kz: opt.kz, glanz: false });
+		this.istMoto = true;
+		this.kasten = { hl: 1.02, hb: 0.3, vz: 0 };
+		this.traegheit = this.masse * (2.1 * 2.1 + 0.6 * 0.6) / 12 * 1.5;
+		this.ausstieg = 1.1; this.reichweite = 3.3; this.kamAbstand = 5.6; this.kamHoehe = 1.25; this.schildHoehe = 2.3;
+		this.egoPunkt = this.modell.egoPunkt;
+		this.wh = 0; this.whv = 0;               // Wheelie: Winkel des Vorderrads (rad) und Drehgeschwindigkeit
+		this.gasT = 0; this.gasM = 0;            // Gas, verzögert (fürs Heben) und gemittelt (für den Gas-Sprung)
+		this.lehn = 0;                           // Schräglage (rad, links positiv)
+		this.ereignis = null;                    // für main.js: { art: 'abwurf' | 'landung', staerke }
+		this.tankPlatz = null;
+	}
+
+	// Keine Tuning-Garage fürs Motorrad
+	setzeTuning() { return false; }
+
+	stelle(x, y, z, richtung = 0) {
+		this.wh = this.whv = 0; this.lehn = 0; this.ereignis = null;
+		super.stelle(x, y, z, richtung);
+	}
+
+	// Lage in die Gruppe schreiben. Der Wheelie dreht das Motorrad um den Aufstandspunkt des Hinterrads: Die Mitte wandert beim
+	// Aufbäumen nach oben und ein Stück nach hinten. Die Lage im Netz (Position + Drehung der Gruppe) trägt den Wheelie-Winkel mit.
+	uebernimm() {
+		const th = this.wh, g = this.gruppe;
+		g.rotation.set(-(this.nick + th), this.richtung, this.wank);
+		g.position.copy(this.pos);
+		if (th > 0.0005) {
+			const zH = this.modell.zHinten;
+			hilfV.set(0, -zH * Math.sin(th), zH * (1 - Math.cos(th))).applyAxisAngle(X_ACHSE, -this.nick).applyAxisAngle(Y_ACHSE, this.richtung);
+			g.position.add(hilfV);
+		}
+	}
+
+	uebernimmAusModell() {
+		super.uebernimmAusModell();
+		this.wh = this.whv = 0; this.lehn = 0; this.ereignis = null;
+		this.nick = Math.max(-0.5, Math.min(0.5, this.nick));
+	}
+
+	// Ohne Fahrer sinkt das Vorderrad von selbst herunter (Gastgeber: Fahrer weg)
+	folge(dt, welt) {
+		if (!this.zielPos && (this.wh || this.wank)) {
+			this.wh = Math.max(0, this.wh - dt * 1.5); this.wank *= Math.max(0, 1 - dt * 6); this.lehn = 0;
+			this.uebernimm();
+			return;
+		}
+		super.folge(dt, welt);
+	}
+
+	// Fahrphysik für das Motorrad, das der eigene Spieler lenkt.
+	// eingabe: { gas: 0..1, brems: 0..1 (im Stand = rückwärts), stopp: bool, lenk: -1..1 (links positiv), handbremse: bool (Hinterradbremse),
+	//            hupe: bool, zug: 0..1 (Vorderrad hochziehen), druck: 0..1 (Vorderrad hinunterdrücken) }
+	fahre(dt, eingabe, welt) {
+		const m = this.modell, F = this.fahr, L = m.radstand;
+		const gas = klemme(eingabe.gas || 0, 0, 1), brems = klemme(eingabe.brems || 0, 0, 1), hinten = eingabe.handbremse ? 1 : 0;
+		const zug = klemme(eingabe.zug || 0, 0, 1), druck = klemme(eingabe.druck || 0, 0, 1), lenk = klemme(eingabe.lenk || 0, -1, 1);
+		this.handbremse = !!hinten; this.hupt = !!eingabe.hupe;
+		this.fahrZeit = performance.now();
+		let u = this._u, v = this.quer, r = this.gier, psi = this.richtung, nx = this.pos.x, nz = this.pos.z, wh = this.wh, whv = this.whv;
+		const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n;
+		const t1 = W.T1 * RAD;
+		let schlupf = 0;
+		for (let i = 0; i < n; i++) {
+			// --- Längs: Gas wie beim Auto (erster Gang begrenzt unten, darüber Kraft = Leistung / Tempo), Bremse im Stand rückwärts
+			let antrieb = 0, bremse = 0;
+			if (gas > 0) { if (u < -0.5) bremse += gas; else antrieb += gas * Math.min(F.anfahr, F.leistung / Math.max(u, 0.5)) * klemme((F.vEnde + 0.3 - u) / 0.3, 0, 1); }
+			if (brems > 0) { if (u > 0.5) bremse += brems; else if (u > -V_RUECK) antrieb -= brems * Math.min(3.5, F.anfahr); }
+			if (eingabe.stopp) { antrieb = 0; bremse = 1; }
+			if (hinten && u > 0.5) bremse = Math.max(bremse, 0.4);        // Hinterradbremse allein bremst nur mäßig
+			if (wh > 0.08) bremse *= 0.45;                                 // Vorderrad in der Luft: nur noch die Hinterradbremse greift
+			bremse = Math.min(1, bremse);
+			u += (antrieb + v * r) * h;
+			const weg = (10 * bremse + ROLL + F.luft * u * u + (gas === 0 ? 0.5 : 0)) * h;
+			u = Math.abs(u) <= weg ? 0 : u - Math.sign(u) * weg;
+			if (hinten && u > 3 && wh < 0.05) schlupf = Math.max(schlupf, 1);
+			else if (gas > 0.9 && u < 5 && wh < 0.05) schlupf = Math.max(schlupf, 0.7);
+
+			// --- Wheelie: Heben gegen Schwerkraft und Dämpfung (siehe WHEELIE)
+			const ua = Math.max(u, 0);
+			const sf = klemme(1 - (ua - W.V_VOLL) / (W.V_AUS - W.V_VOLL), W.GAS_MIN, 1);            // Tempofaktor des Gases
+			const sfR = klemme(1 - (ua - W.RUCK_V0) / (W.RUCK_V1 - W.RUCK_V0), 0, 1);               // … des Gas-Sprungs
+			this.gasT += (gas - this.gasT) * Math.min(1, h / W.GAS_TRAEGE);
+			this.gasM += (gas - this.gasM) * Math.min(1, h / W.RUCK_TAU);
+			const sprung = Math.max(0, gas - this.gasM) * sfR * klemme(1 - wh / (W.RUCK_BIS * RAD), 0, 1);
+			const bremsWirkung = Math.max(brems, hinten * 0.8, eingabe.stopp ? 1 : 0);
+			const heben = W.GAS_HEBT * this.gasT * sf + W.RUCK * sprung + W.ZUG * zug * (0.3 + 0.7 * gas) - W.DRUCK * druck - W.BREMSE * bremsWirkung;
+			whv += (heben - schwerkraft(wh) - W.DAEMPF * whv) * h;
+			wh += whv * h;
+			if (wh < 0) { // Vorderrad setzt auf: hart, wenn es schnell herunterkommt
+				if (whv < -W.LANDUNG && this._amFlug) this.ereignis = { art: 'landung', staerke: Math.min(1, -whv / 4) };
+				wh = 0; whv = Math.max(0, whv); this._amFlug = false;
+			} else if (wh > 0.05) this._amFlug = true;
+
+			// --- Lenken: Wunsch-Gierrate nach Tempo, kein Rutschen quer außer nach einem Stoß
+			const ba = Math.abs(u);
+			let rMax = Math.min(ba / LENKEN.R_MIN, LENKEN.A_QUER / Math.max(ba, 1)) / (1 + (ba / LENKEN.V_STAB) ** 2);
+			rMax *= 1 - 0.45 * Math.min(1, wh / 0.5);                       // mit hochgezogenem Vorderrad lenkt es schlechter
+			const rZiel = lenk * rMax * (u >= -0.2 ? 1 : -1);
+			r += (rZiel - r) * Math.min(1, h * LENKEN.K_FOLGE);
+			v -= v * Math.min(1, h * 7);                                     // Reifen halten das Motorrad in der Spur
+			psi += r * h;
+			const s = Math.sin(psi), c = Math.cos(psi);
+			nx += (s * u + c * v) * h; nz += (c * u - s * v) * h;
+		}
+		// Abwurf: zu weit hochgekommen, das Motorrad kippt nach hinten
+		if (wh > W.KIPP * RAD) {
+			this.ereignis = { art: 'abwurf', staerke: Math.abs(u) };
+			wh = 0; whv = 0; u *= 0.2; r = 0; this.gasT = this.gasM = 0; this._amFlug = false;
+		}
+		this.schlupfV = 0; this.schlupfH = schlupf;
+		const neuRichtung = psi, sin = Math.sin(psi), cos = Math.cos(psi), tempo = Math.hypot(u, v);
+		const stoss = () => { this._u = u * -0.18; this.quer = v * -0.18; this.gier = 0; this.wh = wh; this.whv = whv; this.uebernimm(); };
+
+		// Boden unter den zwei Rädern an der neuen Stelle abtasten
+		const hoehe = zLokal => welt.boden(nx + sin * zLokal, nz + cos * zLokal, this.pos.y, 60);
+		const vo = hoehe(m.zVorn), hi = hoehe(m.zHinten);
+		if (!vo || !hi) { this.tempo = 0; this.uebernimm(); return; } // Kachel fehlt: anhalten
+		const voraus = u >= 0 ? vo : hi, stufe = voraus.y - this.pos.y;
+		const nase = welt.boden(nx + sin * Math.sign(u || 1) * (m.laenge / 2 + 0.2), nz + cos * Math.sign(u || 1) * (m.laenge / 2 + 0.2), this.pos.y, 60);
+		if (stufe > 0.7 || (nase && nase.y - this.pos.y > 1.1)) { stoss(); return; }
+		if (welt.blockiert) { // Hauswand oder Baum im Weg
+			const halb = m.laenge / 2 - 0.5;
+			for (const zl of [halb, 0, -halb]) {
+				const b = welt.blockiert(nx + sin * zl, nz + cos * zl, 0.6);
+				if (!b) continue;
+				if (b[2]?.laterne && welt.faelleLaterne) { welt.faelleLaterne(b, sin, cos); u *= 0.85; v *= 0.85; continue; }
+				stoss(); return;
+			}
+		}
+		this.richtung = neuRichtung; this.pos.x = nx; this.pos.z = nz; this._u = u; this.quer = v; this.gier = r; this.wh = wh; this.whv = whv;
+		// Schräglage: tan(Winkel) = Tempo × Gierrate / g. Im Stand 0 (Stütze), links positiv; die Gruppe dreht für „links hinlegen“ nach −z.
+		const lehnZiel = klemme(Math.atan2(u * r, G), -LENKEN.LEHN_MAX, LENKEN.LEHN_MAX);
+		this.lehn += (lehnZiel - this.lehn) * Math.min(1, dt * LENKEN.LEHN_FOLGE);
+		this.wank = -this.lehn;
+		// Lenkeinschlag des Vorderrads (für die Anzeige): langsam voller Einschlag, schnell nur ein kleiner Winkel passend zur Kurve
+		const ba2 = Math.abs(u), lenkZiel = ba2 < 1.5 ? lenk * 0.55 : klemme(Math.atan(L * r / ba2) * (u >= 0 ? 1 : -1), -0.55, 0.55);
+		this.lenkung += (lenkZiel - this.lenkung) * Math.min(1, dt * 10);
+		// Gelände: Höhe folgt, Nase hebt/senkt sich mit dem Hang (der Wheelie kommt in uebernimm dazu)
+		const zielY = (vo.y + hi.y) / 2, zielNick = Math.atan2(vo.y - hi.y, m.radstand);
+		const k = Math.min(1, dt * 9);
+		this.pos.y += (zielY - this.pos.y) * (zielY < this.pos.y ? Math.min(1, dt * 6) : k);
+		this.nick += (klemme(zielNick, -0.5, 0.5) - this.nick) * Math.min(1, dt * 6);
+		this.uebernimm();
+		this.dreheRaeder(dt);
+	}
+
+	// Reifenspur: nur das Hinterrad (Durchdrehen beim Anfahren, Hinterradbremse)
+	zeichneSpuren(spuren, mitRauch) {
+		const s = this.schlupfH, alt = this.spurAlt;
+		if (s < 0.2) { if (alt[2]) alt.fill(null); return; }
+		this.gruppe.updateMatrixWorld();
+		hilfV.set(0, 0.03, this.modell.zHinten).applyMatrix4(this.gruppe.matrixWorld);
+		alt[2] = spuren.strecke(alt[2], hilfV);
+		if (mitRauch && s > 0.5) spuren.rauch(hilfV, s);
+	}
+}
+const hilfV = new THREE.Vector3(), X_ACHSE = new THREE.Vector3(1, 0, 0), Y_ACHSE = new THREE.Vector3(0, 1, 0);

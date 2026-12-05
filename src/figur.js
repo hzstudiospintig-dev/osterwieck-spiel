@@ -21,7 +21,7 @@ const HUT_DECKT = ['cap', 'caprueck', 'muetze', 'bucket'];
 const zyl = (rOben, rUnten, hoch, material, seiten = 12) => new THREE.Mesh(new THREE.CylinderGeometry(rOben, rUnten, hoch, seiten), material);
 const kiste = (x, y, z, material) => new THREE.Mesh(new THREE.BoxGeometry(x, y, z), material);
 
-// Baut eine Figur nach der Auswahl. Rückgabe: { gruppe, bewege(dt, tempo), sitze, sitzeAuf, groesse, look }
+// Baut eine Figur nach der Auswahl. Rückgabe: { gruppe, bewege(dt, tempo), sitze, sitzeMoto, sitzeAuf, groesse, look }
 export function baueFigur(lookRoh) {
 	const look = pruefeLook(lookRoh);
 	const st = STATUR[look.statur], dick = st.dick, breit = st.breit;
@@ -244,8 +244,41 @@ export function baueFigur(lookRoh) {
 		innen.position.y = 0; innen.rotation.x = 0; ober.rotation.x = 0;
 		for (const a of arme) {
 			a.schulter.rotation.x = an ? (lenkt ? -1.1 : -0.4) : 0;
+			a.schulter.rotation.z = a.seite * 0.07; // Arme leicht abgespreizt (sitzeMoto spreizt weiter)
 			a.ellbogen.rotation.x = an ? (lenkt ? -0.4 : -1.0) : -0.12;
 		}
+	}
+
+	// Sitzhaltung auf einem Motorrad (Motocross): Beine angewinkelt, Füße auf den Rasten, Oberkörper nach vorn, Hände am Lenker.
+	// Ziele in Metern bei 1,80 m Körpergröße, von der Hüfte aus gemessen (z = nach vorn, y = nach oben):
+	// fuss = Fußrast, griff = Lenkergriff, vor = Neigung des Oberkörpers (rad). Die Gelenke rechnet ein Zwei-Knochen-Rechner aus.
+	// Rückgabe: Gelenkwinkel, nur zum Prüfen.
+	function sitzeMoto(an, z = {}) {
+		sitze(an, true);
+		if (!an) return null;
+		const fuss = z.fuss || { z: 0.1, y: -0.66 }, griff = z.griff || { z: 0.44, y: 0.16 }, vor = z.vor ?? 0.42, k = groesse / 1.8;
+		// Zwei Knochen (Längen a, b) erreichen einen Punkt (dz, dy) relativ zum Gelenk: Winkel des oberen Knochens aus der Senkrechten
+		// nach vorn (alpha) und Beugung im Zwischengelenk (beta). knieVor: Das Zwischengelenk zeigt nach vorn (Knie) bzw. nach hinten (Ellbogen).
+		const zweiKnochen = (a, b, dz, dy, knieVor) => {
+			const d = Math.min(Math.hypot(dz, dy), a + b - 0.002), psi = Math.atan2(dz, -dy);
+			const A = Math.acos(THREE.MathUtils.clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1));
+			const beta = Math.PI - Math.acos(THREE.MathUtils.clamp((a * a + b * b - d * d) / (2 * a * b), -1, 1));
+			return { alpha: knieVor ? psi + A : psi - A, beta };
+		};
+		for (const b of beine) {
+			const r = zweiKnochen(0.42, 0.5, fuss.z / k, fuss.y / k, true);
+			b.huefte.visible = true; b.huefte.rotation.x = -r.alpha; b.knie.rotation.x = r.beta; b.fuss.rotation.x = 0.35;
+		}
+		ober.rotation.x = vor;
+		// Schulter relativ zur Hüfte: 0,49 m über der Hüfte, mit dem Oberkörper nach vorn gedreht
+		const sy = 0.49 * Math.cos(vor), sz = 0.49 * Math.sin(vor);
+		for (const a of arme) {
+			const r = zweiKnochen(0.29, 0.305, griff.z / k - sz, griff.y / k - sy, false);
+			a.schulter.rotation.x = -r.alpha - vor; // der Oberkörper dreht die Schulter schon mit
+			a.schulter.rotation.z = a.seite * 0.3;
+			a.ellbogen.rotation.x = -r.beta;
+		}
+		return true;
 	}
 
 	// Sitzhaltung auf einer Bank, stufenlos: g = 0 (steht) bis 1 (sitzt). Oberschenkel gehen nach vorn in die Waagerechte,
@@ -261,7 +294,7 @@ export function baueFigur(lookRoh) {
 		innen.position.y = 0; innen.rotation.x = 0;
 	}
 
-	return { gruppe, bewege, sitze, sitzeAuf, groesse, look };
+	return { gruppe, bewege, sitze, sitzeMoto, sitzeAuf, groesse, look };
 }
 
 // Namensschild über dem Kopf (für Mitspieler).

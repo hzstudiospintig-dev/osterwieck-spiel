@@ -74,7 +74,7 @@ function kzBild(text) {
 	const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
 	return t;
 }
-const kennzeichen = text => new THREE.MeshBasicMaterial({ map: kzBild(text) });
+export const kennzeichen = text => new THREE.MeshBasicMaterial({ map: kzBild(text) });
 
 // Seitenprofil (z = vorn/hinten, y = hoch) zu einem Körper der Breite b aufziehen.
 export function profilKoerper(punkte, b, material, rund = 0.04) {
@@ -157,12 +157,13 @@ const hilf = new THREE.Vector3(), hilfQ = new THREE.Quaternion(), hilfQ2 = new T
 
 // Ein Auto in der Welt: Position, Richtung, Tempo und wer am Steuer sitzt.
 // id = feste Kennung im Netz (bleibt, solange es das Auto gibt) · opt.art = welches Auto aus FUHRPARK (Standard: id) ·
-// opt.kz = eigenes Kennzeichen (für geholte Autos) · opt.glanz = Klarlack
+// opt.kz = eigenes Kennzeichen (für geholte Autos) · opt.glanz = Klarlack · opt.spec + opt.baue = Datenblatt und Modellbauer eines Motorrads
 export class Auto {
 	constructor(id, scene, opt = {}) {
 		this.id = id; this.art = opt.art ?? id;
-		this.spec = opt.kz ? { ...FUHRPARK[this.art], kz: opt.kz } : FUHRPARK[this.art];
-		this.modell = baueAuto(this.spec, !!opt.glanz);
+		const basis = opt.spec || FUHRPARK[this.art]; // opt.spec/opt.baue: andere Fahrzeuge mit Auto-Schnittstelle (Motorrad, moto.js)
+		this.spec = opt.kz ? { ...basis, kz: opt.kz } : basis;
+		this.modell = (opt.baue || baueAuto)(this.spec, !!opt.glanz);
 		this.gruppe = this.modell.gruppe;
 		this.gruppe.rotation.order = 'YXZ';
 		this.gruppe.visible = false;

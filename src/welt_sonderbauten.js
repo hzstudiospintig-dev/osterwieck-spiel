@@ -24,6 +24,19 @@ function imVieleck(x, z, p) {
 // Umlaufsinn eines Vielecks (Vorzeichen der Fläche)
 function flaeche(p) { let a = 0; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) a += p[j] * p[i + 1] - p[i] * p[j + 1]; return a / 2; }
 
+// Datum des Spielers (Berliner Zeit) als [Monat, Tag]; Testschalter ?datum=24.12.2026 oder 2026-12-24 wie in tageszeit.js
+function spielDatum() {
+	const p = new URLSearchParams(location.search).get('datum') || '', e = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(p.trim()), d = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(p.trim());
+	if (e) return [+e[2], +e[1]]; if (d) return [+d[2], +d[3]];
+	const t = {}; for (const q of new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', month: 'numeric', day: 'numeric' }).formatToParts(new Date())) t[q.type] = +q.value;
+	return [t.month, t.day];
+}
+// Liegt [Monat, Tag] zwischen von und bis (einschließlich)? Auch über den Jahreswechsel (von 1.12. bis 6.1.).
+function imZeitraum(h, von, bis) {
+	const w = x => x[0] * 100 + x[1], x = w(h), a = w(von), z = w(bis);
+	return a <= z ? x >= a && x <= z : x >= a || x <= z;
+}
+
 // Sammelt Flächen: Ort, Richtung, Bildstelle, Farbe und Leuchtfarbe (rgb + Anteil des Schildbilds) je Ecke.
 class Bauer {
 	constructor() { this.pos = []; this.norm = []; this.uv = []; this.farbe = []; this.glut = []; this.idx = []; this.n = 0; this.c = new THREE.Color(); }
@@ -74,7 +87,9 @@ export class Sonderbauten {
 		} catch (e) { console.warn('Sonderbauten', e); return; }
 		const d = this.daten, K = this.welt.K;
 		this.aus = new Set(d.aus || []); this.anders = d.anders || {};
+		const heute = spielDatum();
 		for (const b of d.bauten || []) {
+			if (b.saison && !imZeitraum(heute, b.saison.von, b.saison.bis)) continue; // z. B. Weihnachtsbaum nur 1. Dezember bis 6. Januar
 			const k = Math.floor(b.x / K) + ',' + Math.floor(b.z / K);
 			if (!this.jeKachel.has(k)) this.jeKachel.set(k, []);
 			this.jeKachel.get(k).push(b);
