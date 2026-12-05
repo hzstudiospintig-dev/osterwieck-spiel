@@ -322,6 +322,7 @@ const grund = {
 		return g && p !== null && p > g.y ? { ...g, y: p } : g;
 	},
 	blockiert(x, z, r) { return welt.blockiert ? welt.blockiert(x, z, r) : null; },
+	faelleLaterne(s, sin, cos) { welt.faelleLaterne?.(s, sin, cos); },   // Laterne umfahren (welt_amt.js)
 };
 // Ohne Gastgeber (allein gestartet oder Verbindung weg) entscheidet jeder selbst über Sitzplätze.
 const allein = () => netz.istGastgeber || !netz.aktiv || getrennt;

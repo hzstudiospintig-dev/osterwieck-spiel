@@ -520,7 +520,7 @@ export class Welt {
 			}
 		}
 		const hier = this.kacheln.get(nr(Math.floor(x / this.K), Math.floor(z / this.K)));
-		if (hier) for (const s of hier.staemme) if (Math.abs(s[0] - x) < 1.5 && Math.abs(s[1] - z) < 1.5 && Math.hypot(s[0] - x, s[1] - z) < r + 0.3) return s;
+		if (hier) for (const s of hier.staemme) if (!s[2]?.um && Math.abs(s[0] - x) < 1.5 && Math.abs(s[1] - z) < 1.5 && Math.hypot(s[0] - x, s[1] - z) < r + 0.3) return s;
 		// Mauern (Stücke von 2 m, auch die der Nachbarkacheln: ein Stück kann über die Kachelgrenze reichen)
 		const ci = Math.floor(x / this.K), cj = Math.floor(z / this.K), weit = r + 0.15;
 		for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
@@ -1657,11 +1657,24 @@ export class Welt {
 		g.count = n; g.visible = n > 0; g.instanceMatrix.needsUpdate = true; if (g.instanceColor) g.instanceColor.needsUpdate = true;
 	}
 
+	// Laterne umfahren: kippt in Fahrtrichtung (sin, cos = Richtung des Autos) um den Fuß auf den Boden, Licht aus, kein Hindernis mehr.
+	// Gilt nur bei mir (nicht über das Netz); lädt die Kachel neu, steht sie wieder.
+	faelleLaterne(s, sin, cos) {
+		const info = s[2]; if (!info?.laterne || info.um) return; info.um = true;
+		const { t, n } = info; if (!t.masten) return;
+		const y = this.hoehe(s[0], s[1]), m = new THREE.Matrix4(), q = new THREE.Quaternion();
+		const achse = new THREE.Vector3(cos, 0, -sin).normalize();   // waagerecht, quer zur Fahrtrichtung
+		q.setFromAxisAngle(achse, Math.PI / 2 - 0.06);                 // fast flach, liegt auf dem Leuchtenkopf
+		m.compose(new THREE.Vector3(s[0], y + 0.12, s[1]), q, new THREE.Vector3(1, 1, 1));
+		t.masten.setMatrixAt(n, m); t.masten.instanceMatrix.needsUpdate = true; t.masten.computeBoundingSphere();
+		if (t.fleck) { t.fleck.setMatrixAt(n, new THREE.Matrix4().makeScale(0, 0, 0)); t.fleck.instanceMatrix.needsUpdate = true; }
+		if (t.schein) { const a = t.schein.geometry.attributes.position; a.setY(n, -9999); a.needsUpdate = true; }
+	}
 	// ---------- Laternen: Masten an den Standorten aus den Daten (Licht kommt später von anderer Stelle) ----------
 	baueLaternen(t) {
 		const l = t.laternen; if (!l || !l.length) return;
 		const mast = new THREE.InstancedMesh(this.S.laterneGeo, this.S.laterne, l.length), m = new THREE.Matrix4();
-		l.forEach((p, n) => { m.makeTranslation(p[0], this.hoehe(p[0], p[2]) - 0.05, p[2]); mast.setMatrixAt(n, m); t.staemme.push([p[0], p[2]]); });
+		l.forEach((p, n) => { m.makeTranslation(p[0], this.hoehe(p[0], p[2]) - 0.05, p[2]); mast.setMatrixAt(n, m); t.staemme.push([p[0], p[2], { laterne: true, t, n }]); }); // 3. Wert: Laterne (kann umgefahren werden)
 		mast.castShadow = false; mast.receiveShadow = true; mast.computeBoundingSphere();
 		t.masten = mast; this.ziel.add(mast);
 		// Nachtlicht: Lichtkreis am Boden (der Geländeneigung angepasst) und Leuchtpunkt am Kopf

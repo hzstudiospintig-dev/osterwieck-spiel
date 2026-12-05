@@ -323,7 +323,13 @@ export class Auto {
 		// Hauswand oder Baum im Weg? (nur in der Welt mit Hausgrundrissen)
 		if (welt.blockiert) {
 			const halb = m.laenge / 2 - 0.55;
-			for (const zl of [halb, 0, -halb]) if (welt.blockiert(nx + sin * zl, nz + cos * zl, 0.95)) { stoss(); return; }
+			for (const zl of [halb, 0, -halb]) {
+				const b = welt.blockiert(nx + sin * zl, nz + cos * zl, 0.95);
+				if (!b) continue;
+				// Laterne: fällt um, das Auto verliert nur etwas Tempo (Ole 05.12.); alles andere stoppt wie bisher
+				if (b[2]?.laterne && welt.faelleLaterne) { welt.faelleLaterne(b, sin, cos); u *= 0.85; v *= 0.85; continue; }
+				stoss(); return;
+			}
 		}
 		this.richtung = neuRichtung; this.pos.x = nx; this.pos.z = nz; this._u = u; this.quer = v; this.gier = r;
 		const zielY = (vl.y + vr.y + hl.y + hr.y) / 4;
@@ -497,7 +503,7 @@ export class Auto {
 		const hoehe = (zL, xL) => welt.boden(nx + sin * zL + cos * xL, nz + cos * zL - sin * xL, this.pos.y, 60);
 		const vl = hoehe(m.zVorn, m.spur), vr = hoehe(m.zVorn, -m.spur), hl = hoehe(m.zHinten, m.spur), hr = hoehe(m.zHinten, -m.spur);
 		let frei = vl && vr && hl && hr && Math.max(vl.y, vr.y, hl.y, hr.y) - this.pos.y < 0.7;
-		if (frei && welt.blockiert) { const halb = m.laenge / 2 - 0.55; for (const zl of [halb, 0, -halb]) if (welt.blockiert(nx + sin * zl, nz + cos * zl, 0.95)) { frei = false; break; } }
+		if (frei && welt.blockiert) { const halb = m.laenge / 2 - 0.55; for (const zl of [halb, 0, -halb]) { const b = welt.blockiert(nx + sin * zl, nz + cos * zl, 0.95); if (b && b[2]?.laterne && welt.faelleLaterne) { welt.faelleLaterne(b, Math.sin(Math.atan2(this.sx, this.sz)), Math.cos(Math.atan2(this.sx, this.sz))); continue; } if (b) { frei = false; break; } } }
 		if (!frei) { this.sx *= -0.2; this.sz *= -0.2; this.sg *= -0.2; return true; } // Wand, Baum, Kante: abprallen
 		this.pos.x = nx; this.pos.z = nz; this.richtung = nr;
 		const k = Math.min(1, dt * 8);
