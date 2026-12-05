@@ -82,7 +82,7 @@ const OBEN = new THREE.Vector3(0, 1, 0);
 
 const nr = (i, j) => (i + 512) * 1024 + (j + 512); // Kachel-Nummer aus Spalte und Zeile
 const FAHR = ['secondary', 'tertiary', 'primary', 'residential', 'living_street', 'unclassified'];
-const LATERNE_HOCH = 4.9; // Höhe des Leuchtenkopfs über dem Boden
+const LATERNE_HOCH = 3.9; // Höhe des Leuchtenkopfs über dem Boden (Altstadtlaterne real ca. 4–4,5 m gesamt, Kopf + 0,5 m)
 const PLATTENWEG = { breit: 3.9, spur: 1.1, luecke: 0.7 }; // Plattenweg quer: Rand 0,5 · Spur 1,1 · Gras 0,7 · Spur 1,1 · Rand 0,5 m
 
 // Was je Qualitätsstufe dazukommt: baumNah = Umkreis mit echten Baummodellen (dahinter flache Baumbilder),
@@ -1093,7 +1093,7 @@ export class Welt {
 			for (const w of h.w) {
 				const ox = w.o[0], oz = w.o[1], rx = w.r[0], rz = w.r[1], nx = w.n[0], nz = w.n[1];
 				const hoch = Math.max(0.1, w.e - w.u), breit = Math.max(0.01, w.b);
-				const stock = Math.max(1, Math.round(hoch / 2.75)), stockH = hoch / stock;
+				let stock = Math.max(1, Math.round(hoch / 2.75)); while (stock > 1 && hoch / stock < 2.5) stock--; const stockH = hoch / stock; // nie niedriger als 2,5 m je Geschoss (sonst winzige Fenster, Figur wirkt riesig)
 				const kacheln = Math.max(1, Math.round(breit / 4.8));
 				const basis = ziel.n, mass = ziel === klinker ? 2.0 : ziel === bretter ? 1.6 : 2.5;
 				for (let i = 0; i < w.p.length; i += 2) {
