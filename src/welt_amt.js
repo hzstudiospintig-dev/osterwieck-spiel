@@ -1135,6 +1135,10 @@ export class Welt {
 					const p = (u, y) => putz.ecke(ox + rx * u + nx * 0.02, y0 + y, oz + rz * u + nz * 0.02, nx, 0, nz, u / 2, y / 2, sf);
 					putz.viereck(p(breit, -1.5), p(0, -1.5), p(0, 0.45), p(breit, 0.45));
 				}
+				if (w.oe) { // gemessene Fenster, Türen, Tore dieser Wand (aus eigenen Fahrtbildern, werkzeug/fahrvideo_seg.py): [Mitte, Unterkante, Breite, Höhe, Art 0/1/2]
+					for (const [u, yu, b, hh, art] of w.oe) feld(u, yu, b, hh, art === 0 ? (istFach ? 1 : 0) : art === 2 ? 1 : 0, art === 0 ? 0 : 1);
+					continue;
+				}
 				if (kirche) { // hohe, schmale Fenster in einer Reihe
 					const plaetze = Math.max(1, Math.round(breit / 4.5));
 					for (let k = 0; k < plaetze; k++) feld((k + 0.5) * breit / plaetze, Math.min(2.2, hoch * 0.25), 1.0, Math.min(4.2, hoch * 0.5), 0, 0);
@@ -1343,7 +1347,7 @@ export class Welt {
 		for (const w of d.wege) if (w.k === 'steps') treppen.push([w.p[0], w.p[1]], [w.p[w.p.length - 2], w.p[w.p.length - 1]]);
 		for (const zn of d.zaeune) {
 			if (zn.k === 'hedge') continue;
-			const wand = zn.k === 'wall', [b, hh, farbe] = wand ? [0.3, 1.6, F(0xa8a39a)] : [0.07, 1.2, F(0x6a5a48)];
+			const wand = zn.k === 'wall', [b, hh0, farbe] = wand ? [0.3, 1.6, F(0xa8a39a)] : [0.07, 1.2, F(0x6a5a48)], hh = zn.h ? Math.min(zn.h, wand ? 3 : 2.4) : hh0; // zn.h = gemessene Höhe (Fahrtbilder)
 			for (let i = 0; i < zn.p.length - 2; i += 2) {
 				const x0 = zn.p[i], z0 = zn.p[i + 1], l = Math.hypot(zn.p[i + 2] - x0, zn.p[i + 3] - z0) || 1, ux = (zn.p[i + 2] - x0) / l, uz = (zn.p[i + 3] - z0) / l;
 				const qx = -uz * b / 2, qz = ux * b / 2;
@@ -1544,7 +1548,7 @@ export class Welt {
 			if (zn.k !== 'hedge') continue;
 			for (let i = 0; i < zn.p.length - 2; i += 2) {
 				const ax = zn.p[i], az = zn.p[i + 1], dx = zn.p[i + 2] - ax, dz = zn.p[i + 3] - az, l = Math.hypot(dx, dz), teile = Math.max(1, Math.round(l / 2));
-				for (let k = 0; k < teile; k++) st.push([ax + dx * (k + 0.5) / teile, az + dz * (k + 0.5) / teile, 1.3, 3, Math.atan2(dz, dx)]);
+				for (let k = 0; k < teile; k++) st.push([ax + dx * (k + 0.5) / teile, az + dz * (k + 0.5) / teile, zn.h ? Math.min(zn.h, 3.2) : 1.3, 3, Math.atan2(dz, dx)]);
 			}
 		}
 		if (st.length) {
