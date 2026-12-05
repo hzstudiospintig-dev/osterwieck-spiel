@@ -77,7 +77,8 @@ let wartende = [];                  // Beitritte, die ankamen, bevor die Welt st
 let einstiegWunsch = -1, einstiegZeit = 0;
 let spawnWunsch = 0;                // wann ich zuletzt ein Fahrzeug mit „direkt einsteigen“ beim Gastgeber bestellt habe (ms)
 let dauerTipp = '';
-const kam = { gier: 0, neig: 0.3, abstand: 4.2, versatz: 0, mausZeit: 0, zoom: 1, modus: 'fuss', zoomJe: { fuss: 1, auto: 1, heli: 1 } };
+// ego = Ego-Sicht (aus den Augen der Figur) im jetzigen Modus; egoJe merkt sie getrennt für zu Fuß, Auto und Heli
+const kam = { gier: 0, neig: 0.3, abstand: 4.2, versatz: 0, mausZeit: 0, zoom: 1, modus: 'fuss', zoomJe: { fuss: 1, auto: 1, heli: 1 }, ego: false, egoJe: { fuss: false, auto: false, heli: false }, egoVersteckt: false };
 // Kamera-Stufen wie in GTA (Controller: Ansicht/Share/Touchpad kurz · Tastatur: C): Name und Zoom-Faktor auf den Grundabstand
 // (zu Fuß 4,2 m · Auto 9 m · Hubschrauber 17 m). Zu Fuß, im Auto und im Heli merkt sich das Spiel den Zoom getrennt (kam.zoomJe).
 const KAM_STUFEN = {
@@ -88,13 +89,20 @@ const KAM_STUFEN = {
 // Zu Fuß / Auto / Heli gewechselt? Dann den Zoom des alten Modus merken und den des neuen holen.
 function gleicheKamModus() {
 	const a = fz(ich.imAuto), m = a ? (a.istHeli ? 'heli' : 'auto') : 'fuss';
-	if (m !== kam.modus) { kam.zoomJe[kam.modus] = kam.zoom; kam.zoom = kam.zoomJe[m]; kam.modus = m; }
+	if (m !== kam.modus) {
+		kam.zoomJe[kam.modus] = kam.zoom; kam.zoom = kam.zoomJe[m];
+		kam.egoJe[kam.modus] = kam.ego; kam.ego = kam.egoJe[m]; kam.modus = m;
+	}
 }
-// Nächste feste Stufe: die erste, die weiter weg ist als der jetzige Zoom (auch nach Mausrad/Steuerkreuz), nach der letzten wieder die erste.
+// Nächste feste Stufe: die erste, die weiter weg ist als der jetzige Zoom (auch nach Mausrad/Steuerkreuz).
+// Nach der weitesten Stufe kommt die Ego-Sicht, danach wieder die erste Stufe.
 function naechsteKamStufe() {
 	if (zustand !== 'spiel' || tuning.offen || auswahl.offen) return;
 	gleicheKamModus();
-	const liste = KAM_STUFEN[kam.modus], s = liste.find(e => e[1] > kam.zoom * 1.02) || liste[0];
+	const liste = KAM_STUFEN[kam.modus];
+	if (kam.ego) { kam.ego = false; kam.zoom = liste[0][1]; kurzTipp('Kamera: ' + liste[0][0], 1500); return; }
+	const s = liste.find(e => e[1] > kam.zoom * 1.02);
+	if (!s) { kam.ego = true; kam.neig = 0.3; kurzTipp('Kamera: Ego-Sicht', 1500); return; }
 	kam.zoom = s[1]; kurzTipp('Kamera: ' + s[0], 1500);
 }
 const tasten = new Set();
@@ -165,6 +173,9 @@ canvas.addEventListener('contextmenu', e => e.preventDefault());
 // Mausrad: Kamera näher oder weiter weg. Weiter weg = die Häuser sind besser zu erkennen.
 canvas.addEventListener('wheel', e => {
 	e.preventDefault();
+	// Ganz nah ran und weiter rein = Ego-Sicht; aus der Ego-Sicht wieder raus mit „weiter weg“
+	if (kam.ego) { if (e.deltaY > 0) kam.ego = false; return; }
+	if (e.deltaY < 0 && kam.zoom <= 0.61) { kam.ego = true; kam.neig = 0.3; return; }
 	kam.zoom = THREE.MathUtils.clamp(kam.zoom * (e.deltaY > 0 ? 1.15 : 1 / 1.15), 0.6, 14);
 }, { passive: false });
 function dreheKamera(dx, dy) {
@@ -875,7 +886,7 @@ function fuehreKamera(dt, jetzt) {
 	let soll;
 	gleicheKamModus();
 	const a = fz(ich.imAuto);
-	if (tuning.offen && a && !a.istHeli) { tuning.kamera(camera, a, dt, jetzt); return; } // Tuning-Menü offen: Vorschau-Kamera aus tuning.js
+	if (tuning.offen && a && !a.istHeli) { zeigeIchFigur(); tuning.kamera(camera, a, dt, jetzt); return; } // Tuning-Menü offen: Vorschau-Kamera aus tuning.js
 	if (a) {
 		// Am Steuer dreht die Kamera von selbst wieder nach hinten; Mitfahrer sehen sich frei um.
 		if (ich.sitz === 0 && jetzt - kam.mausZeit > 1500 && Math.abs(a.tempo) > 1.5) kam.versatz *= 1 - Math.min(1, dt * 2.5);
@@ -890,6 +901,8 @@ function fuehreKamera(dt, jetzt) {
 		kam.gier += (taste('ArrowLeft') - taste('ArrowRight')) * dt * 1.8;
 		kam.neig = THREE.MathUtils.clamp(kam.neig + (taste('ArrowUp') - taste('ArrowDown')) * dt, -0.12, 1.35);
 	}
+	if (kam.ego && ich.figur && !ich.bank) { egoKamera(a); return; }
+	zeigeIchFigur();
 	const cn = Math.cos(kam.neig);
 	kRicht.set(-Math.sin(kam.gier) * cn, Math.sin(kam.neig), -Math.cos(kam.gier) * cn);
 	// Sicht frei? Entlang der Linie zur Kamera prüfen, ob Gelände im Weg ist.
@@ -903,6 +916,31 @@ function fuehreKamera(dt, jetzt) {
 	camera.position.copy(kZiel).addScaledVector(kRicht, kam.abstand);
 	if (wackel > 0.003) { camera.position.x += (Math.random() - 0.5) * wackel; camera.position.y += (Math.random() - 0.5) * wackel; wackel *= Math.max(0, 1 - dt * 7); } // Rumms nach einem Zusammenstoß
 	camera.lookAt(kZiel);
+	if (camera.near !== 0.4) { camera.near = 0.4; camera.updateProjectionMatrix(); }
+}
+
+// Ego-Sicht: Kamera in Augenhöhe der eigenen Figur (zu Fuß) bzw. auf ihrem Sitz (Auto, Heli); die eigene Figur wird ausgeblendet.
+// Blickrichtung = Kamera-Gier (folgt im Auto der Fahrtrichtung, Maus/Stick schauen sich um), Neigung 0,3 = geradeaus.
+const egoAuge = new V3();
+function egoKamera(a) {
+	if (a) {
+		const o = a.sitze[ich.sitz] || a.sitze[0];
+		egoAuge.set(o.x, a.sitzY + 0.43 * ich.figur.groesse, o.z);
+		a.gruppe.localToWorld(egoAuge);
+	} else egoAuge.set(ich.pos.x, ich.pos.y + ich.figur.groesse * 0.93, ich.pos.z);
+	ich.figur.gruppe.visible = false; kam.egoVersteckt = true; // jedes Bild, andere Stellen schalten sie sonst wieder an
+	const hoch = THREE.MathUtils.clamp(0.3 - kam.neig, -1.2, 1.2), cn = Math.cos(hoch);
+	camera.position.copy(egoAuge);
+	if (wackel > 0.003) { camera.position.y += (Math.random() - 0.5) * wackel * 0.3; wackel *= 0.9; }
+	kZiel.set(egoAuge.x + Math.sin(kam.gier) * cn, egoAuge.y + Math.sin(hoch), egoAuge.z + Math.cos(kam.gier) * cn);
+	camera.lookAt(kZiel);
+	if (camera.near !== 0.15) { camera.near = 0.15; camera.updateProjectionMatrix(); } // nah genug für Lenkrad und Armaturen
+}
+// Eigene Figur wieder zeigen, wenn die Ego-Sicht sie versteckt hatte.
+function zeigeIchFigur() {
+	if (!kam.egoVersteckt) return;
+	kam.egoVersteckt = false;
+	if (ich.figur) ich.figur.gruppe.visible = true;
 }
 
 // ---------- Mitspieler ----------
