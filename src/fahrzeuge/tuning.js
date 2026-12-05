@@ -31,7 +31,7 @@ export const TIEFER = [0, 0.03, 0.055];   // Meter
 const TIEFER_NAME = ['Serie', '−30 mm', '−55 mm'];
 const SERIE = { l: -1, m: 0, f: -1, g: 1, h: 0, s: 0, n: 0, k: '' };
 // Fertige Kennzeichen zum Durchschalten (Controller, Pfeiltasten); frei tippen geht im Textfeld
-const KZ_LISTE = ['', 'HZ OW 1', 'OW TUNE', 'HZ GTA 6', 'DRIFT', 'OLE 1', 'HZ RACE', 'OW 2026', 'TIEF'];
+const KZ_LISTE = ['', 'HZ OW 1', 'OW TUNE', 'HZ GTA 6', 'DRIFT', 'HZ RACE', 'OW 2026', 'TIEF'];
 
 // Kennzeichen: fiktiv, höchstens 8 Zeichen, nur Buchstaben, Ziffern, Leerzeichen und Bindestrich.
 // Gesperrt sind Kürzel, die es auch auf echten Kennzeichen nicht gibt, und Schimpfwörter. Gesperrt → '' (= Serie).
