@@ -1,4 +1,4 @@
-// Die Fahrzeuge: sechs Pkw nach der Wunschliste (04.12.2026), ohne Markenlogos, im Code gebaut.
+// Die Fahrzeuge: acht Pkw nach der Wunschliste (04./05.12.2026), ohne Markenlogos, im Code gebaut.
 // Die Formen stehen in fahrzeuge/modelle.js, der Baukasten in fahrzeuge/karosserie.js. Fahrtrichtung ist +Z.
 // Hier: Fuhrpark, Kennzeichen, Fahrzeuglicht und das Fahrverhalten.
 import * as THREE from 'three';
@@ -6,13 +6,20 @@ import { baueKarosserie, setzeSpiegelung, tuneKarosserie, raeumeTuning } from '.
 import { MODELLE } from './fahrzeuge/modelle.js';
 import { pruefeTuning, tuningWerte } from './fahrzeuge/tuning.js';
 
-// Die sechs Autos im Spiel: Modell, Lackfarbe, Kennzeichen (HZ = Landkreis Harz). Die Reihenfolge ist bei allen
+// Die acht Autos im Spiel: Modell, Lackfarbe, Kennzeichen (HZ = Landkreis Harz). Die Reihenfolge ist bei allen
 // Spielern gleich (sie ist die „Art“ eines Autos im Netz und im Fahrzeug-Menü) – nur hinten anfügen, nie umsortieren.
 // Jedes Auto steht einmal fest in der Welt (Kennung = Platz in dieser Liste); weitere holt man sich per Fahrzeug-Menü.
 // antrieb = Grundcharakter (siehe ANTRIEB unten), fahr = Abweichungen davon für dieses Auto.
 // technik = Datenblatt der gewählten Motorisierung (seit 04.12.2026 fahren die Autos wie die echten): kw = Leistung,
 // kg = Leergewicht, vmax = Höchstgeschwindigkeit in km/h (abgeregelt: elektronisch begrenzt), null100 = Sekunden
 // von 0 auf 100 km/h, cwA = Luftwiderstand (cw-Wert mal Stirnfläche in m²). Daraus rechnet stimmeAb() die Zugkraft.
+// ort = fester Stellplatz in der Welt { x, y, z, grad: Fahrtrichtung, nick, wank } statt eines Platzes am Start
+// (Hof Rimbeck; y/nick/wank sind dort am Boden gemessen, weil die Kachel beim Spielstart noch nicht geladen ist).
+// Stellplätze auf dem Hof Rimbeck (West, An der Stimmecke): kleiner Wagen vor dem Unterstand, Kompakter am Ende der Zufahrt
+const HOF_RIMBECK = [
+	{ x: -5897.74, y: -17.173, z: -3134.77, grad: -22.6, nick: 0.0152, wank: 0.0111 },
+	{ x: -5901.28, y: -17.232, z: -3138.65, grad: 104.68, nick: -0.0068, wank: -0.0049 },
+];
 const GOLF_TECHNIK = { motor: '1.4 TSI, 110 kW (150 PS), Frontantrieb, 6-Gang', kw: 110, kg: 1270, vmax: 216, null100: 8.2, cwA: 0.61 };
 export const FUHRPARK = [
 	{ modell: 'golf7', typ: 'kompakt', farbe: 0x666b72, metallic: true, name: 'Golf 7 R-Line grau', kz: 'HZ OW 101', antrieb: 'front', fahr: { traege: 0.95 }, technik: GOLF_TECHNIK },
@@ -21,6 +28,11 @@ export const FUHRPARK = [
 	{ modell: 'passatb7', typ: 'kombi', farbe: 0x0e0f11, metallic: true, name: 'Passat Variant schwarz', kz: 'HZ OW 104', antrieb: 'front', fahr: { traege: 1.2 }, technik: { motor: '2.0 TDI, 103 kW (140 PS), Frontantrieb, 6-Gang', kw: 103, kg: 1571, vmax: 210, null100: 10.0, cwA: 0.68 } },
 	{ modell: 'a4allroad', typ: 'kombi', farbe: 0x7e858a, metallic: false, name: 'A4 Allroad nardograu', kz: 'HZ OW 105', antrieb: 'allrad', fahr: {}, technik: { motor: '45 TFSI quattro, 195 kW (265 PS), Allrad, 7-Gang S tronic', kw: 195, kg: 1725, vmax: 250, abgeregelt: true, null100: 6.0, cwA: 0.75 } },
 	{ modell: 'golf7', typ: 'kompakt', farbe: 0xa81c17, metallic: false, name: 'Golf 7 R-Line rot', kz: 'HZ OW 106', antrieb: 'front', fahr: { traege: 0.95 }, technik: GOLF_TECHNIK },
+	// Hof Rimbeck (05.12.2026): zwei weiße Autos, stehen fest auf dem Hof. Datenblatt-Werte aus dem Gedächtnis (nicht nachgeschlagen).
+	{ modell: 'citigo', typ: 'kleinstwagen', farbe: 0xeeefee, metallic: false, name: 'Citigo weiß', kz: 'HZ OW 107', antrieb: 'front', fahr: { traege: 0.85 }, ort: HOF_RIMBECK[0],
+		technik: { motor: '1.0 MPI, 44 kW (60 PS), Frontantrieb, 5-Gang', kw: 44, kg: 929, vmax: 160, null100: 14.4, cwA: 0.66 } },
+	{ modell: 'golf8', typ: 'kompakt', farbe: 0xf0f1f1, metallic: false, name: 'Golf 8 R-Line weiß', kz: 'HZ OW 108', antrieb: 'front', fahr: { traege: 0.95 }, ort: HOF_RIMBECK[1],
+		technik: { motor: '1.5 eTSI, 110 kW (150 PS), Frontantrieb, 7-Gang DSG', kw: 110, kg: 1380, vmax: 224, null100: 8.5, cwA: 0.61 } },
 ];
 
 // Fahrcharakter je Antriebsart. zug = so viel Beschleunigung (m/s²) bringen die Antriebsräder höchstens auf die Straße ·
@@ -195,6 +207,15 @@ export class Auto {
 	stelle(x, y, z, richtung = 0) {
 		this.pos.set(x, y, z); this.richtung = richtung; this.tempo = 0; this.nick = 0; this.wank = 0;
 		this.zielPos = null; this.uebernimm(); this.gruppe.visible = true;
+	}
+
+	// Auf den festen Stellplatz (spec.ort) stellen. Höhe und Neigung stehen im Stellplatz (dort am Boden gemessen):
+	// Die Kachel ist beim Spielstart meist noch nicht geladen, das grobe Gelände wäre zu ungenau.
+	stelleHeim(welt) {
+		const o = this.spec.ort; if (!o) return false;
+		this.stelle(o.x, o.y || welt.boden(o.x, o.z, 0, 3000)?.y || 0, o.z, o.grad * Math.PI / 180);
+		this.nick = o.nick || 0; this.wank = o.wank || 0; this.uebernimm();
+		return true;
 	}
 
 	uebernimm() {

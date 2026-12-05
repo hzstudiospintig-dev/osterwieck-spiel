@@ -97,6 +97,24 @@ const FEINHEIT = {
 	hoch: { baumNah: 80, baumZahl: 220, gras: 30, grasZahl: 3200, fein: 120, korn: 75, busch: 380, buschNah: 45, buschZahl: 480, autoNah: 110, autoZahl: 120, autoWeit: 600 },
 };
 
+// Kann der Browser Bilder abseits des Hauptablaufs entpacken und dabei gleich wenden (createImageBitmap mit
+// imageOrientation „flipY“)? Wird einmal an einem 1 × 2 Bildpunkte großen Muster geprüft – sonst lägen die Bodenbilder kopfüber.
+function pruefeBitmap() {
+	if (typeof createImageBitmap !== 'function') return Promise.resolve(false);
+	try {
+		const c = document.createElement('canvas'); c.width = 1; c.height = 2;
+		const x = c.getContext('2d'); x.fillStyle = '#ff0000'; x.fillRect(0, 0, 1, 1); x.fillStyle = '#0000ff'; x.fillRect(0, 1, 1, 1);
+		return createImageBitmap(c, { imageOrientation: 'flipY' }).then(b => {
+			const e = document.createElement('canvas'); e.width = 1; e.height = 2;
+			const y = e.getContext('2d'); y.drawImage(b, 0, 0); b.close?.();
+			const oben = y.getImageData(0, 0, 1, 1).data;
+			return oben[2] > 200 && oben[0] < 50; // oben liegt jetzt das Blau von unten
+		}).catch(() => false);
+	} catch (e) { return Promise.resolve(false); }
+}
+// Bodenbild freigeben (Oberfläche und – bei entpackten Bildern – den Bildspeicher)
+function entsorgeBild(bild) { if (!bild) return; bild.dispose(); bild.image?.close?.(); }
+
 let aktuelleWelt = null;
 // Für eine spätere Tageszeit-Steuerung: die Lichtquellen und alles, was am Himmel hängt.
 // sonne (DirectionalLight), himmelLicht (HemisphereLight), himmel (Sky-Gitter), nebel (scene.fog),
@@ -163,7 +181,12 @@ export class Welt {
 		this.geladen = false; this.echteSchatten = true; this.radius = 430;
 		this.h0 = 0; this.K = 250; this.zellen = new Map();
 		this.kacheln = new Map();      // Kachel-Nummer → { i, j, zustand, gruppe, h, staemme, wege, zellen, … }
-		this.bauSchlange = [];         // geladene Kacheln, die noch gebaut werden müssen (eine pro Bild)
+		this.bauSchlange = [];         // geladene Kacheln, die noch gebaut werden müssen (in Schritten, mit Zeitbudget je Bild)
+		this.bau = null;               // die Kachel, die gerade gebaut wird: { t, schritt }
+		this.wunsch = [];              // fehlende Kacheln, dringendste zuerst (aus pflege(), abgearbeitet von pumpe())
+		this.tempo = { x: 0, z: 0, px: 0, pz: 0, zeit: 0 };   // geglättete Geschwindigkeit der Kamera in m/s (fürs Vorausladen)
+		this.vor = { x: 0, z: 0, dx: 0, dz: 0 };             // Strecke Kamera → Ort in wenigen Sekunden (Vorhalt)
+		this.halte = null;             // Kachel [i, j], deren 3 × 3 Umgebung bis zum Verteilen der Autos geladen bleibt (Start an der Aral)
 		this.unterwegs = 0; this.weit = 650; this.fein = true; this.letztePflege = 0;
 		this.ziel = scene; this.akt = null;
 		this._ziel = new THREE.Vector3();
@@ -201,6 +224,10 @@ export class Welt {
 		this.baueFernland();
 		// die Kacheln rund um die Mitte müssen stehen, bevor es losgeht
 		const S = START; this.start = START;
+		// Die neun Kacheln um den Start bleiben geladen, bis das Spiel die Autos verteilt hat (stellplaetze()). Sonst baut
+		// pflege() sie auf den Stufen minimal/niedrig wieder ab, solange die Ladekamera über der Stadtmitte steht – die
+		// festen Autos landeten dann 150–250 m östlich der Aral, wo noch Kacheln standen.
+		this.halte = [Math.floor(S.x / this.K), Math.floor(S.z / this.K)]; this.halteBis = performance.now() + 180000;
 		this.pflege(S.x, S.z, true);
 		await new Promise(fertig => { const warte = () => { this.pflege(S.x, S.z, true); this.baueNaechste(); if (this.bereit(S.x, S.z)) fertig(); else setTimeout(warte, 30); }; warte(); });
 		this.geladen = true;
@@ -210,7 +237,8 @@ export class Welt {
 	update() {
 		if (!this.sonne || !this.index) return;
 		const kam = this.camera.position;
-		// Kacheln rund um die Kamera nachladen, weit entfernte wieder abbauen
+		// Kacheln rund um die Kamera nachladen (in Fahrtrichtung voraus), weit entfernte wieder abbauen
+		this.merkeTempo(kam);
 		this.pflege(kam.x, kam.z);
 		this.baueNaechste();
 		this.U.kam.value.copy(kam);
@@ -284,24 +312,48 @@ export class Welt {
 		const d = this.abstand(t, px, pz);
 		return d < this.Q.fein ? 1 : d < 320 ? 2 : 4;
 	}
+	// Geglättete Geschwindigkeit der Kamera. Sprünge (Spielstart, zurück zum Start, Fahrzeug geholt) zählen nicht als Tempo.
+	merkeTempo(kam) {
+		const T = this.tempo, jetzt = performance.now(), dt = (jetzt - T.zeit) / 1000;
+		if (T.zeit && dt > 0.004 && dt < 0.6) {
+			const vx = (kam.x - T.px) / dt, vz = (kam.z - T.pz) / dt;
+			if (Math.hypot(vx, vz) > 140) T.x = T.z = 0;
+			else { const f = Math.min(1, dt * 4); T.x += (vx - T.x) * f; T.z += (vz - T.z) * f; }
+		} else if (dt >= 0.6) T.x = T.z = 0;
+		T.px = kam.x; T.pz = kam.z; T.zeit = jetzt;
+	}
+	// Abstand einer Stelle zur Vorhalt-Strecke (Kamera → Ort in 3 Sekunden). Im Stand und zu Fuß ist das der Abstand zur Kamera.
+	abstandVor(x, z) {
+		const V = this.vor, l2 = V.dx * V.dx + V.dz * V.dz;
+		const f = l2 ? THREE.MathUtils.clamp(((x - V.x) * V.dx + (z - V.z) * V.dz) / l2, 0, 1) : 0;
+		return Math.hypot(x - V.x - V.dx * f, z - V.z - V.dz * f);
+	}
 	pflege(px, pz, sofort = false) {
-		const jetzt = performance.now();
-		if (!sofort && jetzt - this.letztePflege < 300) return;
+		const jetzt = performance.now(), T = this.tempo, v = Math.hypot(T.x, T.z);
+		// schnell unterwegs (ab 72 km/h): öfter nachsehen, damit die Wunschliste zur Fahrt passt
+		if (!sofort && jetzt - this.letztePflege < (v > 20 ? 120 : 300)) return;
 		this.letztePflege = jetzt;
-		const K = this.K, ci = Math.floor(px / K), cj = Math.floor(pz / K), reich = Math.ceil(this.weit / K);
+		// Vorhalt: ab 30 km/h wird der Ort in 3 Sekunden mit versorgt (höchstens 40 % der Sichtweite voraus)
+		const lv = v < 8 ? 0 : Math.min(v * 3, this.weit * 0.4), V = this.vor;
+		V.x = px; V.z = pz; V.dx = lv ? T.x / v * lv : 0; V.dz = lv ? T.z / v * lv : 0;
+		const K = this.K, ci = Math.floor(px / K), cj = Math.floor(pz / K), reich = Math.ceil((this.weit + lv) / K);
+		if (this.halte && jetzt > this.halteBis) this.halte = null;
+		const H = this.halte, gehalten = (i, j) => H && Math.abs(i - H[0]) <= 1 && Math.abs(j - H[1]) <= 1;
 		const wunsch = [];
 		for (let i = ci - reich; i <= ci + reich; i++) for (let j = cj - reich; j <= cj + reich; j++) {
-			if (!this.gibtEs(i, j)) continue;
-			const d = Math.hypot((i + 0.5) * K - px, (j + 0.5) * K - pz);
+			if (!this.gibtEs(i, j) || this.kacheln.has(nr(i, j))) continue;
+			const mx = (i + 0.5) * K, mz = (j + 0.5) * K, d = this.abstandVor(mx, mz);
 			// die Kachel unter der Kamera und ihre acht Nachbarn immer (sonst startet die kleinste Sichtweite nie: bereit() wartet auf sie)
-			if ((d <= this.weit + K * 0.5 || (Math.abs(i - ci) <= 1 && Math.abs(j - cj) <= 1)) && !this.kacheln.has(nr(i, j))) wunsch.push({ i, j, d });
+			// Reihenfolge: nah an der Fahrstrecke zuerst, bei gleichem Abstand die nähere zur Kamera
+			if (d <= this.weit + K * 0.5 || (Math.abs(i - ci) <= 1 && Math.abs(j - cj) <= 1)) wunsch.push({ i, j, d: d + 0.25 * Math.hypot(mx - px, mz - pz) });
 		}
+		if (H) for (let i = H[0] - 1; i <= H[0] + 1; i++) for (let j = H[1] - 1; j <= H[1] + 1; j++) if (this.gibtEs(i, j) && !this.kacheln.has(nr(i, j))) wunsch.push({ i, j, d: 0 });
 		wunsch.sort((a, b) => a.d - b.d);
-		for (const w of wunsch) { if (this.unterwegs >= 4) break; this.hole(w.i, w.j); }
+		this.wunsch = wunsch; this.pumpe();
 		let umgebaut = false;
 		for (const t of [...this.kacheln.values()]) {
 			if (t.zustand !== 'da') continue;
-			if (Math.hypot((t.i + 0.5) * K - px, (t.j + 0.5) * K - pz) > this.weit + K * 1.6) { this.entferne(t); continue; }
+			if (this.abstandVor((t.i + 0.5) * K, (t.j + 0.5) * K) > this.weit + K * 1.6 && !gehalten(t.i, t.j)) { this.entferne(t); continue; }
 			const d = this.abstand(t, px, pz);
 			if (t.buesche) { t.buesche.visible = d < this.Q.busch; t.buesche.geometry = d > this.Q.buschNah ? this.S.buschWeit : this.S.buschGeo; } // weiter weg die einfachste Form
 			if (t.masten) t.masten.visible = d < 300;
@@ -312,9 +364,33 @@ export class Welt {
 			if (!umgebaut && this.geladen && t.boden && this.bodenStufe(t, px, pz) !== t.stufe) { this.formeBoden(t, this.bodenStufe(t, px, pz)); umgebaut = true; }
 		}
 	}
+	// Startet Abrufe, bis die Höchstzahl gleichzeitig läuft – beim Durchgang von pflege() und gleich nach jedem fertigen
+	// Abruf (früher nur alle 0,3 s vier Stück: nach einem Sprung dauerte das Füllen der Umgebung entsprechend lange).
+	pumpe() {
+		const hoechstens = this.Q.fein < 0 ? 4 : 6; // Handy-Stufen (minimal/niedrig) wie bisher 4
+		while (this.unterwegs < hoechstens && this.wunsch.length) {
+			const w = this.wunsch.shift();
+			if (!this.kacheln.has(nr(w.i, w.j))) this.hole(w.i, w.j);
+		}
+	}
+	// Bodenbild einer Kachel laden → Promise auf die fertige Oberfläche (oder null). Wo der Browser es kann, wird das Bild
+	// abseits des Hauptablaufs entpackt (createImageBitmap); sonst wie bisher über ein <img>.
+	ladeBodenbild(i, j) {
+		const url = `daten/stadt/b_${i}_${j}${this.fein ? '' : '_k'}.jpg`;
+		const fertig = bild => { bild.colorSpace = THREE.SRGBColorSpace; bild.anisotropy = this.renderer.capabilities.getMaxAnisotropy(); return bild; };
+		if (!this.bitmapOk) this.bitmapOk = pruefeBitmap();
+		return this.bitmapOk.then(ok => new Promise(ja => {
+			if (ok) {
+				this.bitmapLader ||= new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY' });
+				// Das Bild ist schon gewendet (oben = Norden wie bei <img> mit flipY); flipY der Oberfläche bleibt deshalb aus.
+				this.bitmapLader.load(url, bmp => { const tx = new THREE.Texture(bmp); tx.flipY = false; tx.needsUpdate = true; ja(fertig(tx)); }, undefined, () => ja(null));
+			} else new THREE.TextureLoader().load(url, bild => ja(fertig(bild)), undefined, () => ja(null));
+		}));
+	}
 	async hole(i, j) {
 		const t = { i, j, nr: nr(i, j), zustand: 'laedt', gruppe: null, h: null, staemme: [], mauern: [], wege: [], zellen: new Set(), laternen: [] };
 		this.kacheln.set(t.nr, t); this.unterwegs++;
+		t.bild = this.ladeBodenbild(i, j); // das Luftbild lädt gleichzeitig mit den Daten: beim Bauen ist es meist schon da (kein grüner Platzhalter)
 		try {
 			const antwort = await fetch(`daten/stadt/k_${i}_${j}.json`);
 			if (!antwort.ok) throw new Error('Kachel fehlt');
@@ -326,34 +402,57 @@ export class Welt {
 			if (d.gras) { const b = atob(d.gras), g = new Uint8Array(b.length); for (let n = 0; n < b.length; n++) g[n] = b.charCodeAt(n); t.gras = g; t.grasV = d.grasVersatz || [0, 0]; }
 			this.felder?.lies(t, d);
 			t.zustand = 'daten'; this.bauSchlange.push(t);
-		} catch (e) { console.warn('Kachel', i, j, e); this.kacheln.delete(t.nr); }
+		} catch (e) { console.warn('Kachel', i, j, e); this.kacheln.delete(t.nr); t.bild.then(entsorgeBild); }
 		this.unterwegs--;
+		this.pumpe(); // gleich den nächsten Abruf starten
 	}
-	// Baut höchstens eine Kachel pro Aufruf, die nächste zur Kamera zuerst (damit das Bild nicht stockt).
-	baueNaechste() {
+	// Baut Kacheln in Schritten (Boden · Häuser · Wege · Grün · Rest) mit Zeitbudget je Aufruf: Ein Bild trägt höchstens
+	// das Budget plus einen Schritt, statt wie früher eine ganze Kachel am Stück. Die dringendste Kachel (nah an der
+	// Fahrstrecke) zuerst; sichtbar wird eine Kachel erst, wenn sie fertig ist.
+	baueNaechste(budget = !this.geladen ? 40 : this.bauSchlange.length > 8 ? 10 : 4) {
 		// Erst bauen, wenn die Baummodelle da sind (update() läuft schon während des Ladens; baueGruen braucht die Baumarten).
-		if (!this.bauSchlange.length || !this.baumArten) return;
-		const K = this.K, px = this.geladen ? this.camera.position.x : 0, pz = this.geladen ? this.camera.position.z : 0;
-		let best = 0, nah = Infinity;
-		this.bauSchlange.forEach((t, n) => { const d = Math.hypot((t.i + 0.5) * K - px, (t.j + 0.5) * K - pz); if (d < nah) { nah = d; best = n; } });
-		const t = this.bauSchlange.splice(best, 1)[0], d = t.daten;
-		t.gruppe = new THREE.Group(); this.ziel = t.gruppe; this.akt = t;
-		t.zustand = 'da'; // ab jetzt liefert boden() die genauen Höhen dieser Kachel
-		this.sonder?.bereinige(t, d); // ersetzte Häuser ausblenden, Flächen der Sonderbauten freiräumen
-		this.baueBoden(t, this.bodenStufe(t, px, pz));
-		this.felder?.baue(t); // Bewuchs der Felder in Schichten über dem Luftbild (welt_felder.js)
-		this.baueHaeuser(d.haeuser);
-		this.baueWege(d);
-		this.baueGruen(d);
-		this.baueLaternen(t);
-		this.parkautos?.baueKachel(t, d.autos);
-		this.sonder?.baueKachel(t);
-		this.baueSitze(t, d.sitze); // nach Häusern, Autos und Sonderbauten: was dort im Weg stünde, entfällt
-		this.scene.add(t.gruppe);
-		t.daten = null; this.ziel = this.scene; this.akt = null;
-		this.poolAlt = true; this.grasAlt = true;
+		if (!this.baumArten) return;
+		const beginn = performance.now();
+		do {
+			if (!this.bau) {
+				if (!this.bauSchlange.length) return;
+				const K = this.K, frei = this.geladen;
+				let best = 0, nah = Infinity;
+				this.bauSchlange.forEach((t, n) => { const d = frei ? this.abstandVor((t.i + 0.5) * K, (t.j + 0.5) * K) : Math.hypot((t.i + 0.5) * K, (t.j + 0.5) * K); if (d < nah) { nah = d; best = n; } });
+				this.bau = { t: this.bauSchlange.splice(best, 1)[0], schritt: 0 };
+			}
+			this.baueSchritt();
+		} while (performance.now() - beginn < budget);
+	}
+	baueSchritt() {
+		const B = this.bau, t = B.t, d = t.daten;
+		if (B.schritt === 0) { t.gruppe = new THREE.Group(); t.unfertig = true; t.zustand = 'da'; } // ab jetzt liefert boden() die genauen Höhen dieser Kachel
+		this.ziel = t.gruppe; this.akt = t;
+		switch (B.schritt++) {
+			case 0: {
+				const px = this.geladen ? this.camera.position.x : 0, pz = this.geladen ? this.camera.position.z : 0;
+				this.sonder?.bereinige(t, d); // ersetzte Häuser ausblenden, Flächen der Sonderbauten freiräumen
+				this.baueBoden(t, this.bodenStufe(t, px, pz));
+				this.felder?.baue(t); // Bewuchs der Felder in Schichten über dem Luftbild (welt_felder.js)
+				break;
+			}
+			case 1: this.baueHaeuser(d.haeuser); break;
+			case 2: this.baueWege(d); break;
+			case 3: this.baueGruen(d); break;
+			default:
+				this.baueLaternen(t);
+				this.parkautos?.baueKachel(t, d.autos);
+				this.sonder?.baueKachel(t);
+				this.baueSitze(t, d.sitze); // nach Häusern, Autos und Sonderbauten: was dort im Weg stünde, entfällt
+				this.scene.add(t.gruppe);
+				t.daten = null; t.unfertig = false; this.bau = null;
+				this.poolAlt = true; this.grasAlt = true;
+		}
+		this.ziel = this.scene; this.akt = null;
 	}
 	entferne(t) {
+		if (this.bau?.t === t) this.bau = null; // halb gebaute Kachel: Bau abbrechen
+		t.weg = true;
 		this.scene.remove(t.gruppe);
 		t.schein?.geometry.dispose(); // Leuchtpunkte der Laternen (kein Mesh, deshalb hier eigens)
 		t.gruppe.traverse(o => {
@@ -361,7 +460,7 @@ export class Welt {
 			if (!o.geometry.userData.geteilt) o.geometry.dispose();
 			if (o.isInstancedMesh) o.dispose();
 			if (o.material.userData.geteilt) return;
-			if (o.material.map && !o.material.map.userData.geteilt) o.material.map.dispose();
+			if (o.material.map && !o.material.map.userData.geteilt) entsorgeBild(o.material.map);
 			o.material.dispose();
 		});
 		for (const k of t.zellen) { const rest = this.zellen.get(k)?.filter(e => e.kachel !== t.nr); if (rest?.length) this.zellen.set(k, rest); else this.zellen.delete(k); }
@@ -395,11 +494,11 @@ export class Welt {
 			// Fehlt eine der neun Kacheln ganz (kleine Sichtweite, Kamera steht woanders), wird sie hier angefordert –
 			// sonst wartet der Spielstart auf den Stufen minimal/niedrig ewig auf die Kachel schräg hinter der Kamera.
 			if (!t && this.unterwegs < 6) this.hole(i, j);
-			if (t?.zustand !== 'da') fehlt = true;
+			if (t?.zustand !== 'da' || t.unfertig) fehlt = true;
 		}
 		return !fehlt;
 	}
-	laedt() { return !this.geladen || this.unterwegs > 0 || this.bauSchlange.length > 0; }
+	laedt() { return !this.geladen || this.unterwegs > 0 || this.bauSchlange.length > 0 || !!this.bau; }
 	quellen() { return this.quellenText || ''; }
 
 	// Steht an (x, z) ein Haus, ein geparktes Auto, ein Baumstamm, ein Laternenmast oder eine Mauer im Weg? r = Abstand, den man halten muss.
@@ -443,7 +542,8 @@ export class Welt {
 	// Stellplätze am Straßenrand nahe dem Startpunkt (Aral-Tankstelle): [{x, y, z, richtung}]. Erst Autos, dann Startpunkte für Spieler.
 	stellplaetze(anzahl) {
 		const kandidaten = [];
-		const wege = []; for (const t of this.kacheln.values()) if (t.zustand === 'da') wege.push(...t.wege);
+		const wege = []; for (const t of this.kacheln.values()) if (t.zustand === 'da' && !t.unfertig) wege.push(...t.wege);
+		this.halte = null; // die Start-Umgebung muss ab jetzt nicht mehr festgehalten werden
 		for (const w of wege) {
 			if (!['residential', 'unclassified', 'service', 'living_street'].includes(w.k) || w.b < 3) continue;
 			const p = w.p;
@@ -909,9 +1009,9 @@ export class Welt {
 				}`);
 		};
 		mat.customProgramCacheKey = () => 'boden-korn';
-		new THREE.TextureLoader().load(`daten/stadt/b_${t.i}_${t.j}${this.fein ? '' : '_k'}.jpg`, bild => {
-			if (!this.kacheln.has(t.nr)) { bild.dispose(); return; } // Kachel ist schon wieder weg
-			bild.colorSpace = THREE.SRGBColorSpace; bild.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+		(t.bild || this.ladeBodenbild(t.i, t.j)).then(bild => { // seit hole() unterwegs, meist schon fertig
+			if (!bild) return;
+			if (t.weg || this.kacheln.get(t.nr) !== t) { entsorgeBild(bild); return; } // Kachel ist schon wieder weg
 			mat.map = bild; mat.color.set(0xffffff); mat.needsUpdate = true;
 			this.felder?.bild(t, bild); // der Bewuchs der Felder nimmt seine Farbe aus demselben Luftbild
 		});
@@ -953,11 +1053,11 @@ export class Welt {
 	// ---------- Häuser ----------
 	baueHaeuser(haeuser) {
 		const S = this.S;
-		const putz = new Sammler(), fach = new Sammler(), klinker = new Sammler(), bretter = new Sammler(), dach = new Sammler(), oeff = new Sammler();
+		const putz = new Sammler(), fach = new Sammler(), klinker = new Sammler(), bretter = new Sammler(), dach = new Sammler(), oeff = new Sammler(), stein = new Sammler();
 		const sockelFarbe = F(0x77736c), klinkerSockel = F(0x6f4a3c);
 		for (const h of haeuser) {
 			const z = zufall(h.id), wahl = liste => liste[Math.floor(z() * liste.length)];
-			// Hausart aus den Daten: f Fachwerk · p Putz · k Klinker · g Garage · n Nebenbau · s Scheune · h Halle · c Kirche
+			// Hausart aus den Daten: f Fachwerk · p Putz · k Klinker · g Garage · n Nebenbau · s Scheune · h Halle · c Kirche · m Mauer
 			const art = h.t || (h.a < 28 ? 'n' : h.a < 48 && h.h < 3.6 ? 'g' : 'p');
 			const klein = art === 'n', garage = art === 'g', istFach = art === 'f', halle = art === 'h', scheune = art === 's', kirche = art === 'c';
 			const holzSchuppen = klein && z() < 0.45;
@@ -974,6 +1074,22 @@ export class Welt {
 			let laengste = null; for (const w of h.w) if (w.e - w.u > 1.9 && (!laengste || w.b > laengste.b)) laengste = w;
 			if (garage) { laengste = null; for (const w of h.w) if (w.e - w.u > 1.9 && w.b > 2.5 && (!laengste || w.b < laengste.b)) laengste = w; }
 
+			// Frei stehende Mauer (Art m, z. B. Parkmauer): schlichter Körper aus den Stücken h.mk = [x, z, Krone, …] – Deckfläche
+			// und Seiten bis unter das Gelände, ohne Dach, Fenster, Tür, Sockel (h.w und h.d sind bei Mauern leer).
+			if (h.mk) {
+				const fuss = h.mu - this.h0 - 1.5, sf = F(0xa59e92), df = F(0x8f897e);
+				for (const p of h.mk) {
+					const n = p.length / 3, basis = stein.n;
+					for (let i = 0; i < n; i++) stein.ecke(p[i * 3], p[i * 3 + 2] - this.h0, p[i * 3 + 1], 0, 1, 0, 0, 0, df);
+					for (let i = 1; i < n - 1; i++) stein.dreieck(basis, basis + i, basis + i + 1);
+					for (let i = 0; i < n; i++) {
+						const j = (i + 1) % n, ax = p[i * 3], az = p[i * 3 + 1], bx = p[j * 3], bz = p[j * 3 + 1], l = Math.hypot(bx - ax, bz - az);
+						if (l < 0.01) continue;
+						const nx = -(bz - az) / l, nz = (bx - ax) / l, e = (x, y, z) => stein.ecke(x, y, z, nx, 0, nz, 0, 0, sf);
+						stein.viereck(e(ax, fuss, az), e(bx, fuss, bz), e(bx, p[j * 3 + 2] - this.h0, bz), e(ax, p[i * 3 + 2] - this.h0, az));
+					}
+				}
+			}
 			for (const w of h.w) {
 				const ox = w.o[0], oz = w.o[1], rx = w.r[0], rz = w.r[1], nx = w.n[0], nz = w.n[1];
 				const hoch = Math.max(0.1, w.e - w.u), breit = Math.max(0.01, w.b);
@@ -1052,7 +1168,7 @@ export class Welt {
 			}
 		}
 		this.ziel.add(putz.gitter(S.putz, true, true), fach.gitter(S.fach, true, true), klinker.gitter(S.klinker, true, true), bretter.gitter(S.bretter, true, true),
-			dach.gitter(S.dach, true, true), oeff.gitter(S.oeff, true, false));
+			dach.gitter(S.dach, true, true), oeff.gitter(S.oeff, true, false), stein.gitter(S.mauer, true, true));
 	}
 
 	// ---------- Straßen, Wege, Wasser ----------

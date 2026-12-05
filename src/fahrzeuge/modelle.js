@@ -3,22 +3,37 @@
 // oben = Seitenlinie über Haube, Dach und Heck · unten = Unterkante · schulter = Kante Haube/Fensterbrüstung an der
 // Seite · breite = halbe Breite von oben gesehen · fenster: t = 0 Fensterbrüstung … 1 Dachkante (u = Unterkante,
 // o = Oberkante der Scheibe) · details(k) legt Leuchten, Grill, Fugen usw. auf die Hülle (Baukasten: karosserie.js).
+// fein(k) = Feinheiten nur fürs Nahmodell (Innenleben der Leuchten, Griffmulden, Tankklappe, Parksensoren …) ·
+// heckwischer = Lage an der Heckscheibe (0 oben … 1 unten) · bremslicht = dritte Bremsleuchte { s, y, b } ·
+// spiegel.kappe = Farbe der Spiegelkappen, wenn nicht in Wagenfarbe.
 import { FARBE as F } from './karosserie.js';
 
-// Türfuge (dunkle Linie) von der Brüstung zum Schweller
-const fuge = (k, punkte) => k.strich('trim', 0x050506, punkte, 0.011, { versatz: 0.006 });
+// Türfuge (dunkle Linie) von der Brüstung zum Schweller. Die Linie wird in kurze Stücke geteilt (höchstens 9 cm),
+// damit sie der gewölbten Tür folgt und nicht darunter verschwindet.
+const fein9 = punkte => { const p = [punkte[0]]; for (let i = 1; i < punkte.length; i++) { const a = punkte[i - 1], b = punkte[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.09)); for (let q = 1; q <= n; q++) p.push([a[0] + (b[0] - a[0]) * q / n, a[1] + (b[1] - a[1]) * q / n]); } return p; };
+const fuge = (k, punkte) => k.strich('trim', 0x050506, fein9(punkte), 0.011, { versatz: 0.006 });
 const griff = (k, s, y, mat = 'lack', farbe = 0xffffff) => k.kasten(mat, farbe, [0.022, 0.028, 0.17], [k.ring(s)[5][0] + 0.004, y, s], { spiegeln: true });
 // Scheinwerfer: silbernes Gehäuse, darin die leuchtenden Teile
 const plakette = (k, y, hinten = false, r = 0.058) => {
 	k.kreis('chrom', F.chrom, { x: 0, y, r }, { mitte: true, hinten, versatz: 0.012 });
 	k.kreis('trim', F.plakette, { x: 0, y, r: r * 0.8 }, { mitte: true, hinten, versatz: 0.016 });
 };
+// Feinheiten fürs Nahmodell: dunkle Griffmulde hinter dem Türgriff · Tankklappe (rechte Seite, Fuge rundum) ·
+// Parksensoren (kleine dunkle Punkte in der Stoßstange) · Chromring unter einer runden Leuchte
+const mulde = (k, s, y) => k.fleck('trim', 0x0d0e10, [{ s: s - 0.11, y0: y - 0.008, y1: y + 0.006 }, { s: s - 0.085, y0: y - 0.026, y1: y + 0.021 }, { s: s + 0.085, y0: y - 0.026, y1: y + 0.021 }, { s: s + 0.11, y0: y - 0.008, y1: y + 0.006 }], { teil: 1, reihen: 1, versatz: 0.003 });
+const tankklappe = (k, s, y, r = 0.075, farbe = 0x050506) => {
+	const p = [];
+	for (let i = 0; i <= 12; i++) { const w = i / 12 * Math.PI * 2, c = Math.cos(w), sn = Math.sin(w); p.push([s + r * Math.sign(c) * Math.abs(c) ** 0.55, y + r * Math.sign(sn) * Math.abs(sn) ** 0.55]); }
+	k.strich('trim', farbe, p, 0.007, { rechts: true, versatz: 0.004 });
+};
+const sensoren = (k, y, us, hinten = false) => { for (const u of us) k.kreis('trim', 0x1b1c1f, { u, y, r: 0.012 }, { n: 4, reihen: 1, hinten, versatz: 0.004 }); };
+const linse = (k, m, o = {}) => { k.kreis('chrom', F.chrom, { ...m, r: m.r * 1.32 }, { ...o, versatz: 0.0125 }); k.kreis('trim', 0x0c0d0f, { ...m, r: m.r * 1.12 }, { ...o, versatz: 0.0135 }); };
 const rueckstrahler = (k, x0, x1, y) => k.fleck('trim', F.rotdunkel, [{ u: x0, y0: y, y1: y + 0.028 }, { u: x1, y0: y, y1: y + 0.028 }], { hinten: true, teil: 3 });
 
 // ---------- VW Golf 7 R-Line, Dreitürer (2012–2017): 4,255 × 1,799 × 1,45 m, Radstand 2,637 m ----------
 const GOLF = {
 	name: 'golf7', tueren: 3, L: 4.255, B: 1.799, H: 1.45, radstand: 2.637, vorn: 0.841, radR: 0.317, spur: 0.772, einzug: 0.36,
-	felge: { typ: 'doppel', n: 5, zoll: 17, farbe: 0xc4c8cd },
+	felge: { typ: 'doppel', n: 5, zoll: 17, farbe: 0xc4c8cd, bett: 0x55595e },
 	oben: [[0, .5], [.008, .64], [.025, .74], [.06, .79], [.15, .845], [.45, .92], [.7, .962], [1.02, 1.008], [1.13, 1.025], [1.3, 1.115], [1.6, 1.29], [1.82, 1.4], [1.98, 1.435], [2.4, 1.45], [3.0, 1.44], [3.45, 1.405], [3.7, 1.37], [3.76, 1.33], [3.9, 1.14], [4.0, 1.0], [4.1, .93], [4.17, .86], [4.215, .7], [4.24, .6], [4.255, .52]],
 	schulter: [[0, .47], [.012, .62], [.03, .715], [.07, .77], [.16, .815], [.3, .85], [.7, .915], [1.1, .975], [1.4, .995], [2.4, 1.005], [3.4, 1.03], [3.8, 1.02], [3.97, .975], [4.08, .915], [4.16, .85], [4.215, .69], [4.255, .5]],
 	unten: [[0, .33], [.02, .26], [.08, .21], [.3, .19], [.55, .17], [3.75, .17], [4.0, .22], [4.17, .28], [4.235, .33], [4.255, .37]],
@@ -31,7 +46,18 @@ const GOLF = {
 		{ u: [[2.80, .05], [3.36, .05]], o: [[2.80, .90], [3.13, .88], [3.36, .05]] },
 	],
 	saeulen: [[2.70, 2.80]],
-	spiegel: { s: 1.40, y: 1.03 }, sitzVorn: 2.25, sitzHinten: 3.05,
+	spiegel: { s: 1.40, y: 1.03 }, sitzVorn: 2.25, sitzHinten: 3.05, heckwischer: 0.62, bremslicht: { s: 3.884, y: 1.287, b: 0.32 },
+	fein(k) {
+		// Scheinwerfer: dunkles Innenleben, Linsen mit Chromring · Rückleuchten: dunkler unterer Streifen, helle Lichtleiter
+		k.fleck('trim', 0x1a1c20, [{ u: .45, y0: .682, y1: .742 }, { u: .58, y0: .678, y1: .764 }, { u: .72, y0: .684, y1: .786 }, { u: .82, y0: .705, y1: .80 }], { teil: 2, reihen: 1, versatz: .0105 });
+		linse(k, { u: .66, y: .728, r: .045 }); linse(k, { u: .52, y: .714, r: .03 });
+		k.fleck('trim', F.rotdunkel, [{ u: .42, y0: .877, y1: .90 }, { u: .60, y0: .862, y1: .888 }, { u: .80, y0: .853, y1: .88 }], { hinten: true, teil: 2, reihen: 1, versatz: .0125 });
+		k.fleck('trim', 0xe2513f, [{ u: .58, y0: .93, y1: .94 }, { u: .70, y0: .938, y1: .949 }, { u: .84, y0: .945, y1: .957 }], { hinten: true, teil: 2, reihen: 1, versatz: .0125 });
+		// Wabengitter im großen Lufteinlass angedeutet (schräge Stege), Parksensoren, Griffmulde, Tankklappe
+		for (let i = -5; i <= 5; i++) k.strich('trim', 0x3d4046, [[i * .08 - .03, .258], [i * .08 + .03, .398]], .007, { typ: 'x', mitte: true, versatz: .012 });
+		sensoren(k, .52, [.34, .70]); sensoren(k, .50, [.30, .68], true);
+		mulde(k, 2.56, .90); tankklappe(k, 3.56, .80);
+	},
 	details(k) {
 		// Vorn (nach Fotos des Dreitürers): flacher Grillschlitz zwischen den Scheinwerfern mit zwei Chromlinien,
 		// große Scheinwerfer, die um die Ecke in den Kotflügel laufen, darunter der lackierte Steg mit dem Kennzeichen
@@ -84,7 +110,20 @@ const LEON = {
 		{ u: [[3.49, .05], [3.80, .10], [4.12, .52]], o: [[3.49, .89], [3.90, .86], [4.12, .52]] },
 	],
 	saeulen: [[2.47, 2.57], [3.40, 3.49]],
-	spiegel: { s: 1.45, y: 1.02 }, sitzVorn: 2.28, sitzHinten: 3.08, innenEnde: 4.15,
+	spiegel: { s: 1.45, y: 1.02, kappe: 0x08090a }, sitzVorn: 2.28, sitzHinten: 3.08, innenEnde: 4.15, heckwischer: 0.62, bremslicht: { s: 4.144, y: 1.283, b: 0.34 },
+	fein(k) {
+		// Voll-LED-Scheinwerfer: dunkles Innenleben, zwei kantige Lichtmodule · Rückleuchten: dunkler Kern, heller Lichtleiter am Rand
+		k.fleck('trim', 0x1a1c20, [{ u: .50, y0: .70, y1: .742 }, { u: .62, y0: .695, y1: .766 }, { u: .76, y0: .70, y1: .79 }, { u: .85, y0: .722, y1: .80 }], { teil: 2, reihen: 1, versatz: .0105 });
+		linse(k, { u: .68, y: .73, r: .036 });
+		k.fleck('lichtV', 0xffffff, [{ u: .545, y0: .712, y1: .742 }, { u: .60, y0: .712, y1: .748 }], { teil: 1, reihen: 1, versatz: .015 });
+		k.fleck('trim', F.rotdunkel, [{ u: .52, y0: .94, y1: .962 }, { u: .70, y0: .925, y1: .972 }, { u: .84, y0: .922, y1: .975 }], { hinten: true, teil: 2, reihen: 1, versatz: .0125 });
+		k.fleck('trim', 0xe2513f, [{ u: .50, y0: .972, y1: .981 }, { u: .70, y0: .984, y1: .994 }, { u: .85, y0: .99, y1: 1.0 }], { hinten: true, teil: 2, reihen: 1, versatz: .0125 });
+		for (let i = -4; i <= 4; i++) k.strich('trim', 0x2c2e32, [[i * .075 - .02, .252], [i * .075 + .02, .392]], .006, { typ: 'x', mitte: true, versatz: .012 });
+		sensoren(k, .50, [.30, .70]); sensoren(k, .52, [.30, .70], true);
+		mulde(k, 2.36, .915); mulde(k, 3.27, .935); tankklappe(k, 3.96, .86, .075, 0x4a4c50);
+		// zwei Endrohre links unter der Stoßstange sind schon da; dazu ein dunkler Diffusor-Einsatz mit Stegen
+		for (const x of [-.2, 0, .2]) k.fleck('trim', 0x2c2e32, [{ x: x - .006, y0: .295, y1: .395 }, { x: x + .006, y0: .295, y1: .395 }], { mitte: true, hinten: true, reihen: 1, versatz: .012 });
+	},
 	details(k) {
 		// Vorn (nach Fotos): Trapezgrill, oben breiter, mit schmalem Chromrahmen · scharf geschnittene, dreieckige
 		// Scheinwerfer: innen spitz, außen hoch und weit in den Kotflügel gezogen
@@ -126,7 +165,7 @@ const LEON = {
 // ---------- BMW 3er Limousine E90 (2005–2011): 4,531 × 1,817 × 1,421 m, Radstand 2,760 m ----------
 const E90 = {
 	name: 'e90', L: 4.531, B: 1.817, H: 1.421, radstand: 2.760, vorn: 0.776, radR: 0.317, spur: 0.755, einzug: 0.55,
-	felge: { typ: 'v', n: 5, zoll: 17, farbe: 0xc9cdd2 },
+	felge: { typ: 'stern', n: 5, zoll: 17, farbe: 0xc9cdd2, bett: 0x7b8086 },
 	oben: [[0, .51], [.008, .64], [.025, .72], [.06, .755], [.15, .785], [.35, .805], [.75, .875], [1.15, .935], [1.36, .965], [1.55, 1.085], [1.85, 1.27], [2.1, 1.375], [2.28, 1.41], [2.6, 1.421], [3.0, 1.41], [3.35, 1.37], [3.5, 1.335], [3.8, 1.14], [3.98, 1.025], [4.25, 1.01], [4.42, .99], [4.48, .94], [4.505, .8], [4.52, .62], [4.531, .52]],
 	schulter: [[0, .48], [.012, .62], [.03, .7], [.07, .74], [.16, .765], [.3, .78], [.75, .84], [1.2, .905], [1.5, .935], [2.6, .96], [3.6, .98], [4.0, .99], [4.3, .98], [4.42, .955], [4.48, .9], [4.505, .78], [4.531, .5]],
 	unten: [[0, .33], [.02, .25], [.08, .2], [.3, .18], [.55, .165], [3.95, .165], [4.25, .22], [4.44, .28], [4.51, .33], [4.531, .37]],
@@ -138,7 +177,24 @@ const E90 = {
 		{ u: [[2.68, .05], [3.40, .05], [3.50, .40]], o: [[2.68, .90], [3.22, .88], [3.50, .40]] },
 	],
 	saeulen: [[2.58, 2.68]], fensterChrom: { rundum: true },
-	spiegel: { s: 1.68, y: .985 }, sitzVorn: 2.42, sitzHinten: 3.18, sitzY: 0.47,
+	spiegel: { s: 1.68, y: .985 }, sitzVorn: 2.42, sitzHinten: 3.18, sitzY: 0.47, bremslicht: { s: 3.60, y: 1.245, b: 0.42 },
+	fein(k) {
+		// Scheinwerfer: dunkles Innenleben, darin die Lichtringe mit Chromtuben; oben die helle „Augenbraue“
+		k.fleck('trim', 0x16181b, [{ x: .37, y0: .665, y1: .712 }, { x: .47, y0: .652, y1: .728 }, { x: .62, y0: .648, y1: .738 }, { x: .75, y0: .658, y1: .742 }], { teil: 2, reihen: 1, versatz: .0105 });
+		linse(k, { x: .47, y: .692, r: .04 }); linse(k, { x: .62, y: .692, r: .046 });
+		k.fleck('trim', 0xd9dde2, [{ x: .38, y0: .716, y1: .724 }, { x: .50, y0: .731, y1: .739 }, { x: .66, y0: .742, y1: .75 }, { x: .77, y0: .748, y1: .755 }], { teil: 2, reihen: 1, versatz: .0125 });
+		// Blinker im Kotflügel, Haubenfuge um die Nieren, Zierleiste in der Stoßstange
+		k.fleck('trim', 0xe6e6e0, [{ s: 1.02, y0: .70, y1: .722 }, { s: 1.11, y0: .703, y1: .725 }], { reihen: 1, versatz: .005 });
+		k.strich('trim', 0x050506, [[-.78, .752], [-.34, .742], [-.31, .748], [0, .752], [.31, .748], [.34, .742], [.78, .752]], .007, { typ: 'x', mitte: true });
+		k.fleck('trim', 0x1b1c1f, [{ x: -.62, y0: .478, y1: .494 }, { x: .62, y0: .478, y1: .494 }], { mitte: true, teil: 8, reihen: 1, versatz: .006 });
+		k.fleck('trim', 0x1b1c1f, [{ x: -.62, y0: .52, y1: .536 }, { x: .62, y0: .52, y1: .536 }], { mitte: true, hinten: true, teil: 8, reihen: 1, versatz: .006 });
+		for (let i = -4; i <= 4; i++) k.fleck('trim', 0x2c2e32, [{ x: i * .085 - .005, y0: .272, y1: .368 }, { x: i * .085 + .005, y0: .272, y1: .368 }], { mitte: true, reihen: 1, versatz: .012 });
+		// Rückleuchten: helle Lichtstäbe (waagerecht), dunklerer unterer Teil
+		for (const y of [.875, .905]) k.fleck('trim', 0xe2513f, [{ x: .60, y0: y, y1: y + .011 }, { x: .73, y0: y, y1: y + .011 }, { s: 4.43, y0: y, y1: y + .011 }], { hinten: true, teil: 2, reihen: 1, versatz: .0125 });
+		k.fleck('trim', F.rotdunkel, [{ x: .60, y0: .805, y1: .845 }, { x: .73, y0: .805, y1: .845 }, { s: 4.43, y0: .81, y1: .845 }], { hinten: true, teil: 2, reihen: 1, versatz: .0125 });
+		sensoren(k, .50, [.30, .72], true);
+		mulde(k, 2.47, .875); mulde(k, 3.32, .89); tankklappe(k, 3.92, .82);
+	},
 	details(k) {
 		// Vorn: zwei Nieren mit Chromrahmen und senkrechten Stäben
 		for (const v of [-1, 1]) {
@@ -189,7 +245,19 @@ const PASSAT = {
 		{ u: [[3.65, .05], [4.30, .06]], o: [[3.65, .90], [4.12, .88], [4.30, .06]] },
 	],
 	saeulen: [[2.60, 2.70], [3.56, 3.65]], fensterChrom: { rundum: true },
-	spiegel: { s: 1.59, y: 1.03 }, sitzVorn: 2.40, sitzHinten: 3.22, innenEnde: 4.45,
+	spiegel: { s: 1.59, y: 1.03 }, sitzVorn: 2.40, sitzHinten: 3.22, innenEnde: 4.45, heckwischer: 0.62, bremslicht: { s: 4.462, y: 1.35, b: 0.36 },
+	fein(k) {
+		// Scheinwerfer: dunkles Innenleben mit zwei Linsen · Rückleuchten: helle Streifen, dunkler unterer Rand
+		k.fleck('trim', 0x1a1c20, [{ u: .51, y0: .68, y1: .76 }, { u: .63, y0: .677, y1: .768 }, { u: .76, y0: .68, y1: .776 }, { u: .85, y0: .695, y1: .784 }], { teil: 2, reihen: 1, versatz: .0105 });
+		linse(k, { u: .68, y: .72, r: .04 }); linse(k, { u: .56, y: .715, r: .028 });
+		k.fleck('trim', 0xe6a23a, [{ u: .79, y0: .70, y1: .76 }, { u: .85, y0: .71, y1: .77 }], { reihen: 1, versatz: .0125 }); // Blinker außen
+		for (const y of [.935, .97]) k.fleck('trim', 0xe2513f, [{ u: .62, y0: y, y1: y + .011 }, { u: .76, y0: y, y1: y + .011 }, { u: .87, y0: y, y1: y + .011 }], { hinten: true, teil: 2, reihen: 1, versatz: .0125 });
+		k.fleck('trim', F.rotdunkel, [{ u: .36, y0: .905, y1: .915 }, { u: .60, y0: .90, y1: .912 }, { u: .87, y0: .895, y1: .91 }], { hinten: true, teil: 3, reihen: 1, versatz: .0125 });
+		for (let i = -5; i <= 5; i++) k.fleck('trim', 0x2c2e32, [{ x: i * .095 - .005, y0: .275, y1: .318 }, { x: i * .095 + .005, y0: .275, y1: .318 }], { mitte: true, reihen: 1, versatz: .012 });
+		sensoren(k, .50, [.32, .72]); sensoren(k, .56, [.30, .70], true);
+		mulde(k, 2.50, .915); mulde(k, 3.44, .93); tankklappe(k, 4.18, .85);
+		k.fleck('chrom', F.chrom, [{ x: .34, y0: .30, y1: .345 }, { x: .50, y0: .30, y1: .345 }], { hinten: true, reihen: 1, versatz: .014 }); // Endrohrblende links und rechts
+	},
 	details(k) {
 		// Vorn: breiter Grill mit vier Chromstäben, daneben eckige Scheinwerfer in einer Linie
 		k.fleck('trim', 0x050506, [{ x: -.47, y0: .65, y1: .768 }, { x: .47, y0: .65, y1: .768 }], { mitte: true, teil: 8, reihen: 2 });
@@ -241,7 +309,18 @@ const ALLROAD = {
 		{ u: [[3.71, .05], [4.33, .07]], o: [[3.71, .90], [4.08, .87], [4.33, .07]] },
 	],
 	saeulen: [[2.68, 2.78], [3.62, 3.71]], fensterChrom: { rundum: true, farbe: F.silber },
-	spiegel: { s: 1.67, y: 1.065 }, sitzVorn: 2.46, sitzHinten: 3.28, sitzY: 0.54, innenEnde: 4.42,
+	spiegel: { s: 1.67, y: 1.065, kappe: F.silber }, sitzVorn: 2.46, sitzHinten: 3.28, sitzY: 0.54, innenEnde: 4.42, heckwischer: 0.6, bremslicht: { s: 4.424, y: 1.322, b: 0.4 },
+	fein(k) {
+		// Scheinwerfer: dunkles Innenleben, Linse, kantige Lichtmodule · Rahmen des Grills doppelt · Leuchtenband hinten
+		k.fleck('trim', 0x16181b, [{ x: .52, y0: .708, y1: .744 }, { x: .62, y0: .70, y1: .746 }, { x: .77, y0: .703, y1: .752 }], { teil: 2, reihen: 1, versatz: .0105 });
+		linse(k, { x: .65, y: .728, r: .024 });
+		k.fleck('lichtV', 0xffffff, [{ x: .545, y0: .714, y1: .738 }, { x: .585, y0: .714, y1: .738 }], { reihen: 1, versatz: .015 });
+		for (const y of [.50, .56, .62, .68]) k.fleck('trim', 0x1d1f22, [{ x: -.38, y0: y, y1: y + .008 }, { x: .38, y0: y, y1: y + .008 }], { mitte: true, teil: 4, reihen: 1, versatz: .0125 }); // Querstege im Grill
+		for (const y of [.968, 1.0]) k.fleck('trim', 0xe2513f, [{ x: .34, y0: y, y1: y + .009 }, { x: .58, y0: y + .003, y1: y + .012 }, { x: .76, y0: y + .006, y1: y + .015 }], { hinten: true, teil: 2, reihen: 1, versatz: .0125 });
+		k.fleck('trim', 0xe6e6e0, [{ s: 1.12, y0: .80, y1: .815 }, { s: 1.22, y0: .803, y1: .818 }], { reihen: 1, versatz: .005 }); // Blinker im Kotflügel
+		sensoren(k, .60, [.36, .74]); sensoren(k, .62, [.30, .72], true);
+		mulde(k, 2.58, .945); mulde(k, 3.51, .96); tankklappe(k, 4.16, .88);
+	},
 	details(k) {
 		const kunst = F.dunkelgrau; // unlackierte Beplankung
 		// Vorn: großer sechseckiger Grill, flach und breit, mit senkrechten Chromstäben (allroad)
@@ -284,4 +363,127 @@ const ALLROAD = {
 	},
 };
 
-export const MODELLE = { golf7: GOLF, leonst: LEON, e90: E90, passatb7: PASSAT, a4allroad: ALLROAD };
+// ---------- VW Golf 8 R-Line, Fünftürer (ab 2020): 4,284 × 1,789 × 1,456 m, Radstand 2,636 m ----------
+const GOLF8 = {
+	name: 'golf8', L: 4.284, B: 1.789, H: 1.456, radstand: 2.636, vorn: 0.855, radR: 0.317, spur: 0.770, einzug: 0.38,
+	felge: { typ: 'doppel', n: 5, zoll: 17, farbe: 0xd2d6da, bett: 0x1b1c1f },
+	// flachere, tiefer heruntergezogene Nase als beim Golf 7
+	oben: [[0, .47], [.008, .60], [.025, .675], [.06, .722], [.15, .79], [.45, .885], [.7, .94], [1.03, .995], [1.14, 1.015], [1.31, 1.11], [1.61, 1.29], [1.83, 1.40], [2.0, 1.44], [2.42, 1.456], [3.02, 1.446], [3.47, 1.41], [3.72, 1.375], [3.785, 1.335], [3.925, 1.145], [4.03, 1.0], [4.13, .93], [4.2, .86], [4.245, .7], [4.27, .6], [4.284, .52]],
+	schulter: [[0, .45], [.012, .585], [.03, .66], [.07, .705], [.16, .765], [.3, .815], [.7, .90], [1.1, .965], [1.4, .99], [2.4, 1.005], [3.4, 1.03], [3.82, 1.02], [3.99, .975], [4.1, .915], [4.19, .85], [4.245, .69], [4.284, .5]],
+	unten: [[0, .32], [.02, .25], [.08, .20], [.3, .18], [.55, .165], [3.78, .165], [4.03, .215], [4.2, .275], [4.265, .33], [4.284, .37]],
+	breite: [[0, .33], [.008, .41], [.025, .51], [.05, .60], [.09, .685], [.14, .755], [.2, .81], [.28, .852], [.38, .878], [.52, .889], [.855, .8945], [3.52, .8945], [3.82, .887], [3.97, .865], [4.07, .835], [4.14, .795], [4.19, .745], [4.235, .675], [4.265, .575], [4.284, .42]],
+	frontscheibe: [1.14, 1.85], heckscheibe: [3.795, 4.03], band: [1.15, 4.02],
+	// Vier Türen: Fenster der Vordertür, der Hintertür und das kleine Dreieck in der hinteren Säule
+	fenster: [
+		{ u: [[1.42, .05], [2.44, .05]], o: [[1.42, .05], [1.50, .86], [2.44, .90]] },
+		{ u: [[2.54, .05], [3.28, .05]], o: [[2.54, .90], [3.28, .88]] },
+		{ u: [[3.36, .06], [3.66, .10]], o: [[3.36, .86], [3.52, .80], [3.66, .10]] },
+	],
+	saeulen: [[2.44, 2.54], [3.28, 3.36]],
+	spiegel: { s: 1.42, y: 1.035 }, sitzVorn: 2.27, sitzHinten: 3.07, heckwischer: 0.62, bremslicht: { s: 3.909, y: 1.292, b: 0.32 },
+	fein(k) {
+		// LED-Scheinwerfer: je zwei kantige Lichtmodule im dunklen Gehäuse · Rückleuchten: heller Lichtleiter oben, dunkler Streifen unten
+		for (const [u0, u1] of [[.47, .545], [.60, .69]]) k.fleck('lichtV', 0xffffff, [{ u: u0, y0: .672, y1: .704 }, { u: u1, y0: .674, y1: .71 }], { teil: 1, reihen: 1, versatz: .015 });
+		k.fleck('chrom', F.chrom, [{ u: .455, y0: .666, y1: .71 }, { u: .56, y0: .668, y1: .716 }, { u: .585, y0: .668, y1: .716 }, { u: .705, y0: .67, y1: .722 }], { teil: 1, reihen: 1, versatz: .0125 });
+		k.fleck('trim', 0xe2513f, [{ u: .38, y0: .938, y1: .947 }, { u: .56, y0: .95, y1: .96 }, { u: .74, y0: .96, y1: .97 }, { u: .86, y0: .964, y1: .974 }], { hinten: true, teil: 2, reihen: 1, versatz: .0125 });
+		k.fleck('trim', F.rotdunkel, [{ u: .38, y0: .897, y1: .91 }, { u: .60, y0: .884, y1: .90 }, { u: .86, y0: .877, y1: .895 }], { hinten: true, teil: 3, reihen: 1, versatz: .0125 });
+		// Wabengitter im Lufteinlass (gekreuzte schräge Stege), Parksensoren, Griffmulden, Tankklappe
+		for (let i = -7; i <= 7; i++) for (const v of [-1, 1]) k.strich('trim', 0x3d4046, [[i * .08 - v * .035, .25], [i * .08 + v * .035, .42]], .006, { typ: 'x', mitte: true, versatz: .012 });
+		sensoren(k, .52, [.34, .72]); sensoren(k, .52, [.30, .70], true);
+		mulde(k, 2.33, .905); mulde(k, 3.13, .925); tankklappe(k, 3.60, .82);
+	},
+	details(k) {
+		// Vorn: sehr flache Scheinwerfer, dazwischen ein schmaler schwarzer Schlitz mit durchgehender Lichtleiste
+		k.fleck('trim', F.glanz, [{ x: -.38, y0: .642, y1: .70 }, { x: .38, y0: .642, y1: .70 }], { mitte: true, teil: 8 });
+		k.fleck('chrom', F.chrom, [{ x: -.38, y0: .676, y1: .684 }, { x: .38, y0: .676, y1: .684 }], { mitte: true, teil: 8, versatz: .011 });
+		k.fleck('lichtV', 0xffffff, [{ x: -.38, y0: .648, y1: .658 }, { x: .38, y0: .648, y1: .658 }], { mitte: true, teil: 8, versatz: .015 });
+		plakette(k, .70, false, .058);
+		k.fleck('trim', 0x23262a, [{ u: .37, y0: .644, y1: .70 }, { u: .52, y0: .64, y1: .714 }, { u: .68, y0: .643, y1: .728 }, { u: .80, y0: .658, y1: .742 }, { u: .865, y0: .70, y1: .754 }, { s: .50, y0: .736, y1: .762 }], { teil: 3, reihen: 2 });
+		k.fleck('lichtV', 0xffffff, [{ u: .38, y0: .647, y1: .657 }, { u: .52, y0: .643, y1: .654 }, { u: .68, y0: .646, y1: .658 }, { u: .80, y0: .661, y1: .674 }, { u: .86, y0: .70, y1: .716 }], { teil: 2, versatz: .015 }); // Tagfahrlicht, läuft in die Lichtleiste
+		k.strich('trim', 0x9a9da1, [[-.42, .726], [0, .733], [.42, .726]], .007, { typ: 'x', mitte: true }); // Fuge der Motorhaube
+		// R-Line-Stoßstange: breiter schwarzer Lufteinlass über fast die ganze Breite, seitlich glänzende Luftleitflügel
+		k.fleck('trim', F.plastik, [{ x: -.64, y0: .30, y1: .40 }, { x: -.56, y0: .24, y1: .43 }, { x: .56, y0: .24, y1: .43 }, { x: .64, y0: .30, y1: .40 }], { mitte: true, teil: 5 });
+		k.fleck('trim', F.glanz, [{ u: .66, y0: .25, y1: .30 }, { u: .74, y0: .245, y1: .46 }, { u: .82, y0: .27, y1: .47 }, { u: .865, y0: .33, y1: .46 }], { teil: 2 });
+		k.fleck('trim', F.glanz, [{ x: -.60, y0: .205, y1: .235 }, { x: .60, y0: .205, y1: .235 }], { mitte: true, teil: 8, versatz: .01 }); // Frontlippe
+		k.kennzeichen(.53, .70);
+		// Heck: schmale, liegende Rückleuchten, außen um die Ecke gezogen
+		k.fleck('lichtH', 0xffffff, [{ u: .36, y0: .895, y1: .95 }, { u: .52, y0: .885, y1: .962 }, { u: .68, y0: .877, y1: .972 }, { u: .80, y0: .872, y1: .978 }, { u: .87, y0: .875, y1: .978 }, { s: 3.955, y0: .92, y1: .976 }], { hinten: true, teil: 3, reihen: 2 });
+		k.fleck('trim', 0xd8d8d8, [{ u: .40, y0: .912, y1: .928 }, { u: .52, y0: .905, y1: .922 }], { hinten: true, versatz: .015 });
+		// Diffusor glänzend schwarz, darin links und rechts eine Chromblende
+		k.fleck('trim', F.glanz, [{ x: -.66, y0: .30, y1: .40 }, { x: -.58, y0: .27, y1: .43 }, { x: .58, y0: .27, y1: .43 }, { x: .66, y0: .30, y1: .40 }], { mitte: true, hinten: true, teil: 5 });
+		k.fleck('chrom', F.chrom, [{ x: .36, y0: .315, y1: .385 }, { x: .40, y0: .305, y1: .39 }, { x: .56, y0: .31, y1: .39 }, { x: .60, y0: .325, y1: .38 }], { hinten: true, reihen: 1, versatz: .014 });
+		k.fleck('trim', 0x050505, [{ x: .385, y0: .325, y1: .375 }, { x: .41, y0: .32, y1: .378 }, { x: .55, y0: .322, y1: .378 }, { x: .58, y0: .335, y1: .37 }], { hinten: true, reihen: 1, versatz: .017 });
+		rueckstrahler(k, .60, .80, .46);
+		plakette(k, .84, true, .055);
+		k.strich('trim', 0x9a9da1, [[.50, .58], [.50, .87]], .009, { typ: 'x', hinten: true }); // Fuge der Heckklappe
+		k.strich('trim', 0x9a9da1, [[-.50, .575], [0, .57], [.50, .575]], .008, { typ: 'x', hinten: true, mitte: true });
+		k.spoiler(3.795, .115, .03);
+		k.flosse(3.47, F.glanz);
+		// Seite: zwei Türen je Seite, Griffe, glänzende Schwellerleiste
+		fuge(k, [[1.27, .955], [1.26, .60], [1.28, .20]]); fuge(k, [[2.49, 1.0], [2.50, .55], [2.49, .20]]);
+		fuge(k, [[3.33, 1.025], [3.31, .86], [3.20, .70], [3.09, .50], [3.08, .20]]);
+		griff(k, 2.33, .905); griff(k, 3.13, .925);
+		k.fleck('trim', F.glanz, [{ s: 1.26, y0: .17, y1: .21 }, { s: 3.08, y0: .17, y1: .21 }], { teil: 8, versatz: .008 });
+	},
+};
+
+// ---------- Škoda Citigo, Fünftürer (2012–2019): 3,563 × 1,641 × 1,478 m, Radstand 2,420 m ----------
+const CITIGO = {
+	name: 'citigo', L: 3.563, B: 1.641, H: 1.478, radstand: 2.420, vorn: 0.588, radR: 0.293, spur: 0.712, einzug: 0.36, reifenBreite: 0.175,
+	felge: { typ: 'kappe', n: 7, zoll: 14, farbe: 0xb9bdc2, bett: 0x8e9398 },
+	// kurze, steile Haube, fast senkrechtes Heck
+	oben: [[0, .50], [.008, .62], [.025, .70], [.06, .75], [.15, .80], [.35, .862], [.60, .93], [.80, .98], [.84, .995], [1.0, 1.11], [1.3, 1.30], [1.5, 1.40], [1.66, 1.447], [2.0, 1.474], [2.6, 1.478], [3.05, 1.456], [3.22, 1.43], [3.285, 1.40], [3.37, 1.20], [3.455, .99], [3.50, .91], [3.535, .76], [3.553, .6], [3.563, .5]],
+	schulter: [[0, .47], [.012, .60], [.03, .68], [.07, .73], [.16, .775], [.3, .82], [.6, .892], [.85, .94], [1.2, .955], [2.2, .965], [3.0, .985], [3.3, .985], [3.42, .95], [3.49, .88], [3.535, .72], [3.563, .48]],
+	unten: [[0, .34], [.02, .27], [.08, .22], [.3, .20], [.45, .18], [3.15, .18], [3.35, .23], [3.48, .29], [3.545, .34], [3.563, .38]],
+	breite: [[0, .30], [.008, .38], [.025, .47], [.05, .55], [.09, .63], [.14, .69], [.2, .74], [.28, .78], [.38, .805], [.5, .817], [.6, .8205], [3.0, .8205], [3.2, .812], [3.32, .79], [3.4, .76], [3.46, .71], [3.505, .65], [3.535, .57], [3.563, .44]],
+	frontscheibe: [.84, 1.52], heckscheibe: [3.29, 3.455], band: [.85, 3.445],
+	// Hintertür: Die Fensterbrüstung steigt nach hinten an
+	fenster: [
+		{ u: [[1.04, .05], [1.92, .05]], o: [[1.04, .05], [1.13, .86], [1.92, .90]] },
+		{ u: [[2.02, .05], [2.44, .05], [2.76, .34]], o: [[2.02, .90], [2.76, .88]] },
+	],
+	saeulen: [[1.92, 2.02]],
+	spiegel: { s: 1.05, y: .995 }, sitzVorn: 1.62, sitzHinten: 2.42, innenEnde: 3.22, heckwischer: 0.6, bremslicht: { s: 3.372, y: 1.375, b: 0.26 },
+	fein(k) {
+		// Scheinwerfer: dunkles Innenleben, große Linse, Blinker außen · Rückleuchten: heller Bogen (C-Form), dunkler Kern
+		k.fleck('trim', 0x1a1c20, [{ u: .37, y0: .662, y1: .708 }, { u: .47, y0: .652, y1: .738 }, { u: .60, y0: .658, y1: .762 }, { u: .70, y0: .678, y1: .778 }], { teil: 2, reihen: 1, versatz: .0105 });
+		linse(k, { u: .56, y: .705, r: .043 }); linse(k, { u: .43, y: .695, r: .026 });
+		k.fleck('trim', 0xe6a23a, [{ u: .66, y0: .70, y1: .765 }, { u: .72, y0: .715, y1: .775 }], { reihen: 1, versatz: .0125 });
+		k.fleck('trim', F.rotdunkel, [{ u: .60, y0: .84, y1: .94 }, { u: .70, y0: .83, y1: .95 }], { hinten: true, reihen: 1, versatz: .0125 });
+		k.fleck('trim', 0xe2513f, [{ u: .57, y0: .955, y1: .968 }, { u: .66, y0: .965, y1: .978 }, { u: .74, y0: .97, y1: .983 }], { hinten: true, reihen: 1, versatz: .0125 });
+		for (let i = -4; i <= 4; i++) k.fleck('trim', 0x2c2e32, [{ x: i * .085 - .005, y0: .305, y1: .415 }, { x: i * .085 + .005, y0: .305, y1: .415 }], { mitte: true, reihen: 1, versatz: .012 });
+		sensoren(k, .46, [.28, .58], true);
+		mulde(k, 1.78, .885); mulde(k, 2.60, .905); tankklappe(k, 3.20, .80, .07, 0x4a4c50);
+	},
+	details(k) {
+		// Vorn: schmaler Grill mit Chromrahmen und senkrechten Stäben, große kantige Scheinwerfer, die in die Haube laufen
+		k.fleck('chrom', F.chrom, [{ x: -.31, y0: .655, y1: .70 }, { x: -.25, y0: .598, y1: .706 }, { x: .25, y0: .598, y1: .706 }, { x: .31, y0: .655, y1: .70 }], { mitte: true, teil: 3, reihen: 2 });
+		k.fleck('trim', 0x050506, [{ x: -.292, y0: .656, y1: .69 }, { x: -.24, y0: .61, y1: .694 }, { x: .24, y0: .61, y1: .694 }, { x: .292, y0: .656, y1: .69 }], { mitte: true, teil: 3, reihen: 2, versatz: .01 });
+		for (let i = -5; i <= 5; i++) k.fleck('chrom', F.silber, [{ x: i * .045 - .004, y0: .614, y1: .69 }, { x: i * .045 + .004, y0: .614, y1: .69 }], { mitte: true, reihen: 1, versatz: .013 });
+		plakette(k, .745, false, .04);
+		k.fleck('trim', F.lampe, [{ u: .34, y0: .65, y1: .70 }, { u: .46, y0: .638, y1: .74 }, { u: .60, y0: .642, y1: .768 }, { u: .70, y0: .662, y1: .786 }, { u: .75, y0: .70, y1: .792 }, { s: .36, y0: .768, y1: .80 }], { teil: 3, reihen: 2 });
+		k.kreis('lichtV', 0xffffff, { u: .56, y: .705, r: .043 }, { versatz: .015 });
+		k.kreis('lichtV', 0xffffff, { u: .43, y: .695, r: .026 }, { versatz: .015 });
+		k.strich('trim', 0x9a9da1, [[-.33, .722], [0, .728], [.33, .722]], .007, { typ: 'x', mitte: true }); // Fuge der Motorhaube
+		// Unterer Lufteinlass: breites schwarzes Trapez, außen Nebelleuchten in schwarzen Einsätzen
+		k.fleck('trim', F.plastik, [{ x: -.44, y0: .34, y1: .40 }, { x: -.38, y0: .295, y1: .425 }, { x: .38, y0: .295, y1: .425 }, { x: .44, y0: .34, y1: .40 }], { mitte: true, teil: 4 });
+		k.fleck('trim', F.plastik, [{ u: .50, y0: .32, y1: .40 }, { u: .58, y0: .305, y1: .42 }, { u: .68, y0: .32, y1: .42 }], { teil: 2 });
+		k.kreis('lichtV', 0xffffff, { u: .59, y: .362, r: .034 }, { versatz: .015 });
+		k.kennzeichen(.52, .70);
+		// Heck: hohe Rückleuchten an den Ecken, schwarzer Einsatz unten in der Stoßstange
+		k.fleck('lichtH', 0xffffff, [{ u: .55, y0: .81, y1: .965 }, { u: .64, y0: .79, y1: .985 }, { u: .73, y0: .785, y1: .99 }, { s: 3.455, y0: .80, y1: .99 }, { s: 3.39, y0: .87, y1: .985 }], { hinten: true, teil: 3, reihen: 3 });
+		k.fleck('trim', 0xd8d8d8, [{ u: .565, y0: .80, y1: .83 }, { u: .64, y0: .793, y1: .825 }], { hinten: true, reihen: 1, versatz: .015 });
+		k.fleck('trim', F.plastik, [{ x: -.50, y0: .30, y1: .40 }, { x: .50, y0: .30, y1: .40 }], { mitte: true, hinten: true, teil: 8 });
+		rueckstrahler(k, .46, .64, .44);
+		plakette(k, .86, true, .042);
+		k.strich('trim', 0x9a9da1, [[.52, .56], [.52, .98]], .009, { typ: 'x', hinten: true }); // Fuge der Heckklappe
+		k.strich('trim', 0x9a9da1, [[-.52, .555], [0, .55], [.52, .555]], .008, { typ: 'x', hinten: true, mitte: true });
+		k.spoiler(3.29, .085, .02);
+		// Seite: zwei Türen je Seite, Griffe in Wagenfarbe
+		fuge(k, [[1.0, .935], [.985, .62], [.99, .21]]); fuge(k, [[1.97, .96], [1.98, .55], [1.97, .21]]);
+		fuge(k, [[2.81, .975], [2.79, .80], [2.68, .66], [2.61, .47], [2.60, .21]]);
+		griff(k, 1.78, .885); griff(k, 2.60, .905);
+	},
+};
+
+export const MODELLE = { golf7: GOLF, leonst: LEON, e90: E90, passatb7: PASSAT, a4allroad: ALLROAD, golf8: GOLF8, citigo: CITIGO };

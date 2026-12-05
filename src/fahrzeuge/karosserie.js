@@ -66,6 +66,19 @@ class Sammler {
 		for (let i = 0; i < P.count; i++) this.ecke([P.getX(i), P.getY(i), P.getZ(i)], [N.getX(i), N.getY(i), N.getZ(i)]);
 		if (spiegeln) for (let i = 0; i < P.count; i += 3) for (const k of [0, 2, 1]) this.ecke([-P.getX(i + k), P.getY(i + k), P.getZ(i + k)], [-N.getX(i + k), N.getY(i + k), N.getZ(i + k)]);
 	}
+	// Alle Dreiecke eines anderen Sammlers anhängen. hex = alle in dieser einen Farbe · f(ort) → [x, y, z] verschiebt/dreht
+	// (dreh = die Abbildung enthält eine Drehung um die Hochachse um 180°, dann drehen auch die Normalen mit)
+	dazu(q, hex = null, f = null, dreh = false) {
+		if (hex !== null) this.f.set(hex);
+		for (let i = 0; i < q.p.length; i += 3) {
+			const o = f ? f(q.p[i], q.p[i + 1], q.p[i + 2]) : null;
+			if (o) this.p.push(o[0], o[1], o[2]); else this.p.push(q.p[i], q.p[i + 1], q.p[i + 2]);
+			this.n.push(dreh ? -q.n[i] : q.n[i], q.n[i + 1], dreh ? -q.n[i + 2] : q.n[i + 2]);
+			if (hex !== null) this.c.push(this.f.r, this.f.g, this.f.b); else this.c.push(q.c[i], q.c[i + 1], q.c[i + 2]);
+		}
+		if (q.uv.length) for (const v of q.uv) this.uv.push(v);
+		return this;
+	}
 	get dreiecke() { return this.p.length / 9; }
 	fertig() {
 		const g = new THREE.BufferGeometry();
@@ -79,9 +92,11 @@ class Sammler {
 }
 
 // ---------- Rad: Reifen und Felge in einem Gitter (Achse = x, Außenseite = +x) ----------
-function baueRad(M) {
+// fein = Nahmodell: runder, Reifenflanke mit Ring, polierter Felgenrand, schräge Speichenflanken, Radschrauben.
+// Sonst das sparsame Rad fürs Fernmodell (wenige Ecken, Speichen nur als Fläche).
+function baueRad(M, fein = true) {
 	const S = new Sammler(), R = M.radR, b = M.reifenBreite ?? 0.225, F = M.felge;
-	const rf = F.zoll * 0.0127 + 0.006, N = 18;
+	const rf = F.zoll * 0.0127 + 0.006, N = fein ? 24 : 10;
 	const pkt = (r, x, a) => [x, r * Math.cos(a), r * Math.sin(a)];
 	// Drehkörper aus einem Profil [[Radius, x], …]
 	const dreh = (profil, hex, innen = false) => {
@@ -98,12 +113,23 @@ function baueRad(M) {
 		}
 	};
 	// Reifen (von der Innenflanke über die Lauffläche zur Außenflanke); Normalen zeigen nach außen
-	dreh([[rf, b / 2 - 0.012], [R - 0.028, b / 2], [R, b / 2 - 0.035], [R, -b / 2 + 0.035], [R - 0.028, -b / 2], [rf, -b / 2 + 0.012]], FARBE.reifen, true);
 	const xa = b / 2 - 0.01; // Außenkante der Felge
-	dreh([[rf + 0.004, xa], [rf - 0.016, xa + 0.004]], F.farbe);                  // Felgenhorn
-	dreh([[rf - 0.016, xa + 0.004], [rf - 0.03, xa - 0.075]], F.bett ?? 0x6f747a, false); // Felgenbett (zeigt zur Achse)
-	dreh([[rf - 0.03, xa - 0.075], [0.03, xa - 0.075]], 0x1a1b1d);                // dunkler Grund (Bremse)
-	dreh([[0.115, xa - 0.06], [0.06, xa - 0.06]], 0x4a4d52);                      // Bremsscheibe angedeutet
+	const hell = new THREE.Color(F.farbe).lerp(new THREE.Color(0xffffff), 0.35).getHex();
+	if (fein) {
+		// Außenflanke in drei Ringen (der mittlere etwas heller: wirkt wie die Beschriftung des Reifens)
+		const fh = R - 0.028 - rf, f1 = rf + fh * 0.38, f2 = rf + fh * 0.72, xF = r => b / 2 - 0.012 + 0.012 * (r - rf) / fh;
+		dreh([[rf, xF(rf)], [f1, xF(f1) + 0.003]], FARBE.reifen, true); dreh([[f1, xF(f1) + 0.003], [f2, xF(f2) + 0.003]], 0x1b1b1e, true); dreh([[f2, xF(f2) + 0.003], [R - 0.028, b / 2]], FARBE.reifen, true);
+		dreh([[R - 0.028, b / 2], [R, b / 2 - 0.035], [R, -b / 2 + 0.035], [R - 0.028, -b / 2], [rf, -b / 2 + 0.012]], FARBE.reifen, true);
+		dreh([[rf + 0.005, xa], [rf - 0.004, xa + 0.006]], hell);                    // polierter Felgenrand
+		dreh([[rf - 0.004, xa + 0.006], [rf - 0.016, xa + 0.003]], F.farbe);
+		dreh([[rf - 0.016, xa + 0.003], [rf - 0.03, xa - 0.075]], F.bett ?? 0x6f747a, false); // Felgenbett (zeigt zur Achse)
+		dreh([[rf - 0.03, xa - 0.075], [0.03, xa - 0.075]], 0x1a1b1d);              // dunkler Grund
+		dreh([[0.125, xa - 0.058], [0.118, xa - 0.058]], 0x2a2c30); dreh([[0.118, xa - 0.058], [0.07, xa - 0.058]], 0x5a5e64); dreh([[0.07, xa - 0.055], [0.05, xa - 0.055]], 0x34363a); // Bremsscheibe mit Topf
+	} else {
+		dreh([[rf, b / 2 - 0.012], [R - 0.028, b / 2], [R, b / 2 - 0.035], [R, -b / 2 + 0.035], [R - 0.028, -b / 2]], FARBE.reifen, true);
+		dreh([[rf + 0.004, xa], [rf - 0.016, xa + 0.004]], F.farbe);
+		dreh([[rf - 0.016, xa + 0.004], [0.03, xa - 0.06]], F.bett ? new THREE.Color(F.bett).lerp(new THREE.Color(0x1a1b1d), 0.5).getHex() : 0x2c2e31);
+	}
 	// Speichen
 	const xNabe = xa - (F.tief ?? 0.03), xRand = xa - 0.004, r0 = 0.045, r1 = rf - 0.02, dick = 0.03;
 	const dunkel = new THREE.Color(F.farbe).multiplyScalar(0.45).getHex();
@@ -112,19 +138,27 @@ function baueRad(M) {
 		const xA = xNabe + (xRand - xNabe) * (ra - r0) / (r1 - r0), xB = xNabe + (xRand - xNabe) * (rb - r0) / (r1 - r0);
 		const a = q(ra, pa, -wa / 2, xA), bb = q(ra, pa, wa / 2, xA), c = q(rb, pb, wb / 2, xB), d = q(rb, pb, -wb / 2, xB);
 		S.farbe(F.farbe).platt(a, bb, c, d, [1, 0, 0]);
-		const pm = (pa + pb) / 2, seit = [0, -Math.sin(pm), Math.cos(pm)], t = p => [p[0] - dick, p[1], p[2]];
-		S.farbe(dunkel).platt(bb, c, t(c), t(bb), seit); S.platt(a, d, t(d), t(a), [0, -seit[1], -seit[2]]);
+		if (!fein) return;
+		// Flanken: fallen schräg nach hinten ab (unten breiter), das gibt der Speiche Körper
+		const pm = (pa + pb) / 2, seit = [0, -Math.sin(pm), Math.cos(pm)], t = (p, v) => [p[0] - dick, p[1] + seit[1] * 0.008 * v, p[2] + seit[2] * 0.008 * v];
+		S.farbe(dunkel).platt(bb, c, t(c, 1), t(bb, 1), [0.5, seit[1], seit[2]]); S.platt(a, d, t(d, -1), t(a, -1), [0.5, -seit[1], -seit[2]]);
 	};
 	for (let i = 0; i < F.n; i++) {
 		const p = i / F.n * Math.PI * 2 + 0.3;
 		if (F.typ === 'doppel') for (const v of [-1, 1]) speiche(r0, p + v * Math.asin(0.03 / r0), 0.026, r1, p + v * Math.asin(0.03 / r1), 0.022);
 		else if (F.typ === 'v') for (const v of [-1, 1]) speiche(r0, p + v * 0.12, 0.03, r1, p + v * Math.PI / F.n * 0.62, 0.024);
 		else if (F.typ === 'y') { speiche(r0, p, 0.05, r1 * 0.55, p, 0.04); for (const v of [-1, 1]) speiche(r1 * 0.55, p + v * 0.06, 0.03, r1, p + v * Math.PI / F.n * 0.55, 0.026); }
+		else if (F.typ === 'stern') speiche(r0, p, 0.075, r1, p, 0.04);                // kräftige Sternspeichen, außen schmaler
+		else if (F.typ === 'kappe') { const halb = Math.PI / F.n * 0.8; speiche(r0, p, 2 * r0 * Math.sin(halb), r1, p, 2 * r1 * Math.sin(halb)); } // Radkappe: breite Felder, dazwischen schmale dunkle Schlitze
 		else speiche(r0, p, F.breit ?? 0.03, r1, p, (F.breit ?? 0.03) * 0.8);
 	}
 	dreh([[0.062, xNabe + 0.004], [0.0, xNabe + 0.008]], F.farbe);                // Nabe
 	dreh([[0.062, xNabe - 0.02], [0.062, xNabe + 0.004]], dunkel);
 	dreh([[0.028, xNabe + 0.009], [0.0, xNabe + 0.011]], FARBE.plakette);         // neutrale Nabenkappe
+	if (fein) for (let i = 0; i < 5; i++) { // Radschrauben
+		const w = i / 5 * Math.PI * 2 + 0.1, c = Math.cos(w), sn = Math.sin(w), r = 0.046, e = 0.007, x = xNabe + 0.0075;
+		S.farbe(0x26282b).platt([x, (r - e) * c + e * sn, (r - e) * sn - e * c], [x, (r + e) * c + e * sn, (r + e) * sn - e * c], [x, (r + e) * c - e * sn, (r + e) * sn + e * c], [x, (r - e) * c - e * sn, (r - e) * sn + e * c], [1, 0, 0]);
+	}
 	return S;
 }
 
@@ -170,7 +204,13 @@ function berechne(M) {
 		}
 		S.push(s);
 	}
-	const sam = { lack: new Sammler(), glas: new Sammler(), trim: new Sammler(), chrom: new Sammler(), lichtV: new Sammler(), lichtH: new Sammler(), kz: new Sammler() };
+	// Drei Sätze von Sammlern: gem = steckt im Nah- und im Fernmodell (Hülle, Leuchten, Grill …) · nurFern = nur fern
+	// (einfache Spiegel) · nurNah = Feinheiten, die man nur aus der Nähe sieht (Innenraum, Spiegel, Wischer, Fugen …).
+	// „sam“ zeigt auf den Satz, in den gerade gebaut wird.
+	const TEILE = ['lack', 'glas', 'trim', 'chrom', 'lichtV', 'lichtH', 'kz'];
+	const satz = () => Object.fromEntries(TEILE.map(t => [t, new Sammler()]));
+	const gem = satz(), nurFern = satz(), nurNah = satz();
+	let sam = gem;
 
 	// Gitterpunkte und geglättete Normalen
 	const P = S.map(s => ring(s).map(q => [q[0], q[1], Z(s)]));
@@ -216,6 +256,21 @@ function berechne(M) {
 		return [n[0] / l, n[1] / l, n[2] / l];
 	};
 	const fenster = M.fenster.map(f => ({ u: linie(f.u), o: linie(f.o), s0: f.u[0][0], s1: f.u[f.u.length - 1][0] }));
+	// Leiste an der Fensterbrüstung (rundum = auch an der Oberkante) für ein Stück sa…sb des Fensters f
+	const leiste = (zielS, f, sa, sb, rundum, raus = 0.004) => {
+		const sm = (sa + sb) / 2, d = 0.022 / Math.max(0.05, ring(sm)[8][1] - ring(sm)[7][1]);
+		const ua = f.u(sa), ub = f.u(sb), oa = Math.max(ua, f.o(sa)), ob = Math.max(ub, f.o(sb));
+		feld(zielS, sa, sb, ua - d, ua, ub - d, ub, 1, raus);
+		if (rundum) feld(zielS, sa, sb, oa, Math.min(1, oa + d * 0.8), ob, Math.min(1, ob + d * 0.8), 1, raus);
+	};
+	const fensterStuecke = (tu) => { // alle Hüllen-Abschnitte, in denen ein Seitenfenster liegt
+		for (let i = 0; i < S.length - 1; i++) {
+			const sa = S[i], sb = S[i + 1], sm = (sa + sb) / 2;
+			if (!zwischen(sm, M.band)) continue;
+			const f = fenster.find(q => sm > q.s0 && sm < q.s1);
+			if (f && !(f.o(sa) - f.u(sa) < 0.01 && f.o(sb) - f.u(sb) < 0.01)) tu(f, sa, sb);
+		}
+	};
 	const feld = (ziel, sa, sb, ta0, ta1, tb0, tb1, reihen, raus = 0) => {
 		for (let r = 0; r < reihen; r++) {
 			const k0 = r / reihen, k1 = (r + 1) / reihen;
@@ -233,11 +288,7 @@ function berechne(M) {
 		if (!f || (f.o(sa) - f.u(sa) < 0.01 && f.o(sb) - f.u(sb) < 0.01)) { feld(rahmen(), sa, sb, 0, 1, 0, 1, 2); continue; }
 		const ua = f.u(sa), ub = f.u(sb), oa = Math.max(ua, f.o(sa)), ob = Math.max(ub, f.o(sb));
 		feld(rahmen(), sa, sb, 0, ua, 0, ub, 1); feld(sam.glas, sa, sb, ua, oa, ub, ob, 2); feld(rahmen(), sa, sb, oa, 1, ob, 1, 1);
-		if (M.fensterChrom) { // Zierleiste an der Fensterbrüstung (und rundum)
-			const d = t => 0.022 / Math.max(0.05, ring(sm)[8][1] - ring(sm)[7][1]);
-			feld(sam.chrom.farbe(M.fensterChrom.farbe ?? FARBE.chrom), sa, sb, ua - d(), ua, ub - d(), ub, 1, 0.004);
-			if (M.fensterChrom.rundum) feld(sam.chrom, sa, sb, oa, Math.min(1, oa + d() * 0.8), ob, Math.min(1, ob + d() * 0.8), 1, 0.004);
-		}
+		if (M.fensterChrom) leiste(sam.chrom.farbe(M.fensterChrom.farbe ?? FARBE.chrom), f, sa, sb, M.fensterChrom.rundum); // Zierleiste
 	}
 
 	// Zielkörper für die Strahlen: die Hülle, wie sie bis hier steht
@@ -279,7 +330,7 @@ function berechne(M) {
 	};
 
 	const k = {
-		M, L, B, ring, Z, sam, FARBE,
+		M, L, B, ring, Z, FARBE, fO, fB, get sam() { return sam; },
 		// Fläche aus Spalten auf die Hülle legen. teil = Zwischenschritte je Spaltenpaar, reihen = Schritte in der Höhe
 		fleck(mat, farbe, spalten, o = {}) {
 			const { versatz = 0.008, hinten = false, mitte = false } = o;
@@ -308,7 +359,8 @@ function berechne(M) {
 		},
 		// Schmaler Streifen entlang einer Linie. punkte = [[s, y], …] (Seite) oder mit o.typ 'x' [[x, y], …] (vorn/hinten)
 		strich(mat, farbe, punkte, breit = 0.012, o = {}) {
-			const { typ = 's', hinten = false, mitte = false, versatz = 0.004 } = o, zielS = sam[mat].farbe(farbe), paare = [];
+			// o.rechts = nur auf der rechten Wagenseite (z. B. Tankklappe); sonst links und – ohne o.mitte – gespiegelt
+			const { typ = 's', hinten = false, mitte = false, versatz = 0.004, rechts = false } = o, zielS = sam[mat].farbe(farbe), paare = [];
 			punkte.forEach((p, i) => {
 				const a = punkte[Math.max(0, i - 1)], b = punkte[Math.min(punkte.length - 1, i + 1)];
 				let tx = b[0] - a[0], ty = b[1] - a[1]; const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
@@ -320,7 +372,9 @@ function berechne(M) {
 			});
 			for (let i = 0; i < paare.length - 1; i++) {
 				const [a, d] = paare[i], [b, c] = paare[i + 1];
-				if (a && b && c && d) zielS.flaeche(a.p, b.p, c.p, d.p, a.n, b.n, c.n, d.n, !mitte);
+				if (!(a && b && c && d)) continue;
+				if (rechts) zielS.flaeche(sp(a.p), sp(b.p), sp(c.p), sp(d.p), sp(a.n), sp(b.n), sp(c.n), sp(d.n));
+				else zielS.flaeche(a.p, b.p, c.p, d.p, a.n, b.n, c.n, d.n, !mitte);
 			}
 		},
 		// Kasten: groesse [x, y, z], ort [x, y, s]
@@ -411,14 +465,20 @@ function berechne(M) {
 	};
 	M.details(k);
 
-	// Außenspiegel
+	// Außenspiegel fürs Fernmodell: ein einfacher Körper
+	sam = nurFern;
 	if (M.spiegel) {
 		const s = M.spiegel.s, y = M.spiegel.y, x = fB(s) - 0.04;
-		const kopf = new THREE.SphereGeometry(1, 8, 6); kopf.scale(0.095, 0.062, 0.05); kopf.translate(x + 0.115, y + 0.02, Z(s) - 0.01);
+		const kopf = new THREE.SphereGeometry(1, 6, 4); kopf.scale(0.095, 0.062, 0.05); kopf.translate(x + 0.115, y + 0.02, Z(s) - 0.01);
 		sam.lack.geo(kopf.toNonIndexed(), true);
-		k.kasten('trim', FARBE.glanz, [0.09, 0.03, 0.05], [x + 0.03, y - 0.015, s], { spiegeln: true });
 	}
-	// Innenraum: dunkle Platte auf Höhe der Fensterbrüstung, Armaturenbrett, Lehnen mit Kopfstützen
+	// Radhäuser: dunkler Kasten zwischen den Rädern, damit man nicht durchs Auto sieht
+	sam = gem;
+	for (const a of achsen) k.kasten('trim', 0x0b0b0c, [(M.spur - 0.16) * 2, Ra + M.radR - 0.14, Ra * 2 - 0.04], [0, (Ra + M.radR + 0.1) / 2, a]);
+
+	// ---------- Ab hier nur noch das Nahmodell ----------
+	sam = nurNah;
+	// Innenraum: dunkle Platte auf Höhe der Fensterbrüstung, Armaturenbrett, Lenkrad, Lehnen mit Kopfstützen
 	const sI0 = M.frontscheibe[0] + 0.05, sI1 = M.innenEnde ?? M.heckscheibe[1] - 0.05, yI = Math.min(fS(sI0 + 0.3), fS((sI0 + sI1) / 2)) - 0.03;
 	k.kasten('trim', FARBE.innen, [fB((sI0 + sI1) / 2) * 2 - 0.2, 0.02, sI1 - sI0], [0, yI, (sI0 + sI1) / 2]);
 	k.kasten('trim', 0x121315, [fB(sI0) * 2 - 0.5, 0.1, 0.42], [0, yI + 0.03, sI0 + 0.3]);
@@ -429,14 +489,68 @@ function berechne(M) {
 		k.kasten('trim', 0x15161a, [0.42, 0.3, 0.07], [o.x, yI + 0.15, s], { spiegeln: false, rx: -0.12 });
 		k.kasten('trim', 0x15161a, [0.2, 0.13, 0.06], [o.x, yI + 0.36, s + 0.03], { spiegeln: false });
 	}
-	// Radhäuser: dunkler Kasten zwischen den Rädern, damit man nicht durchs Auto sieht
-	for (const a of achsen) k.kasten('trim', 0x0b0b0c, [(M.spur - 0.16) * 2, Ra + M.radR - 0.14, Ra * 2 - 0.04], [0, (Ra + M.radR + 0.1) / 2, a]);
+	{ // Lenkrad (Fahrer sitzt links)
+		const rad = new THREE.TorusGeometry(0.17, 0.016, 4, 12); rad.rotateX(0.38); rad.translate(0.37, yI + 0.13, Z(M.sitzVorn - 0.42));
+		sam.trim.farbe(0x0c0d0f).geo(rad);
+		k.kasten('trim', 0x0c0d0f, [0.3, 0.04, 0.03], [0.37, yI + 0.13, M.sitzVorn - 0.42], { spiegeln: false, rx: 0.38 });
+	}
+	// Außenspiegel: Gehäuse mit flacher Rückseite, Spiegelglas, Fuß an der Tür. spiegel.kappe = Farbe der Kappe (sonst Wagenfarbe)
+	if (M.spiegel) {
+		const s = M.spiegel.s, y = M.spiegel.y, x = fB(s) - 0.04, mx = x + 0.125, my = y + 0.022, mz = Z(s) - 0.012;
+		const kopf = new THREE.SphereGeometry(1, 10, 8), P = kopf.attributes.position;
+		for (let i = 0; i < P.count; i++) { // hinten flach abschneiden, unten etwas flacher, innen (zur Tür) schmaler
+			let px = P.getX(i), py = P.getY(i), pz = P.getZ(i);
+			if (pz < -0.25) pz = -0.25; if (py < -0.8) py = -0.8;
+			const eng = 1 - 0.22 * Math.max(0, -px);
+			P.setXYZ(i, px * 0.108, py * 0.07 * eng, pz * 0.062 * eng);
+		}
+		kopf.computeVertexNormals(); kopf.translate(mx, my, mz);
+		if (M.spiegel.kappe !== undefined) sam.chrom.farbe(M.spiegel.kappe).geo(kopf, true); else sam.lack.geo(kopf, true);
+		// Spiegelglas (zeigt nach hinten) mit dunklem Rand
+		const zg = mz - 0.25 * 0.062 - 0.002, oval = (rx, ry, z, ziel) => { for (let i = 0; i < 10; i++) { const w0 = i / 10 * Math.PI * 2, w1 = (i + 1) / 10 * Math.PI * 2, n = [0, 0, -1]; for (const v of [1, -1]) { const e = [[v * mx, my, z], [v * (mx + rx * Math.cos(w0)), my + ry * Math.sin(w0), z], [v * (mx + rx * Math.cos(w1)), my + ry * Math.sin(w1), z]]; if (v > 0) e.reverse(); e.forEach(q => ziel.ecke(q, n)); } } };
+		oval(0.098, 0.061, zg, sam.trim.farbe(0x08090a)); oval(0.086, 0.05, zg - 0.002, sam.chrom.farbe(0x9fb0bd));
+		k.kasten('trim', FARBE.glanz, [0.075, 0.03, 0.055], [x + 0.03, y - 0.012, s], { spiegeln: true });
+		k.kasten('trim', FARBE.glanz, [0.035, 0.05, 0.04], [x + 0.055, y + 0.005, s], { spiegeln: true });
+	}
+	// Scheibenwischer: zwei vorn am Fuß der Frontscheibe, bei Schrägheck und Kombi einer an der Heckscheibe
+	{
+		const s0 = M.frontscheibe[0], n0 = Math.atan2(fO(s0 + 0.2) - fO(s0 + 0.04), 0.16); // Neigung der Scheibe
+		for (const [x, lang, dreh] of [[0.3, 0.56, 0.05], [-0.27, 0.5, 0.05]]) {
+			const s = s0 + 0.075, y = fO(s) + 0.016;
+			k.kasten('trim', 0x09090a, [lang, 0.012, 0.03], [x, y, s], { spiegeln: false, rx: n0, rz: dreh });
+			k.kasten('trim', 0x09090a, [0.03, 0.02, 0.1], [x - lang * 0.42, y - 0.012, s - 0.05], { spiegeln: false, rx: n0 });
+		}
+		if (M.heckwischer) {
+			const s = M.heckscheibe[0] + (M.heckscheibe[1] - M.heckscheibe[0]) * M.heckwischer, y = fO(s), n1 = Math.atan2(fO(s - 0.05) - fO(s + 0.05), 0.1);
+			k.kasten('trim', 0x09090a, [0.32, 0.012, 0.028], [-0.06, y + 0.014 * Math.cos(n1), s + 0.014 * Math.sin(n1)], { spiegeln: false, rx: -n1 });
+			k.kasten('trim', 0x09090a, [0.05, 0.03, 0.05], [0.1, y + 0.012 * Math.cos(n1), s + 0.012 * Math.sin(n1)], { spiegeln: false, rx: -n1 });
+		}
+	}
+	// Schwarze Dichtleiste an der Fensterbrüstung (Autos ohne Chromleiste)
+	if (!M.fensterChrom) fensterStuecke((f, sa, sb) => leiste(sam.trim.farbe(0x08090a), f, sa, sb, false, 0.003));
+	// Dritte Bremsleuchte: bremslicht = { s, y, b: Breite }
+	if (M.bremslicht) k.kasten('lichtH', 0xffffff, [M.bremslicht.b ?? 0.3, 0.014, 0.014], [0, M.bremslicht.y, M.bremslicht.s], { spiegeln: false });
+	M.fein?.(k);
+	sam = gem;
 
-	const rad = baueRad(M);
-	const geo = {}; let dreiecke = rad.dreiecke * 4;
-	for (const key in sam) if (sam[key].dreiecke) { geo[key] = sam[key].fertig(); dreiecke += sam[key].dreiecke; }
+	// Geometrien. Nah: je Material ein Gitter (gem + nurNah), dazu das feine Rad. Fern: Lack (eigene Farbe je Auto),
+	// die Leuchten (glühen nachts) und EIN Gitter für alles andere – Anbauteile, Chrom, Scheiben (dunkel, undurchsichtig),
+	// Kennzeichen (helle Tafel) und alle vier Räder (stehen still, das sieht man aus der Ferne nicht).
+	const rad = baueRad(M), geo = {}, fern = {}; let dreiecke = rad.dreiecke * 4;
+	for (const key of TEILE) {
+		const q = new Sammler().dazu(gem[key]).dazu(nurNah[key]);
+		if (q.dreiecke) { geo[key] = q.fertig(); dreiecke += q.dreiecke; }
+	}
+	const fLack = new Sammler().dazu(gem.lack).dazu(nurFern.lack);
+	const rest = new Sammler().dazu(gem.trim).dazu(nurFern.trim).dazu(gem.chrom).dazu(nurFern.chrom).dazu(gem.glas, 0x0b1015).dazu(gem.kz, 0xdcdcd6);
+	rest.uv.length = 0;
+	const radFern = baueRad(M, false);
+	for (const a of achsen) for (const seite of [1, -1]) rest.dazu(radFern, null, (x, y, z) => [seite * (x + M.spur), y + M.radR, Z(a) + seite * z], seite < 0);
+	fern.lack = fLack.fertig(); fern.rest = rest.fertig();
+	let dreieckeFern = fLack.dreiecke + rest.dreiecke;
+	for (const key of ['lichtV', 'lichtH']) if (gem[key].dreiecke) { fern[key] = nurNah[key].dreiecke ? gem[key].fertig() : geo[key]; dreieckeFern += gem[key].dreiecke; }
 	zielGeo.dispose(); ziel.material.dispose();
-	return { geo, rad: rad.fertig(), sitze, dreiecke, zVorn: Z(achsen[0]), zHinten: Z(achsen[1]), fO };
+	return { geo, fern, rad: rad.fertig(), sitze, dreiecke, dreieckeFern, zVorn: Z(achsen[0]), zHinten: Z(achsen[1]), fO };
 }
 
 // ---------- Materialien ----------
@@ -460,8 +574,8 @@ const alleMaterialien = new Set(); // für die Helligkeit der Spiegelung bei Nac
 function teile() {
 	if (gemeinsam.glas) return gemeinsam;
 	const env = umgebungsbild(), versatz = { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8 };
-	// Getöntes Glas, durchsichtig genug, dass man die Insassen sitzen sieht
-	gemeinsam.glas = new THREE.MeshStandardMaterial({ color: 0x0a0f14, roughness: 0.06, metalness: 0.7, transparent: true, opacity: 0.66, depthWrite: false, envMap: env });
+	// Leicht getöntes Glas (grünlich-grau wie Wärmeschutzglas), durchsichtig genug, dass man Innenraum und Insassen sieht
+	gemeinsam.glas = new THREE.MeshStandardMaterial({ color: 0x18242a, roughness: 0.06, metalness: 0.7, transparent: true, opacity: 0.5, depthWrite: false, envMap: env });
 	gemeinsam.trim = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15, envMap: env, ...versatz });
 	gemeinsam.chrom = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18, metalness: 1, envMap: env, ...versatz });
 	gemeinsam.rad = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.45, envMap: env });
@@ -478,6 +592,11 @@ export function setzeSpiegelung(hell) {
 const lager = new Map();
 export const MODELL_INFO = new Map(); // Name → Dreiecke (für Prüfungen)
 
+// Detailstufen: Näher als DETAIL_WEITE (Meter bis zur Kamera) steht das feine Modell da (Innenraum, feine Räder, Spiegel,
+// Wischer, Fugen …), weiter weg das Fernmodell mit 4 statt 11 Zeichenaufrufen. Das Umschalten macht THREE.LOD beim
+// Zeichnen von selbst – für jede Kamera, also auch fürs Vorschaubild im Fahrzeug-Menü. Am Handy früher (kleines Bild).
+export const DETAIL_WEITE = matchMedia?.('(pointer: coarse)').matches ? 45 : 60;
+
 // Baut ein Auto. o = { farbe, metallic, kzMaterial, glanz, lichtAus: { vorn, hinten } }
 export function baueKarosserie(M, o) {
 	if (!lager.has(M.name)) { lager.set(M.name, berechne(M)); MODELL_INFO.set(M.name, lager.get(M.name).dreiecke); }
@@ -488,31 +607,43 @@ export function baueKarosserie(M, o) {
 		? new THREE.MeshPhysicalMaterial({ ...lackWerte, roughness: 0.42, metalness: o.metallic ? 0.45 : 0.1, clearcoat: 1, clearcoatRoughness: 0.05 })
 		: new THREE.MeshStandardMaterial({ ...lackWerte, roughness: o.metallic ? 0.26 : 0.2, metalness: o.metallic ? 0.45 : 0.15 });
 	lack.userData.spiegel = o.metallic ? 1 : 0.8; alleMaterialien.add(lack);
-	lack.userData.serie = { farbe: o.farbe, rau: lack.roughness, metall: lack.metalness, spiegel: lack.userData.spiegel }; // Werte ab Werk (fürs Tuning) lack.envMapIntensity = SPIEGELUNG * lack.userData.spiegel * (hellAlt < 0 ? 1 : hellAlt);
+	lack.userData.serie = { farbe: o.farbe, rau: lack.roughness, metall: lack.metalness, spiegel: lack.userData.spiegel }; // Werte ab Werk (fürs Tuning)
+	lack.envMapIntensity = SPIEGELUNG * lack.userData.spiegel * (hellAlt < 0 ? 1 : hellAlt);
 	const weiss = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3cc, emissiveIntensity: o.lichtAus.vorn, roughness: 0.2, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -12 });
 	const rot = new THREE.MeshStandardMaterial({ color: 0xa30d0d, emissive: 0xd01010, emissiveIntensity: o.lichtAus.hinten, roughness: 0.3, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -12 });
 	const mats = { lack, glas: T.glas, trim: T.trim, chrom: T.chrom, lichtV: weiss, lichtH: rot, kz: o.kzMaterial };
+	const stufen = new THREE.LOD(), nah = new THREE.Group(), fern = new THREE.Group();
 	const aufbau = {}, radNetze = []; // Teile des Aufbaus und die vier Rad-Gitter (fürs Tuning)
 	for (const key of ['lack', 'trim', 'chrom', 'lichtV', 'lichtH', 'kz', 'glas']) {
 		if (!G.geo[key]) continue;
 		const m = new THREE.Mesh(G.geo[key], mats[key]);
 		if (key !== 'lack' && key !== 'glas') m.userData.keinSchatten = true; // die Hülle wirft den Schatten, Aufsätze nicht nötig
 		if (key === 'glas') m.renderOrder = 2;
-		gruppe.add(m); aufbau[key] = m;
+		nah.add(m); aufbau[key] = m;
 	}
-	// Räder. Vorderräder sitzen in einer Lenkgruppe.
+	// Räder. Vorderräder sitzen in einer Lenkgruppe. Sie werfen keinen eigenen Schatten (der Aufbau deckt sie ab).
 	const raeder = [], vorderraeder = [];
 	for (const [z, vorn] of [[G.zVorn, true], [G.zHinten, false]]) for (const seite of [1, -1]) {
 		const lenk = new THREE.Group(); lenk.position.set(seite * M.spur, M.radR, z);
 		const rad = new THREE.Group(), netz = new THREE.Mesh(G.rad, T.rad);
 		if (seite < 0) netz.rotation.y = Math.PI;
-		rad.add(netz); radNetze.push(netz); lenk.add(rad); gruppe.add(lenk); raeder.push(rad); if (vorn) vorderraeder.push(lenk);
+		netz.userData.keinSchatten = true;
+		rad.add(netz); radNetze.push(netz); lenk.add(rad); nah.add(lenk); raeder.push(rad); if (vorn) vorderraeder.push(lenk);
 	}
+	// Fernmodell: Lack, alles andere in einem Gitter, die Leuchten
+	for (const [key, mat] of [['lack', lack], ['rest', T.trim], ['lichtV', weiss], ['lichtH', rot]]) {
+		if (!G.fern[key]) continue;
+		const m = new THREE.Mesh(G.fern[key], mat);
+		if (key !== 'lack') m.userData.keinSchatten = true;
+		fern.add(m); aufbau['fern_' + key] = m;
+	}
+	stufen.addLevel(nah, 0); stufen.addLevel(fern, DETAIL_WEITE, 0.08);
+	gruppe.add(stufen);
 	const v = M.L / 2;
 	const licht = { vorn: [weiss], hinten: [rot], ort: new THREE.Vector3(0, 0.7, v + 0.15), ziel: new THREE.Vector3(0, -0.6, v + 22) };
 	gruppe.add(baueSchatten(M.B + 1.0, M.L + 1.0));
 	return { gruppe, raeder, vorderraeder, radstand: M.radstand, laenge: M.L, breite: M.B, zVorn: G.zVorn, zHinten: G.zHinten, sitze: G.sitze.map(s => ({ ...s })),
-		sitzY: M.sitzY ?? 0.5, spur: M.spur, radR: M.radR, licht, dreiecke: G.dreiecke, hoehe: M.H, dreituerer: M.tueren === 3,
+		sitzY: M.sitzY ?? 0.5, spur: M.spur, radR: M.radR, licht, dreiecke: G.dreiecke, dreieckeFern: G.dreieckeFern, hoehe: M.H, dreituerer: M.tueren === 3, stufen,
 		intern: { M, fO: G.fO, lack, kz: o.kzMaterial, aufbau, radNetze, radMat: null, glasMat: null, fluegel: null, neon: null } };
 }
 

@@ -1,5 +1,5 @@
 // Fahrzeug-Menü: Liste aller Fahrzeuge mit Vorschaubild. Antippen/Anklicken holt das Fahrzeug neben den Spieler.
-// Bedienung: Maus und Finger direkt · Tastatur: Pfeile, Eingabe, Ziffern 1–7, X = „direkt einsteigen“, Esc/V = zu ·
+// Bedienung: Maus und Finger direkt · Tastatur: Pfeile, Eingabe, Ziffern 1–9, X = „direkt einsteigen“, Esc/V = zu ·
 // Controller: siehe bedieneController() in main.js. Das Holen selbst (freie Stelle, Netz) steht in main.js.
 const el = id => document.getElementById(id);
 

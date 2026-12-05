@@ -53,11 +53,11 @@ addEventListener('resize', passeAn); setzeStufe();
 
 // ---------- Spielzustand ----------
 let zustand = 'menue';              // menue → laden-gastgeber / laden-mitspieler → spiel
-const autos = [];                   // alle Fahrzeuge: erst die festen (6 Autos, Hubschrauber), dahinter die geholten
-// Jedes Fahrzeug hat eine feste Kennung (a.id). Feste Fahrzeuge: 0 bis 6. Geholte (Fahrzeug-Menü): ab 100, die vergibt der Gastgeber.
+const autos = [];                   // alle Fahrzeuge: erst die festen (8 Autos, Hubschrauber), dahinter die geholten
+// Jedes Fahrzeug hat eine feste Kennung (a.id). Feste Fahrzeuge: 0 bis 8 (Kennung = Art). Geholte (Fahrzeug-Menü): ab 100, die vergibt der Gastgeber.
 const fzNachId = new Map();
 const fz = id => fzNachId.get(id) || null;
-const HELI_ART = FUHRPARK.length;   // „Art“ eines Fahrzeugs: 0 bis 5 = Auto aus FUHRPARK, 6 = Hubschrauber
+const HELI_ART = FUHRPARK.length;   // „Art“ eines Fahrzeugs: 0 bis 7 = Auto aus FUHRPARK, 8 = Hubschrauber (immer die Nummer nach dem letzten Auto)
 const ERSTE_SPAWN_ID = 100;
 // Grenzen für geholte Fahrzeuge: je Spieler, insgesamt, und nach so vielen Millisekunden ohne Insassen verschwinden sie
 const SPAWN = { jeSpieler: 2, gesamt: 12, leerMs: 10 * 60 * 1000 };
@@ -77,7 +77,26 @@ let wartende = [];                  // Beitritte, die ankamen, bevor die Welt st
 let einstiegWunsch = -1, einstiegZeit = 0;
 let spawnWunsch = 0;                // wann ich zuletzt ein Fahrzeug mit „direkt einsteigen“ beim Gastgeber bestellt habe (ms)
 let dauerTipp = '';
-const kam = { gier: 0, neig: 0.3, abstand: 4.2, versatz: 0, mausZeit: 0, zoom: 1 };
+const kam = { gier: 0, neig: 0.3, abstand: 4.2, versatz: 0, mausZeit: 0, zoom: 1, modus: 'fuss', zoomJe: { fuss: 1, auto: 1, heli: 1 } };
+// Kamera-Stufen wie in GTA (Controller: Ansicht/Share/Touchpad kurz · Tastatur: C): Name und Zoom-Faktor auf den Grundabstand
+// (zu Fuß 4,2 m · Auto 9 m · Hubschrauber 17 m). Zu Fuß, im Auto und im Heli merkt sich das Spiel den Zoom getrennt (kam.zoomJe).
+const KAM_STUFEN = {
+	fuss: [['nah', 0.7], ['mittel', 1], ['weit', 1.8]],
+	auto: [['nah', 0.7], ['mittel', 1], ['weit', 1.5], ['Verfolger', 2.6]],
+	heli: [['nah', 0.7], ['mittel', 1], ['weit', 1.6], ['sehr weit', 2.6]],
+};
+// Zu Fuß / Auto / Heli gewechselt? Dann den Zoom des alten Modus merken und den des neuen holen.
+function gleicheKamModus() {
+	const a = fz(ich.imAuto), m = a ? (a.istHeli ? 'heli' : 'auto') : 'fuss';
+	if (m !== kam.modus) { kam.zoomJe[kam.modus] = kam.zoom; kam.zoom = kam.zoomJe[m]; kam.modus = m; }
+}
+// Nächste feste Stufe: die erste, die weiter weg ist als der jetzige Zoom (auch nach Mausrad/Steuerkreuz), nach der letzten wieder die erste.
+function naechsteKamStufe() {
+	if (zustand !== 'spiel' || tuning.offen || auswahl.offen) return;
+	gleicheKamModus();
+	const liste = KAM_STUFEN[kam.modus], s = liste.find(e => e[1] > kam.zoom * 1.02) || liste[0];
+	kam.zoom = s[1]; kurzTipp('Kamera: ' + s[0], 1500);
+}
 const tasten = new Set();
 
 // ---------- Eingabe ----------
@@ -92,6 +111,7 @@ addEventListener('keydown', e => {
 	if (!tasten.has(e.code) && e.code === 'KeyE') einAus();
 	if (!tasten.has(e.code) && e.code === 'KeyF') platzWechsel();
 	if (!tasten.has(e.code) && e.code === 'KeyL' && zustand === 'spiel') setzeFahrzeugLicht(!fahrzeugLichtAn());
+	if (!tasten.has(e.code) && e.code === 'KeyC') naechsteKamStufe(); // Kamera-Stufe: nah, mittel, weit …
 	if (!tasten.has(e.code) && e.code === 'Space') springe();
 	pad.ruhe(); // Tastatur übernimmt: Hilfe und Hinweise zeigen wieder die Tasten
 	if (e.code === 'KeyR' && zustand === 'spiel' && ich.imAuto < 0) setzeAuf(ich.start);
@@ -175,6 +195,7 @@ const steuer = () => auswahl.offen ? RUHE : tuning.offen ? HALT : ({ // Fahrzeug
 // Sticks und Schultertasten für Laufen/Fahren liest steuer() direkt.
 let stickZeit = 0;                  // letzter Schritt im Fahrzeug-Menü per Stick (ms)
 let padRennen = false;              // Sprint per L3 aktiv
+let padLang = false;                // „Ansicht lange gehalten“ ist für diesen Druck schon ausgelöst
 function bedieneController(dt, jetzt) {
 	pad.lies(jetzt);
 	if (!pad.verbunden || zustand !== 'spiel') return;
@@ -218,7 +239,13 @@ function bedieneController(dt, jetzt) {
 	if (drin || Math.hypot(pad.lx, pad.ly) < 0.25) padRennen = false;
 	if (pad.gedrueckt(KNOPF.B) || pad.gedrueckt(KNOPF.R3)) { kam.versatz = 0; kam.mausZeit = 0; if (!drin) kam.gier = ich.blick; dauerTipp = ''; } // zurück: Kamera hinter die Figur, Hinweis weg
 	if (pad.gedrueckt(KNOPF.HOCH)) setzeFahrzeugLicht(!fahrzeugLichtAn());
-	if (pad.gedrueckt(KNOPF.ANSICHT) && !drin) setzeAuf(ich.start);
+	// Ansicht/Share oder Touchpad-Klick (PlayStation): kurz drücken = nächste Kamera-Stufe wie in GTA (zählt beim Loslassen),
+	// ca. 1 s halten = zurück zum Startpunkt (nur zu Fuß).
+	for (const k of [KNOPF.ANSICHT, KNOPF.TOUCHPAD]) {
+		if (pad.losgelassen(k) && pad.haltDauer(k) < 1000) naechsteKamStufe();
+		if (pad.haltZeit(k) >= 1000 && !padLang) { padLang = true; if (!drin) setzeAuf(ich.start); else kurzTipp('Zurück zum Start geht nur zu Fuß.'); }
+	}
+	if (!pad.haelt(KNOPF.ANSICHT) && !pad.haelt(KNOPF.TOUCHPAD)) padLang = false;
 	const zoom = (pad.haelt(KNOPF.RECHTS) ? 1 : 0) - (pad.haelt(KNOPF.LINKS) ? 1 : 0);   // Steuerkreuz links/rechts: Kamera näher/weiter
 	if (zoom) kam.zoom = THREE.MathUtils.clamp(kam.zoom * (1 + zoom * dt * 0.9), 0.6, 14);
 }
@@ -344,7 +371,8 @@ function richteWeltEin() {
 	}
 	// Die Tuning-Fläche bleibt frei: Stellplätze darauf fallen weg
 	if (garage) { const frei = plaetze.filter(p => !garage.drin(p.x, p.z, 3.5)); if (frei.length >= 8) plaetze = frei; }
-	const pkws = autos.filter(a => !a.istHeli);
+	for (const a of autos) if (a.spec?.ort) a.stelleHeim(welt); // Autos mit festem Stellplatz (Hof Rimbeck)
+	const pkws = autos.filter(a => !a.istHeli && !a.spec.ort);
 	for (let i = 0; i < pkws.length; i++) {
 		const p = plaetze[i % plaetze.length];
 		pkws[i].stelle(p.x, p.y, p.z, p.richtung ?? freieRichtung(p));
@@ -643,7 +671,7 @@ function setzeFigur(figur, a, s) {
 
 // ---------- Fahrzeuge holen (Fahrzeug-Menü) ----------
 // Jeder kann sich jederzeit ein Auto oder einen Hubschrauber neben sich stellen. Der Gastgeber vergibt die Kennung
-// und verteilt den Bestand mit dem Weltstand (funke). Die sieben festen Fahrzeuge bleiben immer.
+// und verteilt den Bestand mit dem Weltstand (funke). Die neun festen Fahrzeuge bleiben immer.
 let naechsteId = ERSTE_SPAWN_ID;
 const istLeer = a => a.plaetze.every(p => p === null);
 
@@ -845,6 +873,7 @@ function pflegeTuning(jetzt) {
 const kZiel = new V3(), kRicht = new V3();
 function fuehreKamera(dt, jetzt) {
 	let soll;
+	gleicheKamModus();
 	const a = fz(ich.imAuto);
 	if (tuning.offen && a && !a.istHeli) { tuning.kamera(camera, a, dt, jetzt); return; } // Tuning-Menü offen: Vorschau-Kamera aus tuning.js
 	if (a) {

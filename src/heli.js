@@ -8,9 +8,16 @@ import { profilKoerper, registriereFahrzeug, meldeFahrzeugAb, LICHT_AUS } from '
 // Landeplatz nahe der Aral-Tankstelle (Wunsch 04.12.): ca. 170 m südlich, ebene freie Fläche, 21 m neben einem Zufahrtsweg
 export const LANDEPLATZ = { x: -868, z: -312, drehung: 1.08, halb: 11 };
 
-const V_VOR = 30;      // m/s vorwärts ≈ 108 km/h
+// Flugwerte nach einem leichten zweimotorigen Hubschrauber der Klasse EC135 / Airbus H135.
+// Quelle: allgemeines Wissen (Herstellerangaben aus dem Gedächtnis, nicht nachgeschlagen): Reiseflug ca. 230–250 km/h,
+// zulässige Höchstgeschwindigkeit (VNE) ca. 259 km/h = 140 Knoten, Steigrate ca. 1500 Fuß/min = 7,6 m/s.
+const V_VOR = 72;      // m/s vorwärts bei vollem Ausschlag ≈ 260 km/h (Höchstwert); ca. 90 % Ausschlag ≈ 230 km/h Reiseflug
 const V_RUECK = 9;     // m/s rückwärts
-const V_HOCH = 7, V_RUNTER = 6; // m/s steigen / sinken
+const V_HOCH = 7.6, V_RUNTER = 6; // m/s steigen / sinken
+const A_VOR = 4.5;     // m/s² Beschleunigen: entspricht ca. 25° Nase runter (g · tan 25°); 0 auf 230 km/h in rund 16 s
+const A_BREMS = 7;     // m/s² Abbremsen (Nase hoch); aus 260 km/h rund 11 s und 400 m bis zum Schweben
+const DREH_SCHWEBE = 1.3; // rad/s Drehen im Schwebeflug; im Schnellflug weniger (siehe fahre), sonst wären es über 9 g
+const V_DREH = 30;     // m/s: Bei diesem Tempo ist die Drehrate halbiert (bei 260 km/h ca. 0,38 rad/s = Wende in 8 s)
 const HOCHFAHREN = 3.5; // Sekunden, bis der Rotor trägt
 const MAX_HOEHE = 250;  // Meter über Grund
 
@@ -154,25 +161,37 @@ export class Heli {
 		this.rotor = Math.min(1, this.rotor + dt / HOCHFAHREN);
 		const traegt = this.rotor > 0.95, fliegt = traegt && !this.amBoden;
 		// Drehen um die Hochachse
-		this.drehrate += ((fliegt ? eingabe.lenk * 1.3 : 0) - this.drehrate) * Math.min(1, dt * 5);
+		// Je schneller, desto weiter die Kurve: So bleibt der Heli auch bei 260 km/h ruhig steuerbar.
+		const drehMax = DREH_SCHWEBE / (1 + Math.hypot(this.vx, this.vz) / V_DREH);
+		this.drehrate += ((fliegt ? eingabe.lenk * drehMax : 0) - this.drehrate) * Math.min(1, dt * 5);
 		this.richtung += this.drehrate * dt;
 		const sin = Math.sin(this.richtung), cos = Math.cos(this.richtung);
 		// Vorwärts/rückwärts: Tempo gleitet zum Wunschtempo, seitliches Rutschen klingt ab
 		let v = this.vx * sin + this.vz * cos, quer = this.vx * cos - this.vz * sin;
 		const wunsch = fliegt ? eingabe.vor * (eingabe.vor > 0 ? V_VOR : V_RUECK) : 0;
-		v += (wunsch - v) * Math.min(1, dt * (fliegt ? 0.9 : 6));
+		// In der Luft ist die Beschleunigung begrenzt (Trägheit): schneller werden mit A_VOR, langsamer werden mit A_BREMS
+		let dv = (wunsch - v) * Math.min(1, dt * (fliegt ? 0.9 : 6));
+		if (fliegt) { const grenze = (Math.abs(wunsch) > Math.abs(v) && wunsch * v >= 0 ? A_VOR : A_BREMS) * dt; dv = THREE.MathUtils.clamp(dv, -grenze, grenze); }
+		v += dv;
 		quer -= quer * Math.min(1, dt * (fliegt ? 2.5 : 6));
 		this.vx = sin * v + cos * quer; this.vz = cos * v - sin * quer;
 		// Steigen und sinken; ohne Eingabe schwebt der Heli auf der Stelle
 		const wunschY = traegt ? eingabe.hoch * (eingabe.hoch > 0 ? V_HOCH : V_RUNTER) : (this.amBoden ? 0 : -5);
 		this.vy += (wunschY - this.vy) * Math.min(1, dt * 3);
 
-		let nx = this.pos.x + this.vx * dt, nz = this.pos.z + this.vz * dt;
-		let unten = this.grund(welt, nx, nz);
-		// Hauswand, Baum oder Steilhang im Weg: abprallen und stehen bleiben
-		if (unten === null || unten > this.pos.y + 0.6) {
-			this.vx *= -0.3; this.vz *= -0.3; v *= -0.3; nx = this.pos.x; nz = this.pos.z;
-			unten = this.grund(welt, nx, nz) ?? this.pos.y;
+		// Der Weg dieses Bildes in Teilstücken von höchstens 2 m prüfen: Bei 260 km/h sind es sonst bis 3,6 m am Stück (durch Bäume hindurch)
+		const teile = Math.max(1, Math.ceil(Math.hypot(this.vx, this.vz) * dt / 2));
+		let nx = this.pos.x, nz = this.pos.z, unten = 0;
+		for (let i = 0; i < teile; i++) {
+			const tx = nx + this.vx * dt / teile, tz = nz + this.vz * dt / teile;
+			unten = this.grund(welt, tx, tz);
+			// Hauswand, Baum oder Steilhang im Weg: abprallen und stehen bleiben
+			if (unten === null || unten > this.pos.y + 0.6) {
+				this.vx *= -0.3; this.vz *= -0.3; v *= -0.3;
+				unten = this.grund(welt, nx, nz) ?? this.pos.y;
+				break;
+			}
+			nx = tx; nz = tz;
 		}
 		let ny = Math.min(this.pos.y + this.vy * dt, unten + MAX_HOEHE);
 		if (ny <= unten) { ny = unten; if (this.vy <= 0) this.amBoden = true; this.vy = Math.max(0, this.vy); }
@@ -182,7 +201,7 @@ export class Heli {
 		// Schräglage: Nase runter beim Vorwärtsflug, in die Kurve legen
 		const k = Math.min(1, dt * 4);
 		this.neig += ((this.amBoden ? 0 : v / V_VOR * 0.26 + (wunsch - v) / V_VOR * 0.12) - this.neig) * k;
-		this.wank += ((this.amBoden ? 0 : -this.drehrate * (0.08 + 0.2 * Math.abs(v) / V_VOR)) - this.wank) * k;
+		this.wank += ((this.amBoden ? 0 : -this.drehrate * (0.08 + 1.1 * Math.abs(v) / V_VOR)) - this.wank) * k;
 		this.uebernimm();
 		this.dreheRotor(dt);
 	}

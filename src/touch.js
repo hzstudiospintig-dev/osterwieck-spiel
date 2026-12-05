@@ -86,15 +86,15 @@ export function starteTouch({ einAus, zumStart, platzWechsel, fahrzeuge }) {
 // Der Browser meldet einen Controller erst, nachdem darauf eine Taste gedrückt wurde. Die Werte werden einmal pro Bild
 // abgefragt (c.lies). Knopf-Nummern der Standardbelegung:
 // 0 A/Kreuz · 1 B/Kreis · 2 X/Quadrat · 3 Y/Dreieck · 4 LB/L1 · 5 RB/R1 · 6 LT/L2 · 7 RT/R2 · 8 Ansicht/Share · 9 Menü/Options ·
-// 10 L3 (linker Stick gedrückt) · 11 R3 · 12–15 Steuerkreuz hoch/runter/links/rechts
-export const KNOPF = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, ANSICHT: 8, MENUE: 9, L3: 10, R3: 11, HOCH: 12, RUNTER: 13, LINKS: 14, RECHTS: 15 };
+// 10 L3 (linker Stick gedrückt) · 11 R3 · 12–15 Steuerkreuz hoch/runter/links/rechts · 16 PS/Xbox-Knopf · 17 Touchpad-Klick (PlayStation)
+export const KNOPF = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, ANSICHT: 8, MENUE: 9, L3: 10, R3: 11, HOCH: 12, RUNTER: 13, LINKS: 14, RECHTS: 15, TOUCHPAD: 17 };
 const STICK_TOT = 0.16;   // Totzone der Sticks: kleine Auslenkungen (ausgeleierter Stick) zählen nicht
 const ZUG_TOT = 0.06;     // Totzone der Schultertasten LT/RT
 
 export function starteController({ beiVerbunden, beiGetrennt } = {}) {
 	// lx/ly, rx/ry = Sticks von -1 bis 1 (rechts und unten positiv) · lt/rt = Schultertasten 0 bis 1 (analog)
 	const c = { verbunden: false, aktiv: false, name: '', lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0 };
-	let jetzt = [], vorher = [], seit = [], dauer = [];
+	let jetzt = [], vorher = [], seit = [], dauer = [], zeit = 0;
 	const stick = (x, y) => { // runde Totzone, danach wieder von 0 bis 1 gestreckt
 		const l = Math.hypot(x, y); if (!(l > STICK_TOT)) return [0, 0];
 		const f = Math.min(1, (l - STICK_TOT) / (1 - STICK_TOT)) / l;
@@ -110,7 +110,7 @@ export function starteController({ beiVerbunden, beiGetrennt } = {}) {
 	}
 	// Einmal pro Bild: Controller lesen. t = Zeit in ms.
 	c.lies = t => {
-		const p = finde();
+		const p = finde(); zeit = t;
 		if (!p) { if (c.verbunden) { c.verbunden = false; c.ruhe(); leer(); jetzt = []; vorher = []; beiGetrennt?.(); } return; }
 		if (!c.verbunden) { c.verbunden = true; c.name = String(p.id || 'Controller'); beiVerbunden?.(c.name); }
 		[c.lx, c.ly] = stick(p.axes[0] || 0, p.axes[1] || 0);
@@ -129,6 +129,7 @@ export function starteController({ beiVerbunden, beiGetrennt } = {}) {
 	c.haelt = i => !!jetzt[i];
 	c.gedrueckt = i => !!jetzt[i] && !vorher[i];        // nur in dem Bild, in dem der Knopf heruntergeht
 	c.losgelassen = i => !jetzt[i] && !!vorher[i];      // nur in dem Bild, in dem er hochkommt
+	c.haltZeit = i => jetzt[i] ? zeit - (seit[i] ?? zeit) : 0; // wie lange er gerade schon gehalten wird (ms), 0 = nicht gedrückt
 	c.haltDauer = i => dauer[i] ?? 0;                   // wie lange er vor dem Loslassen gehalten wurde (ms)
 	c.ruhe = () => { if (c.aktiv) { c.aktiv = false; document.body.classList.remove('pad'); } }; // Touch oder Tastatur übernimmt wieder
 	addEventListener('gamepadconnected', () => c.lies(performance.now()));
