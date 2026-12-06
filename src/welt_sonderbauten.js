@@ -282,7 +282,7 @@ export class Sonderbauten {
 				const n = teil.seiten || 10, r = teil.r, y = fuss(teil, teil.x, teil.z), liegt = teil.liegend != null;
 				const a = (teil.liegend || 0) * GRAD, lx = Math.cos(a), lz = -Math.sin(a), qx = Math.sin(a), qz = Math.cos(a);
 				const punkt = (k, s) => { // k = Winkelschritt, s = 0/1 Anfang/Ende der Achse
-					const rr = s && teil.ro != null ? teil.ro : r, wk = k / n * Math.PI * 2, c = Math.cos(wk) * rr, d = Math.sin(wk) * rr; // ro = Radius oben (Kegel)
+					const rr = s && teil.ro != null ? teil.ro : r, wk = k / n * Math.PI * 2 + (teil.dreh || 0) * GRAD, c = Math.cos(wk) * rr, d = Math.sin(wk) * rr; // ro = Radius oben (Kegel)
 					if (!liegt) return [teil.x + c, y + s * teil.h, teil.z + d];
 					const u = (s - 0.5) * teil.h; return [teil.x + lx * u + qx * c, y + d, teil.z + lz * u + qz * c];
 				};
