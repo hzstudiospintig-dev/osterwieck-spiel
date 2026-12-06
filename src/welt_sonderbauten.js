@@ -2,7 +2,7 @@
 // Gebäudemodell fehlen oder dort nur ein grauer Klotz sind. Die Beschreibung steht in daten/stadt/sonderbauten.json
 // (Lage aus OpenStreetMap/LoD2/Luftbild, Gestalt aus Straßenfotos abgeleitet, Quellen: werkzeug/sonderbauten_quellen.md).
 // Auch Schilder und Farbbänder an Märkten, die im Gebäudemodell stehen (Netto, Aldi, Rossmann, KiK, alter EDEKA), und ein Zaun.
-// Dazu ein ganzer Hof (Hof Rimbeck West): Häuser mit Satteldach, Hecken, Pflaster, Bäume und fest geparkte Autos.
+// Dazu ein ganzer Hof (Hof Rimbeck): Häuser mit Satteldach, Hecken, Pflaster, Bäume und fest geparkte Autos.
 // Alle Zeichen und Schilder sind hier selbst gemalt (einfache Flächen und Schrift), es werden keine Logo-Dateien
 // und keine Fotos geladen. Je Bau entsteht ein Gitter (ein Zeichenaufruf), dazu höchstens eins für Bodenflächen
 // und eins für den Lichtschein bei Nacht. Zusammenstöße laufen über welt.blockiert() (Einträge in welt.zellen).
@@ -161,8 +161,16 @@ export class Sonderbauten {
 				x.fillStyle = `rgb(${h},${h - 3},${h - 10})`; x.fillRect(k * 64 + (r % 2) * 32 + 1.5, r * 32 + 1.5, 61, 29);
 			}
 		});
-		this.S = { stoff, flach, schein, kopf, platten };
-		this.musterMass = { kopf: 2, platten: 4 };
+		const hofplatten = muster(x => { // große Betonplatten 3 × 2 m im Verband, schmale dunkle Fugen, fleckig (Bild = 6 m)
+			x.fillStyle = '#5c5b57'; x.fillRect(0, 0, 128, 128);
+			for (let r = 0; r < 3; r++) for (let k = -1; k < 3; k++) {
+				const h = 168 + Math.round(zufall(r * 3 + ((k + 3) % 3) + 70) * 30), z = k * 64 + (r % 2) * 32 + 1.2, y0 = r * 42.67 + 1.2;
+				x.fillStyle = `rgb(${h},${h - 2},${h - 8})`; x.fillRect(z, y0, 61.6, 40.3);
+				x.fillStyle = `rgba(110,100,86,${0.1 + zufall(r * 5 + k + 90) * 0.12})`; x.fillRect(z + 4, y0 + 6, 30 + zufall(k + r) * 20, 14);
+			}
+		});
+		this.S = { stoff, flach, schein, kopf, platten, hofplatten };
+		this.musterMass = { kopf: 2, platten: 4, hofplatten: 6 };
 	}
 
 	// Ein Schild malen: Grundfläche (Rechteck oder Raute), Streifen, Schriftzeilen, einfache Bildzeichen (Auto, Haus).
@@ -237,7 +245,7 @@ export class Sonderbauten {
 	}
 
 	baue(t, b) {
-		const w = this.welt, fest = new Bauer(), flach = new Bauer(), schein = new Bauer(), gemustert = { kopf: new Bauer(), platten: new Bauer() };
+		const w = this.welt, fest = new Bauer(), flach = new Bauer(), schein = new Bauer(), gemustert = { kopf: new Bauer(), platten: new Bauer(), hofplatten: new Bauer() };
 		const grund = b.g != null ? b.g - w.h0 : w.hoehe(b.x, b.z) + (b.hoch || 0);
 		const fuss = (teil, x, z) => (teil.gel ? w.hoehe(x, z) : grund) + (teil.y || 0);
 		const glut = (g, voll = 0) => g == null ? null : typeof g === 'number' ? [g, g, g, voll] : [g[0] * (g[3] ?? 1), g[1] * (g[3] ?? 1), g[2] * (g[3] ?? 1), 0];
@@ -350,16 +358,18 @@ export class Sonderbauten {
 				}
 			} else if (teil.art === 'zaun') {
 				// niedriger Stabzaun entlang einer Linie, dem Gelände folgend: Pfosten, zwei Holme, senkrechte Stäbe; jedes Stück sperrt
-				// (masche = Maschenweite in m: Maschendraht statt Stäben; fp = Farbe der Pfosten)
-				const p = teil.p, h = teil.h || 0.95, feld = teil.feld || 2.5, stab = teil.stab || 0.14, fp = teil.fp || f;
+				// (masche = Maschenweite in m: Maschendraht statt Stäben; fp = Farbe der Pfosten; latte = Breite der Stäbe in m (Staketenzaun);
+				// sockel = Farbe eines niedrigen Betonstreifens am Fuß; pfosten = Pfostenbreite in m)
+				const p = teil.p, h = teil.h || 0.95, feld = teil.feld || 2.5, stab = teil.stab || 0.14, fp = teil.fp || f, la = (teil.latte || 0.024) / 2, pf = teil.pfosten || 0.07;
 				for (let i = 0; i < p.length - 2; i += 2) {
 					const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], l = Math.hypot(dx, dz) || 1, ex = dx / l, ez = dz / l, n = Math.max(1, Math.round(l / feld));
 					const ort = s => { const x = p[i] + ex * s, z = p[i + 1] + ez * s; return [x, w.hoehe(x, z), z]; };
 					const nach = [ez, 0, -ex], dreh = Math.atan2(-ez, ex) / GRAD;
 					let hoch = -Infinity;
-					for (let k = 0; k <= n; k++) { const a = ort(l * k / n); hoch = Math.max(hoch, a[1]); kasten(a[0], a[2], a[1], 0.07, 0.07, h + 0.06, dreh, fp, null, null); }
+					for (let k = 0; k <= n; k++) { const a = ort(l * k / n); hoch = Math.max(hoch, a[1]); kasten(a[0], a[2], a[1], pf, pf, h + 0.06, dreh, fp, null, null); }
 					for (let k = 0; k < n; k++) {
 						const a = ort(l * k / n), b2 = ort(l * (k + 1) / n);
+						if (teil.sockel) fest.viereck([a[0], a[1] - 0.05, a[2]], [b2[0], b2[1] - 0.05, b2[2]], [b2[0], b2[1] + 0.16, b2[2]], [a[0], a[1] + 0.16, a[2]], teil.sockel, { nach });
 						for (const [u, d] of [[h - 0.06, 0.05], [0.1, 0.05]]) fest.viereck([a[0], a[1] + u, a[2]], [b2[0], b2[1] + u, b2[2]], [b2[0], b2[1] + u + d, b2[2]], [a[0], a[1] + u + d, a[2]], f, { nach });
 						if (teil.masche) { // Maschendraht: schräge Drähte in beide Richtungen (Maschenweite teil.masche) statt senkrechter Stäbe
 							const lf = l / n, u0 = 0.12, hh = h - 0.2, mw = teil.masche, dr = 0.008;
@@ -376,7 +386,7 @@ export class Sonderbauten {
 						const m = Math.max(1, Math.round(l / n / stab));
 						for (let j = 1; j < m; j++) {
 							const t0 = j / m, x = a[0] + (b2[0] - a[0]) * t0, y = a[1] + (b2[1] - a[1]) * t0, z = a[2] + (b2[2] - a[2]) * t0;
-							fest.viereck([x - ex * 0.012, y + 0.1, z - ez * 0.012], [x + ex * 0.012, y + 0.1, z + ez * 0.012], [x + ex * 0.012, y + h - 0.02, z + ez * 0.012], [x - ex * 0.012, y + h - 0.02, z - ez * 0.012], f, { nach });
+							fest.viereck([x - ex * la, y + 0.1, z - ez * la], [x + ex * la, y + 0.1, z + ez * la], [x + ex * la, y + h - 0.02, z + ez * la], [x - ex * la, y + h - 0.02, z - ez * la], f, { nach });
 						}
 					}
 					const qx = ez * 0.08, qz = -ex * 0.08;

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { baueKarosserie, setzeSpiegelung, tuneKarosserie, raeumeTuning } from './fahrzeuge/karosserie.js';
 import { MODELLE } from './fahrzeuge/modelle.js';
 import { pruefeTuning, tuningWerte } from './fahrzeuge/tuning.js';
+import { setzeUntergrund, startUntergrund, startSenkrecht, senkrecht, feder, rauheit } from './fahrzeuge/untergrund.js';
 
 // Die acht Autos im Spiel: Modell, Lackfarbe, Kennzeichen (HZ = Landkreis Harz). Die Reihenfolge ist bei allen
 // Spielern gleich (sie ist die „Art“ eines Autos im Netz und im Fahrzeug-Menü) – nur hinten anfügen, nie umsortieren.
@@ -15,7 +16,7 @@ import { pruefeTuning, tuningWerte } from './fahrzeuge/tuning.js';
 // von 0 auf 100 km/h, cwA = Luftwiderstand (cw-Wert mal Stirnfläche in m²). Daraus rechnet stimmeAb() die Zugkraft.
 // ort = fester Stellplatz in der Welt { x, y, z, grad: Fahrtrichtung, nick, wank } statt eines Platzes am Start
 // (Hof Rimbeck; y/nick/wank sind dort am Boden gemessen, weil die Kachel beim Spielstart noch nicht geladen ist).
-// Stellplätze auf dem Hof Rimbeck (West, An der Stimmecke): kleiner Wagen vor dem Unterstand, Kompakter am Ende der Zufahrt
+// Stellplätze auf dem Hof Rimbeck (West): kleiner Wagen vor dem Unterstand, Kompakter am Ende der Zufahrt
 const HOF_RIMBECK = [
 	{ x: -5897.74, y: -17.173, z: -3134.77, grad: -22.6, nick: 0.0152, wank: 0.0111 },
 	{ x: -5901.28, y: -17.232, z: -3138.65, grad: 104.68, nick: -0.0068, wank: -0.0049 },
@@ -180,6 +181,7 @@ export class Auto {
 		this.serienKz = this.spec.kz; this.tuning = null; this.tuningText = '';
 		// tempo = Geschwindigkeit nach vorn (m/s), quer = seitliches Rutschen (links positiv), gier = Drehung (rad/s)
 		this.richtung = 0; this._u = 0; this.quer = 0; this.gier = 0; this.lenkung = 0; this.nick = 0; this.wank = 0;
+		startUntergrund(this); startSenkrecht(this); this.ereignis = null; this.kante = 0; // Untergrund, Abheben/Fliegen/Landen, Federung (fahrzeuge/untergrund.js)
 		this.ax = 0; this.ay = 0;                                 // geglättete Beschleunigung längs/quer (für Nicken, Wanken, Gewichtsverlagerung)
 		this.schlupfV = 0; this.schlupfH = 0;                     // 0…1: wie stark Vorder-/Hinterräder rutschen (Reifenspuren, Rauch)
 		this.handbremse = false; this.hupt = false;
@@ -206,7 +208,7 @@ export class Auto {
 	get fahrt() { return Math.hypot(this._u, this.quer); }
 
 	stelle(x, y, z, richtung = 0) {
-		this.pos.set(x, y, z); this.richtung = richtung; this.tempo = 0; this.nick = 0; this.wank = 0;
+		this.pos.set(x, y, z); this.richtung = richtung; this.tempo = 0; this.nick = 0; this.wank = 0; startSenkrecht(this); startUntergrund(this);
 		this.zielPos = null; this.uebernimm(); this.gruppe.visible = true;
 	}
 
@@ -220,8 +222,8 @@ export class Auto {
 	}
 
 	uebernimm() {
-		this.gruppe.position.copy(this.pos);
-		this.gruppe.rotation.set(-this.nick, this.richtung, this.wank);
+		this.gruppe.position.copy(this.pos); this.gruppe.position.y += this.fedY + this.rauY;
+		this.gruppe.rotation.set(-(this.nick + this.rauNick), this.richtung, this.wank + this.rauWank);
 	}
 
 	// Das Auto verschwindet aus der Welt (nur geholte Autos). Die Formen teilen sich alle Autos eines Modells,
@@ -265,7 +267,9 @@ export class Auto {
 		// In kleinen Schritten rechnen (höchstens 8 ms), damit die Reifenkräfte nicht aufschwingen
 		const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n;
 		let axS = 0, ayS = 0, alV = 0, alH = 0, nutz = 0;
+		const luft = this.luft, kont = luft ? 0 : 1, gV = this.gripV * kont, gH = this.gripH * kont, zugF = this.zugF, bremsF = this.bremsF * kont, rollF = this.rollF;
 		for (let i = 0; i < n; i++) {
+			if (luft) { psi += r * h; const s = Math.sin(psi), c = Math.cos(psi); nx += (s * u + c * v) * h; nz += (c * u - s * v) * h; u -= Math.sign(u) * Math.min(Math.abs(u), F.luft * u * u * h); continue; } // in der Luft: keine Reifenkräfte
 			// Längs: Gas und Bremse wie in GTA – Bremse im Stand fährt rückwärts, Gas beim Rückwärtsrollen bremst
 			let antrieb = 0, bremse = 0;
 			// Vorwärts: unten begrenzt der erste Gang (anfahr), darüber gilt Kraft = Leistung / Tempo; am Ende der Begrenzer
@@ -273,8 +277,8 @@ export class Auto {
 			if (brems > 0) { if (u > 0.5) bremse += brems; else if (u > -V_RUECK) antrieb -= brems * Math.min(4.5, F.anfahr); }
 			if (eingabe.stopp) { antrieb = 0; bremse = 1; }
 			if (hand) antrieb *= F.vornAnteil;                       // blockierte Hinterräder treiben nicht an
-			nutz = Math.min(1, Math.abs(antrieb) / F.anfahr);        // Auslastung der Antriebsräder (1 = volle Kraft im ersten Gang, sie drehen durch)
-			antrieb = klemme(antrieb, -F.zug, F.zug);
+			nutz = Math.min(1, Math.abs(antrieb) / (F.anfahr * zugF));        // Auslastung der Antriebsräder (1 = volle Kraft im ersten Gang, sie drehen durch)
+			antrieb = klemme(antrieb, -F.zug * zugF, F.zug * zugF);
 			bremse = Math.min(1, bremse);
 			// Gewichtsverlagerung grob: beim Bremsen mehr Last (und Halt) vorn, beim Beschleunigen hinten
 			const trans = klemme(this.ax * 0.012, -0.15, 0.15);
@@ -283,17 +287,17 @@ export class Auto {
 			// Vorderachse: Geschwindigkeit des Rads längs/quer zur Radrichtung → Schräglaufwinkel → Seitenkraft
 			const vqV = v + a * r, lV = cd * u + sd * vqV, qV = -sd * u + cd * vqV;
 			alV = Math.atan2(qV, Math.abs(lV) + 1.5);
-			const kV = -lastV * F.griffV * (1 - F.rutschV * nutz * nutz) * halt * reifen(alV);
+			const kV = -lastV * F.griffV * gV * (1 - F.rutschV * nutz * nutz) * halt * reifen(alV);
 			// Hinterachse: mit Handbremse blockieren die Räder und rutschen einfach in Bewegungsrichtung
 			const vqH = v - b * r; let fxH = 0, fyH;
 			alH = Math.atan2(vqH, Math.abs(u) + 1.5);
-			if (hand) { const l = Math.hypot(u, vqH) + 0.4; fxH = -0.85 * lastH * u / l; fyH = -0.85 * lastH * vqH / l; }
-			else fyH = -lastH * F.griffH * stabil * (1 + 0.3 * fang) * (1 - F.rutschH * (1 - 0.6 * Math.min(1, fang)) * nutz * nutz) * halt * reifen(alH);
+			if (hand) { const l = Math.hypot(u, vqH) + 0.4; fxH = -0.85 * lastH * this.gripH * u / l; fyH = -0.85 * lastH * this.gripH * vqH / l; }
+			else fyH = -lastH * F.griffH * gH * stabil * (1 + 0.3 * fang) * (1 - F.rutschH * (1 - 0.6 * Math.min(1, fang)) * nutz * nutz) * halt * reifen(alH);
 			const fx = antrieb - kV * sd + fxH, fy = kV * cd + fyH;
 			const du = fx + v * r, dv = fy - u * r, dr = (a * kV * cd - b * fyH) / (a * b * F.traege) - F.daempf * (1 + fang) * r;
 			u += du * h; v += dv * h; r += dr * h;
 			// Bremse, Roll- und Luftwiderstand wirken gegen die Fahrt und halten das Auto am Ende an
-			const weg = (11 * bremse + ROLL + F.luft * u * u + (gas === 0 ? 0.7 : 0)) * h; // Bremse, Rollen, Luft, Motorbremse
+			const weg = (11 * bremse * bremsF + ROLL * rollF + F.luft * u * u + (gas === 0 ? 0.7 : 0)) * h; // Bremse, Rollen, Luft, Motorbremse
 			u = Math.abs(u) <= weg ? 0 : u - Math.sign(u) * weg;
 			// Unter Schrittgeschwindigkeit rollt das Auto einfach dem Lenkeinschlag nach (kein Rutschen im Stand)
 			const sp = Math.hypot(u, v);
@@ -312,15 +316,24 @@ export class Auto {
 		this.schlupfH = Math.max(tempo < 2 ? 0 : hand ? 1 : klemme((Math.abs(alH) - 0.13) / 0.2, 0, 1), F.vornAnteil < 1 && !hand ? dreht : 0);
 		const stoss = () => { this._u = u * -0.18; this.quer = v * -0.18; this.gier = 0; this.uebernimm(); };
 
-		// Boden unter den vier Rädern an der neuen Stelle abtasten
+		// Boden unter den vier Rädern an der neuen Stelle abtasten (sichtbarer Boden + Belag, welt.boden)
 		const hoehe = (zLokal, xLokal) => welt.boden(nx + sin * zLokal + cos * xLokal, nz + cos * zLokal - sin * xLokal, this.pos.y, 60);
 		const vl = hoehe(m.zVorn, m.spur), vr = hoehe(m.zVorn, -m.spur), hl = hoehe(m.zHinten, m.spur), hr = hoehe(m.zHinten, -m.spur);
 		if (!vl || !vr || !hl || !hr) { this.tempo = 0; this.uebernimm(); return; } // Kachel fehlt: anhalten
-		// Hindernis: in Fahrtrichtung steigt der Boden zu steil an (Hauswand, Baum, geparktes Auto)
-		const voraus = Math.abs(v) > Math.abs(u) ? Math.max(vl.y, vr.y, hl.y, hr.y) : u >= 0 ? Math.max(vl.y, vr.y) : Math.max(hl.y, hr.y);
-		const stufe = voraus - this.pos.y;
-		const nase = welt.boden(nx + sin * Math.sign(u || 1) * (m.laenge / 2 + 0.2), nz + cos * Math.sign(u || 1) * (m.laenge / 2 + 0.2), this.pos.y, 60);
-		if (stufe > 0.7 || (nase && nase.y - this.pos.y > 1.1)) { stoss(); return; }
+		setzeUntergrund(this, vl.b, vr.b, hl.b, hr.b);
+		// Kanten und Hindernisse: Wie weit liegt der Boden vor dem Fahrzeug über der geraden Fortsetzung des Bodens darunter (Hang zählt nicht,
+		// nur Stufen)? Bis ca. 18 cm rollt man darüber, bis 70 cm klettert man mit Stoß und Tempoverlust, darüber ist es eine Wand.
+		const gm = welt.boden(nx, nz, this.pos.y, 60), vorn = (vl.y + vr.y) / 2, hint = (hl.y + hr.y) / 2;
+		let stufe = 0;
+		if (!this.luft && gm && Math.abs(u) + Math.abs(v) > 0.3) {
+			const vw = u >= 0 ? 1 : -1, nd = m.laenge / 2 + 0.2, hang = (vorn - hint) / m.radstand;
+			const rad = vw > 0 ? vorn : hint, rueck = vw > 0 ? hint : vorn;
+			const nase = welt.boden(nx + sin * vw * nd, nz + cos * vw * nd, this.pos.y, 60);
+			const vorhersage = vw > 0 ? vorn + hang * (nd - m.zVorn) : hint - hang * (nd + m.zHinten);
+			stufe = Math.max(rad - (2 * gm.y - rueck), nase ? nase.y - vorhersage : 0);
+			if (Math.abs(v) > Math.abs(u)) stufe = Math.max(stufe, Math.max(vl.y, vr.y, hl.y, hr.y) - gm.y - 0.35); // quer rutschend: nur grobe Kante
+			if (stufe > 0.7 || Math.max(vl.y, vr.y, hl.y, hr.y) - this.pos.y > 1.4) { stoss(); return; }
+		}
 		// Hauswand oder Baum im Weg? (nur in der Welt mit Hausgrundrissen)
 		if (welt.blockiert) {
 			const halb = m.laenge / 2 - 0.55;
@@ -332,16 +345,36 @@ export class Auto {
 				stoss(); return;
 			}
 		}
+		if (stufe > 0.18) { // Bordstein/Kante: Stoß und Tempoverlust, solange die Kante höher wird
+			const dk = stufe - this.kante;
+			if (dk > 0.03) { const f = Math.min(0.5, dk * 2.2); u *= 1 - f; v *= 1 - f; this.fedV -= dk * 8; }
+		}
+		this.kante = stufe;
 		this.richtung = neuRichtung; this.pos.x = nx; this.pos.z = nz; this._u = u; this.quer = v; this.gier = r;
-		const zielY = (vl.y + vr.y + hl.y + hr.y) / 4;
-		// Gelände plus Fahrdynamik: beim Gasgeben hebt sich die Nase, in der Kurve neigt sich der Aufbau nach außen
-		const zielNick = Math.atan2((vl.y + vr.y - hl.y - hr.y) / 2, m.radstand) + klemme(this.ax * 0.004, -0.045, 0.035);
-		const zielWank = Math.atan2((vl.y + hl.y - vr.y - hr.y) / 2, m.spur * 2) + klemme(this.ay * 0.006, -0.06, 0.06);
-		// Sanft nachführen, damit das unruhige Gelände das Auto nicht zittern lässt
-		const k = Math.min(1, dt * 9);
-		this.pos.y += (zielY - this.pos.y) * (zielY < this.pos.y ? Math.min(1, dt * 6) : k);
-		this.nick += (THREE.MathUtils.clamp(zielNick, -0.5, 0.5) - this.nick) * Math.min(1, dt * 6);
-		this.wank += (THREE.MathUtils.clamp(zielWank, -0.4, 0.4) - this.wank) * Math.min(1, dt * 6);
+		// Höhe: Boden folgen, bei Kuppen und Rampen abheben, fliegen, landen (fahrzeuge/untergrund.js)
+		const ev = senkrecht(this, dt, (vl.y + vr.y + hl.y + hr.y) / 4, Math.hypot(u, v) * dt); feder(this, dt);
+		const bodenNick = Math.atan2((vl.y + vr.y - hl.y - hr.y) / 2, m.radstand), bodenWank = Math.atan2((vl.y + hl.y - vr.y - hr.y) / 2, m.spur * 2);
+		if (this.luft) { // Flug: die Nase folgt langsam der Flugbahn, das Wanken klingt ab
+			this.nick += (Math.atan2(this.vy, Math.max(Math.abs(u), 4)) * 0.9 - this.nick) * Math.min(1, dt * 1.5);
+			this.wank += (0 - this.wank) * Math.min(1, dt);
+		} else {
+			// Gelände plus Fahrdynamik: beim Gasgeben hebt sich die Nase, in der Kurve neigt sich der Aufbau nach außen
+			const zielNick = bodenNick + klemme(this.ax * 0.004, -0.045, 0.035);
+			const zielWank = bodenWank + klemme(this.ay * 0.006, -0.06, 0.06);
+			this.nick += (THREE.MathUtils.clamp(zielNick, -0.5, 0.5) - this.nick) * Math.min(1, dt * 6);
+			this.wank += (THREE.MathUtils.clamp(zielWank, -0.4, 0.4) - this.wank) * Math.min(1, dt * 6);
+		}
+		if (ev?.art === 'landung' && ev.auf > 2.5) { // hart gelandet: Tempo weg, schief gelandet (Nase/Seite) kostet mehr
+			const dn = Math.abs(this.nick - bodenNick) + Math.abs(this.wank - bodenWank) * 0.7;
+			this._u *= 1 - klemme((ev.auf - 5) / 30, 0, 0.3) - klemme(dn - 0.15, 0, 0.4) * 0.5;
+			this.ereignis = { art: 'landung', staerke: klemme(ev.auf / 12, 0, 1) };
+		}
+		// Rütteln auf Kopfstein, Feldweg, Acker (nur Anschein: Körper bebt, Räder bleiben am Boden)
+		if (!this.luft) {
+			const sp = Math.hypot(u, v), rw = (zL, xL, b) => rauheit(b, nx + sin * zL + cos * xL, nz + cos * zL - sin * xL, sp);
+			const a1 = rw(m.zVorn, m.spur, vl.b), a2 = rw(m.zVorn, -m.spur, vr.b), a3 = rw(m.zHinten, m.spur, hl.b), a4 = rw(m.zHinten, -m.spur, hr.b);
+			this.rauY = (a1 + a2 + a3 + a4) / 4; this.rauNick = (a1 + a2 - a3 - a4) / 2 / m.radstand; this.rauWank = (a1 + a3 - a2 - a4) / 2 / (m.spur * 2);
+		} else this.rauY = this.rauNick = this.rauWank = 0;
 		this.uebernimm();
 		this.dreheRaeder(dt);
 	}
@@ -399,13 +432,14 @@ export class Auto {
 		// Das letzte Bild ist schon ein paar Millisekunden alt: auf „jetzt“ vorrechnen, sonst ruckelt es bei den anderen
 		const alter = faehrt ? Math.min(0.1, seit) : 0;
 		let d = this.richtung;
-		if (alter > 0) { p.x += vx * alter; p.z += vz * alter; d += this.gier * alter; if (this.gier) q.premultiply(hilfQ2.setFromAxisAngle(HOCH, this.gier * alter)); }
+		if (alter > 0) { p.x += vx * alter; p.z += vz * alter; if (this.luft) p.y += this.vy * alter; d += this.gier * alter; if (this.gier) q.premultiply(hilfQ2.setFromAxisAngle(HOCH, this.gier * alter)); }
 		return this.packe(p, q, d, vx, vz, faehrt ? this.gier : schub ? this.sg : 0);
 	}
 
-	packe(p, q, d, vx, vz, gier) {
+	packe(p, q, d, vx, vz, gier, vy = this.luft ? this.vy : 0) {
 		const l = { p: [r2(p.x), r2(p.y), r2(p.z)], q: [r4(q.x), r4(q.y), r4(q.z), r4(q.w)], s: r2(this.tempo), l: r2(this.lenkung), d: r4(d) };
 		if (Math.abs(vx) > 0.05 || Math.abs(vz) > 0.05) l.v = [r1(vx), r1(vz)];
+		if (vy) l.w = r1(vy); // Steig-/Fallgeschwindigkeit im Sprung: die Mitspieler lassen das Fahrzeug ballistisch weiterfliegen
 		if (Math.abs(gier) > 0.005) l.g = r2(gier);
 		if (this.schlupfV > 0.05 || this.schlupfH > 0.05) l.x = [r1(this.schlupfV), r1(this.schlupfH)];
 		if (this.handbremse) l.hb = 1;
@@ -417,7 +451,7 @@ export class Auto {
 	lageZiel() {
 		if (!this.zielPos) return this.lage();
 		this.rechneZiel();
-		return this.packe(this.zielPos, this.zielQuat, this.richtung, this.zielV.x, this.zielV.z, this.zielGier);
+		return this.packe(this.zielPos, this.zielQuat, this.richtung, this.zielV.x, this.zielV.z, this.zielGier, this.zielV.y);
 	}
 
 	setzeLage(l, sofort = false) {
@@ -427,7 +461,7 @@ export class Auto {
 		const gleich = !neu && !sofort && l.p[0] === this.zielRoh.x && l.p[1] === this.zielRoh.y && l.p[2] === this.zielRoh.z && d === this.rohD;
 		if (!gleich) {
 			const v = Array.isArray(l.v) && !sofort ? l.v : [0, 0];
-			this.zielV.set(+v[0] || 0, 0, +v[1] || 0).clampLength(0, 70);
+			this.zielV.set(+v[0] || 0, sofort ? 0 : klemme(+l.w || 0, -40, 40), +v[1] || 0).clampLength(0, 70);
 			this.zielGier = sofort ? 0 : klemme(+l.g || 0, -5, 5);
 			this.zielRoh.set(l.p[0], l.p[1], l.p[2]); this.rohQuat.set(l.q[0], l.q[1], l.q[2], l.q[3]); this.rohD = d; this.lageZeit = performance.now();
 			this.rechneZiel();

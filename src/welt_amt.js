@@ -13,6 +13,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ParkAutos } from './welt_parkautos.js';
 import { Felder } from './welt_felder.js';
 import { Sonderbauten } from './welt_sonderbauten.js';
+import { Details } from './welt_details.js';
+import { B as BEL } from './fahrzeuge/untergrund.js';
 
 // ---------- kleine Helfer ----------
 // Zufall, der für dasselbe Haus immer gleich ausfällt (damit alle Mitspieler dieselbe Stadt sehen).
@@ -83,6 +85,8 @@ const OBEN = new THREE.Vector3(0, 1, 0);
 const nr = (i, j) => (i + 512) * 1024 + (j + 512); // Kachel-Nummer aus Spalte und Zeile
 const FAHR = ['secondary', 'tertiary', 'primary', 'residential', 'living_street', 'unclassified'];
 const LATERNE_HOCH = 3.9; // Höhe des Leuchtenkopfs über dem Boden (Altstadtlaterne real ca. 4–4,5 m gesamt, Kopf + 0,5 m)
+// Untergrund-Raster je Kachel (Fahrphysik): ein Knoten alle 1,25 m, je Knoten Belag-Code und Höhe der sichtbaren Fahrfläche über dem Gelände
+const FG = 1.25, FGN = 201, SICHT = 0.08;   // SICHT: das Geländegitter wird 8 cm unter den Höhenwerten gezeichnet
 const PLATTENWEG = { breit: 3.9, spur: 1.1, luecke: 0.7 }; // Plattenweg quer: Rand 0,5 · Spur 1,1 · Gras 0,7 · Spur 1,1 · Rand 0,5 m
 
 // Was je Qualitätsstufe dazukommt: baumNah = Umkreis mit echten Baummodellen (dahinter flache Baumbilder),
@@ -217,6 +221,7 @@ export class Welt {
 		this.parkautos = new ParkAutos(this); // geparkte Autos aus dem Luftbild
 		this.felder = new Felder(this); // Bewuchs der Felder (Getreide, Raps, Wiese) in 3D: welt_felder.js
 		this.sonder = new Sonderbauten(this); await this.sonder.lade(); // markante Bauten nach Vorbild (Aral, EDEKA, Baumarkt): welt_sonderbauten.js
+		this.details = new Details(this); await this.details.lade(); // Fermenter, Schuppen, Solarreihen, Masten, Windräder, Tore: welt_details.js
 		await this.ladeBaeume();
 		// weite Fläche außen herum, damit der Rand nicht ins Leere fällt
 		const aussen = new THREE.Mesh(new THREE.PlaneGeometry(30000, 30000), new THREE.MeshStandardMaterial({ color: 0x6f8752, roughness: 1 }));
@@ -246,6 +251,7 @@ export class Welt {
 		if (this.poolAlt || Math.hypot(kam.x - this.poolOrt.x, kam.z - this.poolOrt.z) > 5) { this.fuelleBuschPool(); this.fuelleBaumPool(); }
 		this.parkautos?.update(kam);
 		this.sonder?.update();
+		this.details?.update(kam);
 		this.felder?.update(kam);
 		this.camera.getWorldDirection(this._ziel); this._ziel.y = 0;
 		if (this._ziel.lengthSq() > 1e-6) this._ziel.normalize();
@@ -400,6 +406,7 @@ export class Welt {
 			if (d.hd) { let v = 0; for (let n = 0; n < roh.length; n++) { v += roh[n]; h[n] = v; } } else h.set(roh);
 			t.daten = d; t.h = h; t.wege = d.wege; t.laternen = d.laternen || [];
 			if (d.gras) { const b = atob(d.gras), g = new Uint8Array(b.length); for (let n = 0; n < b.length; n++) g[n] = b.charCodeAt(n); t.gras = g; t.grasV = d.grasVersatz || [0, 0]; }
+			if (d.fest) { const b = atob(d.fest), g = new Uint8Array(b.length); for (let n = 0; n < b.length; n++) g[n] = b.charCodeAt(n); t.fest = g; } // Bit je 2-m-Feld: befestigte Fläche ohne Weg (Parkplatz, Hof)
 			this.felder?.lies(t, d);
 			t.zustand = 'daten'; this.bauSchlange.push(t);
 		} catch (e) { console.warn('Kachel', i, j, e); this.kacheln.delete(t.nr); t.bild.then(entsorgeBild); }
@@ -431,6 +438,7 @@ export class Welt {
 		switch (B.schritt++) {
 			case 0: {
 				const px = this.geladen ? this.camera.position.x : 0, pz = this.geladen ? this.camera.position.z : 0;
+				this.details?.bereinige(t, d); // durch Details ersetzte Häuser (Fermenter) ausblenden
 				this.sonder?.bereinige(t, d); // ersetzte Häuser ausblenden, Flächen der Sonderbauten freiräumen
 				this.baueBoden(t, this.bodenStufe(t, px, pz));
 				this.felder?.baue(t); // Bewuchs der Felder in Schichten über dem Luftbild (welt_felder.js)
@@ -443,6 +451,7 @@ export class Welt {
 				this.baueLaternen(t);
 				this.parkautos?.baueKachel(t, d.autos);
 				this.sonder?.baueKachel(t);
+				this.details?.baueKachel(t);
 				this.baueSitze(t, d.sitze); // nach Häusern, Autos und Sonderbauten: was dort im Weg stünde, entfällt
 				this.scene.add(t.gruppe);
 				t.daten = null; t.unfertig = false; this.bau = null;
@@ -482,7 +491,39 @@ export class Welt {
 		const a = Math.floor(fx), b = Math.floor(fz), u = fx - a, v = fz - b, o = b * n + a;
 		return ((h[o] * (1 - u) + h[o + 1] * u) * (1 - v) + (h[o + n] * (1 - u) + h[o + n + 1] * u) * v) / 100;
 	}
-	boden(x, z) { return { y: this.hoehe(x, z) }; }
+	// Sichtbarer Boden an (x, z): { y, b }. y = Höhe der Fläche, die man sieht (Straße, Bordstein, Weg aus dem Untergrund-Raster der
+	// Kachel, sonst das Gelände), b = Belag-Code (fahrzeuge/untergrund.js). Billig: ein Kachel-Zugriff, vier Rasterwerte, kein Raycast.
+	// Gelände aus den Daten der Kachel t, jenseits ihres Rands aus der geladenen Nachbarkachel, sonst Randwert fortgesetzt. Straßen und Wegenden an der Kachelgrenze dürfen
+	// nicht vom Nachbarn abhängen: Ist er noch nicht gebaut, läge sonst das grobe 50-m-Raster daneben und der Weg bekäme am Ende einen Buckel.
+	hoeheT(t, x, z) {
+		const K = this.K, sch = this.index.schritt, n = this.nH;
+		const i = Math.floor(x / K), j = Math.floor(z / K);
+		if (i !== t.i || j !== t.j) { const m = this.kacheln.get(nr(i, j)); if (m && m.h) t = m; } // Nachbar schon geladen (auch wenn noch nicht gebaut): seine Höhen gelten
+		const h = t.h;
+		const fx = Math.min(Math.max((x - t.i * K) / sch, 0), n - 1.001), fz = Math.min(Math.max((z - t.j * K) / sch, 0), n - 1.001);
+		const a = Math.floor(fx), b = Math.floor(fz), u = fx - a, v = fz - b, o = b * n + a;
+		return ((h[o] * (1 - u) + h[o + 1] * u) * (1 - v) + (h[o + n] * (1 - u) + h[o + n + 1] * u) * v) / 100;
+	}
+	boden(x, z) {
+		const K = this.K, i = Math.floor(x / K), j = Math.floor(z / K), t = this.kacheln.get(nr(i, j));
+		if (!t || t.zustand !== 'da') return { y: this.hoehe(x, z), b: BEL.WIESE };
+		let y = this.hoehe(x, z) - SICHT, b = BEL.WIESE;
+		const gy = t.fgY;
+		if (gy) {
+			const fx = Math.min(Math.max((x - i * K) / FG, 0), FGN - 1.001), fz = Math.min(Math.max((z - j * K) / FG, 0), FGN - 1.001);
+			const a = fx | 0, c = fz | 0, u = fx - a, v = fz - c, o = c * FGN + a;
+			y += ((gy[o] * (1 - u) + gy[o + 1] * u) * (1 - v) + (gy[o + FGN] * (1 - u) + gy[o + FGN + 1] * u) * v) / 100;
+			b = t.fgB[(c + (v > 0.5 ? 1 : 0)) * FGN + a + (u > 0.5 ? 1 : 0)];
+		}
+		if (!b) { // kein Weg: Acker (Bewuchs-Raster), Wiese (Gras im Luftbild) oder fester Boden (Hof, kahle Stelle)
+			const art = this.felder ? this.felder.artBei(t, x, z) : 0;
+			if (art >= 2) b = BEL.ACKER;
+			else if (art === 1) b = BEL.WIESE;
+			else if (t.gras) { const sp = Math.floor((x - i * K - t.grasV[0]) / 2), ze = Math.floor((z - j * K - t.grasV[1]) / 2); const ok = sp >= 0 && ze >= 0 && sp < 125 && ze < 125; b = ok && t.gras[ze * 125 + sp] ? BEL.WIESE : ok && t.fest && (t.fest[(ze * 125 + sp) >> 3] >> (7 - ((ze * 125 + sp) & 7))) & 1 ? BEL.ASPHALT : BEL.SCHOTTER; }
+			else b = BEL.WIESE;
+		}
+		return { y, b };
+	}
 	// Stehen die Kachel an dieser Stelle und ihre acht Nachbarn?
 	bereit(x = 0, z = 0) {
 		if (!this.index) return false;
@@ -671,6 +712,18 @@ export class Welt {
 			x.fillStyle = '#eeeeee'; x.fillRect(0, 0, 4, 4);                         // glatte Ecke für Flachdächer
 			koerne(x, w, h, 18);
 		});
+		// Schiefer-/Dunkeldächer: feines Schuppenmuster (kleine Platten in versetzten Reihen, schmale Fugen); Farbe kommt aus dem Luftbild
+		T.schiefer = mal(256, 256, (x, w, h) => {
+			x.fillStyle = '#d4d4d4'; x.fillRect(0, 0, w, h);
+			const reihen = 16, spalten = 12, rh = h / reihen, sb = w / spalten, z = zufall('schiefer');
+			for (let r = 0; r < reihen; r++) for (let c = -1; c <= spalten; c++) {
+				const vx = c * sb + (r % 2 ? sb / 2 : 0), y = r * rh, g = 226 + Math.floor(z() * 29);
+				x.fillStyle = `rgb(${g},${g},${g})`; x.fillRect(vx + 0.8, y, sb - 1.6, rh - 0.8);
+				x.fillStyle = 'rgba(0,0,0,0.22)'; x.fillRect(vx + 0.8, y + rh - 2.2, sb - 1.6, 1.4);
+			}
+			x.fillStyle = '#eeeeee'; x.fillRect(0, 0, 4, 4);                         // glatte Ecke für Flachdächer
+			koerne(x, w, h, 10);
+		});
 		// Fenster und Türen: ein Bild mit vier Feldern (Fenster weiß, Fenster Fachwerk, Haustür, Garagentor)
 		T.oeff = mal(512, 512, (x) => {
 			const fenster = (ox, oy, rahmen) => {
@@ -758,6 +811,16 @@ export class Welt {
 			});
 			koerne(x, w, h, 18);
 		});
+		// Betonplatten (OSM surface=concrete:plates): graue Platten 2 × 2 m mit dunklen Fugen und Versatz je Reihe, 128 Bildpunkte = 4 m
+		T.betonplatte = mal(128, 128, (x, w, h) => {
+			const z = zufall('bp'); x.fillStyle = '#4d4b46'; x.fillRect(0, 0, w, h);
+			for (let r = 0; r < 2; r++) for (let c = 0; c < 2; c++) {
+				const g = 150 + Math.floor(z() * 36), ox = (r % 2) * 9;
+				x.fillStyle = `rgb(${g},${g - 2},${g - 8})`; x.fillRect(c * 64 + ox + 2, r * 64 + 2, 60, 60);
+				x.fillStyle = 'rgba(70,68,62,0.18)'; x.beginPath(); x.ellipse(c * 64 + 20 + z() * 30, r * 64 + 20 + z() * 30, 8 + z() * 14, 6 + z() * 12, z() * 3, 0, 7); x.fill();
+			}
+			koerne(x, w, h, 14);
+		});
 		// Wellen fürs Wasser (Neigungsbild aus überlagerten Wellenzügen)
 		T.wellen = mal(128, 128, (x, w, h) => {
 			const bild = x.createImageData(w, h), d = bild.data, hoch = (u, v) => Math.sin((u * 3 + v * 5) * 6.283 / w) + 0.6 * Math.sin((u * 7 - v * 4) * 6.283 / w + 1.3) + 0.4 * Math.sin((u * 11 + v * 9) * 6.283 / w + 2.1);
@@ -801,9 +864,9 @@ export class Welt {
 		const wand = (tex, extra = {}) => { const m = new M({ map: tex, vertexColors: true, roughness: 0.95, ...extra }); m.userData.geteilt = true; return m; };
 		const S = this.S = {
 			putz: wand(T.putz), fach: wand(T.fach, { roughness: 0.9 }), klinker: wand(T.klinker, { roughness: 0.9 }), bretter: wand(T.bretter, { roughness: 0.85 }),
-			dach: wand(T.dach, { roughness: 0.8, side: THREE.DoubleSide }),
+			dach: wand(T.dach, { roughness: 0.8, side: THREE.DoubleSide }), schiefer: wand(T.schiefer, { roughness: 0.6, side: THREE.DoubleSide }),
 			oeff: wand(T.oeff, { roughness: 0.18, metalness: 0.25, envMap: this.umgebung, envMapIntensity: 0.55 }),
-			asphalt: flach(T.asphalt), kopf: flach(T.kopf, { roughness: 0.85 }), pflaster: flach(T.pflaster), schotter: flach(T.schotter, { roughness: 1 }), feldweg: flach(T.feldweg, { roughness: 1 }), plattenweg: flach(T.plattenweg, { roughness: 1 }),
+			asphalt: flach(T.asphalt), kopf: flach(T.kopf, { roughness: 0.85 }), pflaster: flach(T.pflaster), schotter: flach(T.schotter, { roughness: 1 }), feldweg: flach(T.feldweg, { roughness: 1 }), plattenweg: flach(T.plattenweg, { roughness: 1 }), betonplatte: flach(T.betonplatte),
 			strich: flach(null, { color: 0xf2f2ee, roughness: 0.7, vertexColors: false, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
 			wasser: flach(null, { color: 0x1d3a3f, vertexColors: false, roughness: 0.1, metalness: 0.0, normalMap: T.wellen, normalScale: new THREE.Vector2(0.12, 0.12), envMap: this.umgebung, envMapIntensity: 0.45, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
 			mauer: wand(null, { roughness: 1, side: THREE.DoubleSide }),
@@ -1053,7 +1116,7 @@ export class Welt {
 	// ---------- Häuser ----------
 	baueHaeuser(haeuser) {
 		const S = this.S;
-		const putz = new Sammler(), fach = new Sammler(), klinker = new Sammler(), bretter = new Sammler(), dach = new Sammler(), oeff = new Sammler(), stein = new Sammler();
+		const putz = new Sammler(), fach = new Sammler(), klinker = new Sammler(), bretter = new Sammler(), dach0 = new Sammler(), schiefer = new Sammler(), oeff = new Sammler(), stein = new Sammler();
 		const sockelFarbe = F(0x77736c), klinkerSockel = F(0x6f4a3c);
 		for (const h of haeuser) {
 			const z = zufall(h.id), wahl = liste => liste[Math.floor(z() * liste.length)];
@@ -1069,6 +1132,9 @@ export class Welt {
 			const wandFarbe = h.wf ? F(parseInt(h.wf, 16)) : palettenFarbe;
 			const zufallsDach = h.a > 600 ? F(0x6d6d70) : wahl(DACH);
 			// echte Dachfarbe aus dem Luftbild, etwas aufgehellt (das Ziegelmuster dunkelt ab)
+			// Dachmuster nach Luftbild-Farbe: rot/braun/orange = Ziegel, dunkel oder grau = Schiefer (nur ab Stufe mittel; sonst überall Ziegel)
+			const dunkel = h.c && (h.c[0] + h.c[1] + h.c[2]) / 3 < 105 || h.c && Math.max(...h.c) - Math.min(...h.c) < 26;
+			const dach = dunkel && this.Q.korn >= 50 ? schiefer : dach0;
 			const dachFarbe = h.c ? new THREE.Color().setRGB(h.c[0] / 255, h.c[1] / 255, h.c[2] / 255, THREE.SRGBColorSpace).multiplyScalar(1.25) : zufallsDach;
 			// die längste Wand bekommt die Haustür bzw. das Tor
 			let laengste = null; for (const w of h.w) if (w.e - w.u > 1.9 && (!laengste || w.b > laengste.b)) laengste = w;
@@ -1173,7 +1239,7 @@ export class Welt {
 			}
 		}
 		this.ziel.add(putz.gitter(S.putz, true, true), fach.gitter(S.fach, true, true), klinker.gitter(S.klinker, true, true), bretter.gitter(S.bretter, true, true),
-			dach.gitter(S.dach, true, true), oeff.gitter(S.oeff, true, false), stein.gitter(S.mauer, true, true));
+			dach0.gitter(S.dach, true, true), schiefer.gitter(S.schiefer, true, true), oeff.gitter(S.oeff, true, false), stein.gitter(S.mauer, true, true));
 	}
 
 	// ---------- Straßen, Wege, Wasser ----------
@@ -1199,9 +1265,10 @@ export class Welt {
 	// nichts im Boden versinkt), dazwischen gerade verbinden. Danach liefert q.h(o) die Höhe im Abstand o (links > 0).
 	lege(pkt, aussen) {
 		for (const q of pkt) {
-			const ym = this.hoehe(q.x, q.z);
-			q.al = Math.max(this.hoehe(q.x - q.dz * aussen / 2, q.z + q.dx * aussen / 2), ym);
-			q.ar = Math.max(this.hoehe(q.x + q.dz * aussen / 2, q.z - q.dx * aussen / 2), ym);
+			const t = this.akt, ym = this.hoeheT(t, q.x, q.z);
+			// am Hang gilt die höhere Seite, aber höchstens 0,6 m über der Mitte (sonst schwebt die Straße an Böschungen und Wegenden bis zu 3 m hoch)
+			q.al = Math.min(Math.max(this.hoeheT(t, q.x - q.dz * aussen / 2, q.z + q.dx * aussen / 2), ym), ym + 0.6);
+			q.ar = Math.min(Math.max(this.hoeheT(t, q.x + q.dz * aussen / 2, q.z - q.dx * aussen / 2), ym), ym + 0.6);
 			q.aussen = aussen;
 		}
 	}
@@ -1223,8 +1290,11 @@ export class Welt {
 	belag(w) {
 		const o = w.o || '';
 		if (o === 'plattenweg') return 'plattenweg'; // gesetzt über WEG_KORREKTUR in werkzeug/baue_stadt.py
+		// OSM surface=concrete:lanes = zwei Betonspuren mit Gras dazwischen (Plattenweg); auf Hauptstraßen gilt es als Asphalt
+		if (o === 'concrete:lanes' && !['primary', 'secondary', 'tertiary'].includes(w.k)) return 'plattenweg';
 		if (['sett', 'cobblestone', 'unhewn_cobblestone'].includes(o)) return 'kopf';
-		if (o.startsWith('paving_stones') || o === 'concrete:plates') return 'pflaster';
+		if (o === 'concrete:plates' || o === 'plates') return 'betonplatte'; // Betonplatten mit Fugen
+		if (o.startsWith('paving_stones')) return 'pflaster';
 		if (['asphalt', 'concrete', 'paved', 'concrete:lanes'].includes(o)) return 'asphalt';
 		if (['compacted', 'gravel', 'fine_gravel', 'pebblestone'].includes(o)) return 'schotter';
 		if (['ground', 'dirt', 'grass', 'unpaved', 'earth', 'mud'].includes(o)) return 'feldweg';
@@ -1236,12 +1306,59 @@ export class Welt {
 		if (w.k === 'cycleway') return 'asphalt';
 		if (w.k === 'pedestrian') return alt ? 'kopf' : 'pflaster';
 		if (w.k === 'footway' || w.k === 'steps') return w.io ? 'pflaster' : 'schotter';
-		return 'feldweg'; // track, path
+		return w.k === 'track' && w.tt && w.tt <= 2 ? 'schotter' : 'feldweg'; // track, path; tracktype grade1/2 ohne Belagangabe = fest (Schotter), sonst Feldweg
+	}
+
+	// Belag-Code für die Fahrphysik aus dem gezeichneten Belag
+	belagCode(w, art) {
+		if (art === 'feldweg') return w.o === 'grass' || (w.tt || 0) >= 5 ? BEL.GRASWEG : BEL.FELDWEG;
+		return { asphalt: BEL.ASPHALT, kopf: BEL.KOPF, pflaster: BEL.PFLASTER, betonplatte: BEL.PFLASTER, schotter: BEL.SCHOTTER, plattenweg: BEL.PLATTENWEG }[art] || BEL.ASPHALT;
+	}
+	// Ein Rasterknoten (Belag, Höhe) einer beliebigen Kachel: eigene Kachel im Bau, fertige Nachbarkachel direkt, sonst vorgemerkt
+	fgNode(ti, tj, ix, iz, code, hy) {
+		const t = this.akt, K = this.K, n = iz * FGN + ix;
+		if (ti === t.i && tj === t.j) { t.fgB[n] = code; t.fgH[n] = hy; return; }
+		const nn = nr(ti, tj), N = this.kacheln.get(nn);
+		if (N && N.fgY) { N.fgB[n] = code; N.fgY[n] = Math.round((hy - (this.hoeheT(N, ti * K + ix * FG, tj * K + iz * FG) - SICHT)) * 100); return; }
+		this.fgWartend ||= new Map(); let W = this.fgWartend.get(nn);
+		if (!W) { if (this.fgWartend.size > 24) this.fgWartend.delete(this.fgWartend.keys().next().value); W = { B: new Uint8Array(FGN * FGN), H: new Float32Array(FGN * FGN) }; this.fgWartend.set(nn, W); }
+		W.B[n] = code; W.H[n] = hy;
+	}
+	// Fahrfläche in das Untergrund-Raster der Kachel schreiben (gleiche Höhenformel wie streifen(): was man sieht, ist das, worauf man fährt).
+	fgSpur(pkt, oA, hA, oB, hB, code, frei) {
+		const t = this.akt, K = this.K, x0 = t.i * K, z0 = t.j * K, om = (oA + oB) / 2, br = Math.abs(oA - oB);
+		const no = Math.max(1, Math.ceil(br / 0.6));
+		for (let k = 0; k < pkt.length - 1; k++) {
+			const q = pkt[k], r = pkt[k + 1];
+			if (frei && (!frei(q.x - q.dz * om, q.z + q.dx * om) || !frei(r.x - r.dz * om, r.z + r.dx * om))) continue;
+			const l = Math.hypot(r.x - q.x, r.z - q.z), nl = Math.max(1, Math.ceil(l / 0.6));
+			for (let a = 0; a <= nl; a++) {
+				const f = a / nl, px = q.x + (r.x - q.x) * f, pz = q.z + (r.z - q.z) * f;
+				let dx = q.dx + (r.dx - q.dx) * f, dz = q.dz + (r.dz - q.dz) * f; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+				for (let c = 0; c <= no; c++) {
+					const o = oA + (oB - oA) * c / no, wx = px - dz * o, wz = pz + dx * o;
+					const hq = qq => qq.fest ? qq.y : qq.ar + (qq.al - qq.ar) * (o + qq.aussen / 2) / qq.aussen;
+					const hy = hq(q) + (hq(r) - hq(q)) * f + hA + (hB - hA) * (c / no) + 0.05;
+					const ti = Math.floor(wx / K), tj = Math.floor(wz / K);
+					if (Math.abs(ti - t.i) > 1 || Math.abs(tj - t.j) > 1) continue;
+					const ix = Math.min(FGN - 1, Math.max(0, Math.round((wx - ti * K) / FG))), iz = Math.min(FGN - 1, Math.max(0, Math.round((wz - tj * K) / FG)));
+					this.fgNode(ti, tj, ix, iz, code, hy);
+					// Knoten am Kachelrand gibt es in beiden Nachbarkacheln (Spalte/Zeile 200 = Spalte/Zeile 0 der nächsten): beide beschreiben
+					const ex = ix === 0 ? -1 : ix === FGN - 1 ? 1 : 0, ez = iz === 0 ? -1 : iz === FGN - 1 ? 1 : 0;
+					if (ex) this.fgNode(ti + ex, tj, ex > 0 ? 0 : FGN - 1, iz, code, hy);
+					if (ez) this.fgNode(ti, tj + ez, ix, ez > 0 ? 0 : FGN - 1, code, hy);
+					if (ex && ez) this.fgNode(ti + ex, tj + ez, ex > 0 ? 0 : FGN - 1, ez > 0 ? 0 : FGN - 1, code, hy);
+				}
+			}
+		}
 	}
 
 	baueWege(d) {
 		const S = this.S, t = this.akt, K = this.K;
-		const G = { asphalt: new Sammler(), kopf: new Sammler(), pflaster: new Sammler(), schotter: new Sammler(), feldweg: new Sammler(), plattenweg: new Sammler() };
+		const W = this.fgWartend?.get(t.nr); // Wegstücke der Nachbarkacheln, die in diese Kachel hineinragen
+		if (W) this.fgWartend.delete(t.nr);
+		t.fgB = W ? W.B : new Uint8Array(FGN * FGN); t.fgH = W ? W.H : new Float32Array(FGN * FGN); // Untergrund-Raster (am Ende von baueWege in Höhenversätze umgerechnet)
+		const G = { asphalt: new Sammler(), kopf: new Sammler(), pflaster: new Sammler(), schotter: new Sammler(), feldweg: new Sammler(), plattenweg: new Sammler(), betonplatte: new Sammler() };
 		const strich = new Sammler(), wasser = new Sammler();
 		const weiss = WEISS, grau = F(0xd8d8d8), bord = F(0xb9b6ae), hell = F(0xd0d0d0);
 		// Fahrbahnen dieser Kachel und der Nachbarn: dort enden Gehweg und Bordstein (Einmündungen bleiben frei)
@@ -1283,7 +1400,7 @@ export class Welt {
 			const art = this.belag(w), s = G[art], b = w.b;
 			if (art === 'plattenweg') { // zwei Betonplatten-Spuren mit Gras in der Mitte und am Rand; kein Gehweg, kein Bordstein
 				const pkt = this.linie(w.p, 4), halb = PLATTENWEG.breit / 2; this.lege(pkt, PLATTENWEG.breit);
-				this.streifen(s, pkt, halb, -0.01 + eps, -halb, -0.01 + eps, weiss, 6, [0, 1]);
+				this.streifen(s, pkt, halb, -0.01 + eps, -halb, -0.01 + eps, weiss, 6, [0, 1]); this.fgSpur(pkt, halb, -0.01 + eps, -halb, -0.01 + eps, BEL.PLATTENWEG, null);
 				continue;
 			}
 			if (FAHR.includes(w.k)) {
@@ -1291,6 +1408,7 @@ export class Welt {
 				const pkt = this.linie(w.p, 4); this.lege(pkt, gehweg ? b + 3.7 : b + 1.2);
 				const kachel = art === 'kopf' ? 1.6 : 4;
 				this.streifen(s, pkt, b / 2, 0.02 + eps, -b / 2, 0.02 + eps, weiss, kachel);
+				const code = this.belagCode(w, art);
 				if (gehweg) {
 					// Bordstein (7 cm hoch, heller Stein) und Gehweg aus Platten auf beiden Seiten; an Einmündungen unterbrochen
 					const selbst = { w, weiter: fortsetzungen(w) }, frei = (x, z) => !aufFahrbahn(x, z, selbst);
@@ -1301,16 +1419,19 @@ export class Welt {
 							this.streifen(G.pflaster, pkt, i0, 0.09, i0, 0.02, bord, 2, [0.02, 0.06], frei, 1);
 							this.streifen(G.pflaster, pkt, i1, 0.09, i0, 0.09, bord, 2, [0.02, 0.06], frei);
 							this.streifen(platte, pkt, i2, 0.075, i1, 0.085, pf, pk, null, frei);
+							this.fgSpur(pkt, i2, 0.075, i0, 0.09, BEL.PFLASTER, frei);
 						} else {
 							this.streifen(G.pflaster, pkt, i0, 0.02, i0, 0.09, bord, 2, [0.02, 0.06], frei, -1);
 							this.streifen(G.pflaster, pkt, i0, 0.09, i1, 0.09, bord, 2, [0.02, 0.06], frei);
 							this.streifen(platte, pkt, i1, 0.085, i2, 0.075, pf, pk, null, frei);
+							this.fgSpur(pkt, i0, 0.09, i2, 0.075, BEL.PFLASTER, frei);
 						}
 					}
 				} else if (art === 'asphalt') { // außerorts: schmales Bankett aus Schotter und Gras
 					this.streifen(G.schotter, pkt, b / 2 + 0.55, -0.01, b / 2, 0.02, F(0x9c9a84), 2);
 					this.streifen(G.schotter, pkt, -b / 2, 0.02, -b / 2 - 0.55, -0.01, F(0x9c9a84), 2);
 				}
+				this.fgSpur(pkt, b / 2, 0.02 + eps, -b / 2, 0.02 + eps, code, null);
 				if (art === 'asphalt' && (w.k === 'secondary' || w.k === 'primary' || w.k === 'tertiary')) {
 					this.leitlinie(strich, w.p);
 					if (!gehweg) { // Randlinien
@@ -1321,9 +1442,10 @@ export class Welt {
 				continue;
 			}
 			const pkt = this.linie(w.p, 4); this.lege(pkt, b);
+			if (w.k !== 'steps') this.fgSpur(pkt, b / 2, 0, -b / 2, 0, this.belagCode(w, art), null);
 			if (art === 'feldweg') this.streifen(s, pkt, b / 2 + 0.25, -0.01 + eps, -b / 2 - 0.25, -0.01 + eps, w.k === 'path' ? F(0xcfc3a8) : weiss, 3, w.k === 'path' ? [0.2, 0.34] : [0, 1]);
 			else if (art === 'asphalt') this.streifen(s, pkt, b / 2, 0.0 + eps, -b / 2, 0.0 + eps, w.k === 'service' ? hell : F(0xc8c8c8), 4);
-			else this.streifen(s, pkt, b / 2, 0.0 + eps, -b / 2, 0.0 + eps, art === 'schotter' ? F(0xe6dcc6) : weiss, art === 'kopf' ? 1.6 : 2);
+			else this.streifen(s, pkt, b / 2, 0.0 + eps, -b / 2, 0.0 + eps, art === 'schotter' ? F(0xe6dcc6) : weiss, art === 'kopf' ? 1.6 : art === 'betonplatte' ? 4 : 2);
 		}
 		// Bäche und Gräben: dunkles Ufer, darin glänzendes Wasser. Die Höhe kommt aus den Daten (unter Brücken
 		// hindurch); liegt das gezeichnete Gelände nur knapp darüber, wird das Wasser angehoben, damit man es sieht.
@@ -1339,7 +1461,13 @@ export class Welt {
 			for (let i = 0; i < f.p.length; i += 2) wasser.ecke(f.p[i], f.y + 0.05, f.p[i + 1], 0, 1, 0, f.p[i] / 5, f.p[i + 1] / 5, weiss);
 			for (let i = 0; i < f.t.length; i += 3) wasser.dreieck(basis + f.t[i], basis + f.t[i + 1], basis + f.t[i + 2]);
 		}
-		this.ziel.add(G.pflaster.gitter(S.pflaster), G.schotter.gitter(S.schotter), G.feldweg.gitter(S.feldweg), G.plattenweg.gitter(S.plattenweg), G.kopf.gitter(S.kopf), G.asphalt.gitter(S.asphalt), strich.gitter(S.strich), wasser.gitter(S.wasser));
+		// Raster fertig: Höhe als Versatz zum (sichtbaren) Gelände in cm ablegen
+		{
+			const fgY = new Int16Array(FGN * FGN), x0 = t.i * K, z0 = t.j * K;
+			for (let n = 0; n < fgY.length; n++) if (t.fgB[n]) fgY[n] = Math.round((t.fgH[n] - (this.hoeheT(t, x0 + (n % FGN) * FG, z0 + ((n / FGN) | 0) * FG) - SICHT)) * 100);
+			t.fgY = fgY; t.fgH = null;
+		}
+		this.ziel.add(G.pflaster.gitter(S.pflaster), G.schotter.gitter(S.schotter), G.feldweg.gitter(S.feldweg), G.plattenweg.gitter(S.plattenweg), G.betonplatte.gitter(S.betonplatte), G.kopf.gitter(S.kopf), G.asphalt.gitter(S.asphalt), strich.gitter(S.strich), wasser.gitter(S.wasser));
 		// Mauern und Zäune (Hecken wachsen als Heckenstücke in baueGruen). Sie folgen dem Gelände in kurzen Stücken; eine
 		// Mauer steht dabei auf der tieferen Seite und reicht 1,6 m über die höhere (Stützmauer am Hang, z. B. Parkmauer),
 		// sonst versinkt sie im Hang und wirkt offen. Mauern sind Hindernisse (t.mauern → blockiert()); nur wo eine Treppe

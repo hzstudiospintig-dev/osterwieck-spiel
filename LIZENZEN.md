@@ -1,6 +1,6 @@
 # Fremdmaterial und Lizenzen
 
-Stand 04.12.2026. Die Programm-Bibliotheken werden beim Spielen direkt aus dem Netz geladen. Die Weltdaten (Gebäude, Gelände, Luftbild, OpenStreetMap) liegen umgewandelt als Kacheln im öffentlichen Repo der Spielseite.
+Stand 05.12.2026. Die Programm-Bibliotheken werden beim Spielen direkt aus dem Netz geladen. Die Weltdaten (Gebäude, Gelände, Luftbild, OpenStreetMap) liegen umgewandelt als Kacheln im öffentlichen Repo der Spielseite.
 
 | Was | Version | Lizenz | Quelle |
 |---|---|---|---|
@@ -9,10 +9,13 @@ Stand 04.12.2026. Die Programm-Bibliotheken werden beim Spielen direkt aus dem N
 | PeerJS (Verbindung zwischen Browsern) | 1.5.5 | MIT | https://github.com/peers/peerjs |
 | Draco-Entpacker (von Google gehostet) | 1.5.7 | Apache-2.0 | https://github.com/google/draco |
 | Photorealistic 3D Tiles (die Welt) | – | Google Maps Platform, Map Tiles API: nur Anzeige, nichts speichern, Quellenangabe Pflicht | https://developers.google.com/maps/documentation/tile/policies |
+| 3D-Gebäudemodell LoD2 Ilsenburg, Nordharz, Huy (Hausformen, Dächer; Dienst ALKIS_LOD2_BU, geladen 06.12.2026) | Stand 2026 | Datenlizenz Deutschland – Namensnennung 2.0, Vermerk „© GeoBasis-DE / LVermGeo ST“ | https://geodatenportal.sachsen-anhalt.de |
 | 3D-Gebäudemodell LoD2 Osterwieck (Hausformen, Dächer) | Stand 10/2025 | Datenlizenz Deutschland – Namensnennung 2.0, Vermerk „© GeoBasis-DE / LVermGeo ST“ | https://geodatenportal.sachsen-anhalt.de |
 | Geländemodell DGM1 (Höhen, ein Wert je Meter) | Abruf 29.11.2026 (Kernstadt), 04.12.2026 (Ortsteile, Dienst `ows_WCS_ST_DGM1`) | Datenlizenz Deutschland – Namensnennung 2.0, Vermerk „© GeoBasis-DE / LVermGeo ST“ | https://geodatenportal.sachsen-anhalt.de |
-| Luftbild DOP20 (Boden, Dachfarben) | Abruf 29.11.2026 (Kernstadt), 04.12.2026 (Ortsteile) | Datenlizenz Deutschland – Namensnennung 2.0, Vermerk „© GeoBasis-DE / LVermGeo ST“ | https://geodatenportal.sachsen-anhalt.de |
+| Luftbild DOP20 (Boden, Dachfarben) | Abruf 29.11.2026 (Kernstadt), 04.12.2026 (Ortsteile), ab 05.12.2026 über den neuen Dienst `ows_WMS_ST_DOP20_RGB` (gleiche Bilder; der alte Open-Data-WMS war ausgefallen) | Datenlizenz Deutschland – Namensnennung 2.0, Vermerk „© GeoBasis-DE / LVermGeo ST“ | https://geodatenportal.sachsen-anhalt.de |
 | Oberflächenmodell DOM1 (Höhe von Bäumen und Büschen: Oberfläche minus Gelände; im Spiel stecken nur die daraus gemessenen Baumstandorte, Höhen und Kronenbreiten) | Abruf 04.12.2026, Dienst `ows_WCS_ST_DOM1` | Datenlizenz Deutschland – Namensnennung 2.0, Vermerk „© GeoBasis-DE / LVermGeo ST“ | https://www.lvermgeo.sachsen-anhalt.de/de/gdp-dom-bdom-lsa.html |
+| Niedersachsen (LGLN, Randbereich westlich/nördlich der Landesgrenze): Geländemodell DGM1 und Oberflächenmodell DOM1 (1-km-Kacheln aus den STAC-Katalogen `dgm.`/`dom.stac.lgln.niedersachsen.de`, setzen die Lücken der Sachsen-Anhalt-Daten an der Landesgrenze und ersetzen dort deren Müllwerte; dazu Luftbild DOP20 aus dem WMS `opendata.lgln.niedersachsen.de/doorman/noauth/dop_wms`, Ebene `ni_dop20`, in dieselben Luftbild-Blöcke eingesetzt) | Abruf 05.12.2026 (DGM1/DOM1 Stand Befliegung 2018, Lieferung 2018) | Creative Commons Namensnennung 4.0 International (CC BY 4.0), Vermerk „LGLN (2026), CC BY 4.0“ bzw. Jahr des Datenbezugs; Nutzung ohne Konto nach den Nutzungsbedingungen für offene Geodaten des LGLN | https://ni-lgln-opengeodata.hub.arcgis.com |
+| 3D-Gebäudemodell LoD2 Niedersachsen (CityGML-Kacheln `LoD2_32_<E>_<N>_1_ni.gml`, nur die Kacheln im Spielgebiet; liegen in `daten/roh/lod2/ni/`, im Spiel seit 05.12.2026) | Abruf 05.12.2026 (Katalogstand 2024) | LGLN offene Geodaten nach AGBN Abschnitt 7; die Lizenz steht je Gebäude im Datensatz (Eigentümer des Datensatzes ist zu nennen) – vor dem Einbau in die Spieldaten die Attribute prüfen und den Vermerk „LGLN (2026)“ bzw. den Dateneigentümer aufnehmen | https://www.lgln.niedersachsen.de/startseite/wir_uber_uns_amp_organisation/allgemeine_geschafts_und_nutzungsbedingungen_agnb/allgemeine-geschafts-und-nutzungsbedingungen-agnb-97401.html |
 | OpenStreetMap (Straßen, Beläge, Wasser, Flächen, einzelne Bäume, Hausnummern, Gebäudearten, Laternen, Bänke, Picknicktische, Bushaltestellen, Unterstände) | Abruf 29.11.2026, Zusatz 04.12.2026, Sitzgelegenheiten 04.12.2026 abends | ODbL, Vermerk „© OpenStreetMap-Mitwirkende“ | https://www.openstreetmap.org/copyright |
 | Baummodelle „Textured Stylized Trees – May 2020“ von Quaternius (im Spiel: Tree_1, Tree_2, Tree_4, Tree_7, Birch_2, Pine_1, Pine_4, Pine_5 samt Rinden- und Blattbildern, umgewandelt nach `daten/stadt/modelle/baeume.glb`, Bilder auf 256 Bildpunkte verkleinert) | Download 04.12.2026 (itch.io, 11,4 MB) | CC0 1.0 (gemeinfrei, keine Namensnennung nötig); `License.txt` liegt dem Paket bei und wurde gelesen | https://quaternius.itch.io/textured-lowpoly-trees |
 | Wikipedia „Liste der Kulturdenkmale in Osterwieck“ (nur als Nachschlagewerk beim Bauen: Adresse, Koordinate und Art je Denkmal → welches Haus Fachwerk bekommt; Text und Bilder der Liste sind nicht im Spiel) | Abruf 04.12.2026 | Text CC BY-SA 4.0; übernommen werden nur Fakten | https://de.wikipedia.org/wiki/Liste_der_Kulturdenkmale_in_Osterwieck |
@@ -25,3 +28,15 @@ Stand 04.12.2026. Die Programm-Bibliotheken werden beim Spielen direkt aus dem N
 Die beiden Vermerke stehen im Spiel unten rechts. Fassaden, Fenster, Dachziegel, Bodenbeläge, Grasbüschel, Büsche und Laternenmasten sind im Code erzeugt. Der glTF-Lader für die Baummodelle gehört zu three.js (MIT).
 
 Figuren und Autos (auch die geparkten aus dem Luftbild, `src/welt_parkautos.js`) sind selbst im Code gebaut (keine fremden 3D-Modelle, keine Markenlogos). Einzige fremde 3D-Modelle sind die Bäume (siehe Tabelle).
+
+## Details (Stand 05.12.2026)
+
+`werkzeug/details_erzeuge.py` → `daten/details/`, Darstellung `src/welt_details.js`. Alle Formen und Farben sind im Code erzeugt oder aus den Rohdaten gemessen; keine fremden Modelle, keine Fotos als Oberfläche.
+
+| Was | Lizenz | Quelle |
+|---|---|---|
+| Oberflächenmodell DOM1 minus Gelände DGM1 (Höhe, Form, Lage von Fermentern, Silos, Schuppen, Solarreihen, Masten, Windrädern), Luftbild DOP20 (Farben, Tore auf Sportplätzen), Gebäudemodell LoD2 (nur Umrisse zum Ausblenden), alle schon oben aufgeführt | Datenlizenz Deutschland – Namensnennung 2.0, Vermerk „© GeoBasis-DE / LVermGeo ST“ | https://geodatenportal.sachsen-anhalt.de |
+| OpenStreetMap, eigener Abruf `daten/roh/osm/details.json` (Sportplätze, Spielplätze, Masten, Türme, Schornsteine, Windräder, Strommasten, Behälter, Kirchen), Abruf 05.12.2026 über Overpass | ODbL, Vermerk „© OpenStreetMap-Mitwirkende“ | https://www.openstreetmap.org/copyright |
+| Python-Paket `scipy` 1.18 (nur lokales Werkzeug: Bildzerlegung), Installation 05.12.2026 | BSD-3-Clause | https://scipy.org |
+
+Freie Fotos (Wikimedia Commons, Mapillary) wurden für die Details nicht benutzt.

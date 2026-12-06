@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { Auto, FUHRPARK, kennzeichen, LICHT_AUS, profilKoerper } from './autos.js';
 import { baueSchatten } from './figur.js';
 import { DETAIL_WEITE } from './fahrzeuge/karosserie.js';
+import { setzeUntergrund, senkrecht, feder, rauheit } from './fahrzeuge/untergrund.js';
 
 export const MOTO_ART0 = FUHRPARK.length + 1;
 
@@ -309,6 +310,7 @@ export class Moto extends Auto {
 		this.wh = 0; this.whv = 0;               // Wheelie: Winkel des Vorderrads (rad) und Drehgeschwindigkeit
 		this.gasT = 0; this.gasM = 0;            // Gas, verzögert (fürs Heben) und gemittelt (für den Gas-Sprung)
 		this.lehn = 0;                           // Schräglage (rad, links positiv)
+		this.lp = 0; this.lpv = 0;               // Nicken in der Luft (rad, Nase hoch positiv) und Drehgeschwindigkeit: mit Pfeil hoch/runter steuerbar
 		this.ereignis = null;                    // für main.js: { art: 'abwurf' | 'landung', staerke }
 		this.tankPlatz = null;
 	}
@@ -317,7 +319,7 @@ export class Moto extends Auto {
 	setzeTuning() { return false; }
 
 	stelle(x, y, z, richtung = 0) {
-		this.wh = this.whv = 0; this.lehn = 0; this.ereignis = null;
+		this.wh = this.whv = 0; this.lehn = 0; this.ereignis = null; this.lp = this.lpv = 0;
 		super.stelle(x, y, z, richtung);
 	}
 
@@ -325,8 +327,8 @@ export class Moto extends Auto {
 	// Aufbäumen nach oben und ein Stück nach hinten. Die Lage im Netz (Position + Drehung der Gruppe) trägt den Wheelie-Winkel mit.
 	uebernimm() {
 		const th = this.wh, g = this.gruppe;
-		g.rotation.set(-(this.nick + th), this.richtung, this.wank);
-		g.position.copy(this.pos);
+		g.rotation.set(-(this.nick + th + this.rauNick), this.richtung, this.wank + this.rauWank);
+		g.position.copy(this.pos); g.position.y += this.fedY + this.rauY;
 		if (th > 0.0005) {
 			const zH = this.modell.zHinten;
 			hilfV.set(0, -zH * Math.sin(th), zH * (1 - Math.cos(th))).applyAxisAngle(X_ACHSE, -this.nick).applyAxisAngle(Y_ACHSE, this.richtung);
@@ -363,7 +365,10 @@ export class Moto extends Auto {
 		const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n;
 		const t1 = W.T1 * RAD;
 		let schlupf = 0;
+		const luft = this.luft, gM = Math.min(this.gripV, this.gripH), bremsF = this.bremsF, rollF = this.rollF, zugF = this.zugF;
+		if (luft) { this.lpv += ((zug - druck) * 2.2 - this.lpv * 0.7) * dt; this.lp += this.lpv * dt; } // in der Luft Nase heben/senken
 		for (let i = 0; i < n; i++) {
+			if (luft) { psi += r * h; const s = Math.sin(psi), c = Math.cos(psi); nx += (s * u + c * v) * h; nz += (c * u - s * v) * h; continue; } // keine Reifenkräfte
 			// --- Längs: Gas wie beim Auto (erster Gang begrenzt unten, darüber Kraft = Leistung / Tempo), Bremse im Stand rückwärts
 			let antrieb = 0, bremse = 0;
 			if (gas > 0) { if (u < -0.5) bremse += gas; else antrieb += gas * Math.min(F.anfahr, F.leistung / Math.max(u, 0.5)) * klemme((F.vEnde + 0.3 - u) / 0.3, 0, 1); }
@@ -372,8 +377,9 @@ export class Moto extends Auto {
 			if (hinten && u > 0.5) bremse = Math.max(bremse, 0.4);        // Hinterradbremse allein bremst nur mäßig
 			if (wh > 0.08) bremse *= 0.45;                                 // Vorderrad in der Luft: nur noch die Hinterradbremse greift
 			bremse = Math.min(1, bremse);
+			antrieb = klemme(antrieb, -Math.max(F.anfahr, F.zug) * zugF, Math.max(F.anfahr, F.zug) * zugF);
 			u += (antrieb + v * r) * h;
-			const weg = (10 * bremse + ROLL + F.luft * u * u + (gas === 0 ? 0.5 : 0)) * h;
+			const weg = (10 * bremse * bremsF + ROLL * rollF + F.luft * u * u + (gas === 0 ? 0.5 : 0)) * h;
 			u = Math.abs(u) <= weg ? 0 : u - Math.sign(u) * weg;
 			if (hinten && u > 3 && wh < 0.05) schlupf = Math.max(schlupf, 1);
 			else if (gas > 0.9 && u < 5 && wh < 0.05) schlupf = Math.max(schlupf, 0.7);
@@ -386,7 +392,7 @@ export class Moto extends Auto {
 			this.gasM += (gas - this.gasM) * Math.min(1, h / W.RUCK_TAU);
 			const sprung = Math.max(0, gas - this.gasM) * sfR * klemme(1 - wh / (W.RUCK_BIS * RAD), 0, 1);
 			const bremsWirkung = Math.max(brems, hinten * 0.8, eingabe.stopp ? 1 : 0);
-			const heben = W.GAS_HEBT * this.gasT * sf + W.RUCK * sprung + W.ZUG * zug * (0.3 + 0.7 * gas) - W.DRUCK * druck - W.BREMSE * bremsWirkung;
+			const heben = W.GAS_HEBT * (0.6 + 0.4 * zugF) * this.gasT * sf + W.RUCK * sprung + W.ZUG * zug * (0.3 + 0.7 * gas) - W.DRUCK * druck - W.BREMSE * bremsWirkung;
 			whv += (heben - schwerkraft(wh) - W.DAEMPF * whv) * h;
 			wh += whv * h;
 			if (wh < 0) { // Vorderrad setzt auf: hart, wenn es schnell herunterkommt
@@ -396,11 +402,11 @@ export class Moto extends Auto {
 
 			// --- Lenken: Wunsch-Gierrate nach Tempo, kein Rutschen quer außer nach einem Stoß
 			const ba = Math.abs(u);
-			let rMax = Math.min(ba / LENKEN.R_MIN, LENKEN.A_QUER / Math.max(ba, 1)) / (1 + (ba / LENKEN.V_STAB) ** 2);
+			let rMax = Math.min(ba / LENKEN.R_MIN, LENKEN.A_QUER * gM / Math.max(ba, 1)) / (1 + (ba / LENKEN.V_STAB) ** 2);
 			rMax *= 1 - 0.45 * Math.min(1, wh / 0.5);                       // mit hochgezogenem Vorderrad lenkt es schlechter
 			const rZiel = lenk * rMax * (u >= -0.2 ? 1 : -1);
 			r += (rZiel - r) * Math.min(1, h * LENKEN.K_FOLGE);
-			v -= v * Math.min(1, h * 7);                                     // Reifen halten das Motorrad in der Spur
+			v -= v * Math.min(1, h * 7 * (0.3 + 0.7 * gM));                                     // Reifen halten das Motorrad in der Spur
 			psi += r * h;
 			const s = Math.sin(psi), c = Math.cos(psi);
 			nx += (s * u + c * v) * h; nz += (c * u - s * v) * h;
@@ -414,13 +420,21 @@ export class Moto extends Auto {
 		const neuRichtung = psi, sin = Math.sin(psi), cos = Math.cos(psi), tempo = Math.hypot(u, v);
 		const stoss = () => { this._u = u * -0.18; this.quer = v * -0.18; this.gier = 0; this.wh = wh; this.whv = whv; this.uebernimm(); };
 
-		// Boden unter den zwei Rädern an der neuen Stelle abtasten
+		// Boden unter den zwei Rädern an der neuen Stelle abtasten (sichtbarer Boden + Belag)
 		const hoehe = zLokal => welt.boden(nx + sin * zLokal, nz + cos * zLokal, this.pos.y, 60);
 		const vo = hoehe(m.zVorn), hi = hoehe(m.zHinten);
 		if (!vo || !hi) { this.tempo = 0; this.uebernimm(); return; } // Kachel fehlt: anhalten
-		const voraus = u >= 0 ? vo : hi, stufe = voraus.y - this.pos.y;
-		const nase = welt.boden(nx + sin * Math.sign(u || 1) * (m.laenge / 2 + 0.2), nz + cos * Math.sign(u || 1) * (m.laenge / 2 + 0.2), this.pos.y, 60);
-		if (stufe > 0.7 || (nase && nase.y - this.pos.y > 1.1)) { stoss(); return; }
+		setzeUntergrund(this, vo.b, vo.b, hi.b, hi.b);
+		// Kanten: Abweichung des Bodens vor dem Rad von der geraden Fortsetzung (Hang zählt nicht). Bis 22 cm rollt man darüber,
+		// bis 80 cm klettert man mit Stoß und Tempoverlust, darüber ist es eine Wand.
+		let stufe = 0;
+		if (!luft && Math.abs(u) > 0.3) {
+			const gm = welt.boden(nx, nz, this.pos.y, 60), vw = u >= 0 ? 1 : -1, nd = m.laenge / 2 + 0.2, hang = (vo.y - hi.y) / m.radstand;
+			const nase = welt.boden(nx + sin * vw * nd, nz + cos * vw * nd, this.pos.y, 60);
+			const vorhersage = vw > 0 ? vo.y + hang * (nd - m.zVorn) : hi.y - hang * (nd + m.zHinten);
+			stufe = Math.max(vw > 0 ? vo.y - (2 * gm.y - hi.y) : hi.y - (2 * gm.y - vo.y), nase ? nase.y - vorhersage : 0);
+			if (stufe > 0.8 || Math.max(vo.y, hi.y) - this.pos.y > 1.4) { stoss(); return; }
+		}
 		if (welt.blockiert) { // Hauswand oder Baum im Weg
 			const halb = m.laenge / 2 - 0.5;
 			for (const zl of [halb, 0, -halb]) {
@@ -430,6 +444,8 @@ export class Moto extends Auto {
 				stoss(); return;
 			}
 		}
+		if (stufe > 0.22) { const dk = stufe - this.kante; if (dk > 0.03) { u *= 1 - Math.min(0.5, dk * 2); this.fedV -= dk * 8; } }
+		this.kante = stufe;
 		this.richtung = neuRichtung; this.pos.x = nx; this.pos.z = nz; this._u = u; this.quer = v; this.gier = r; this.wh = wh; this.whv = whv;
 		// Schräglage: tan(Winkel) = Tempo × Gierrate / g. Im Stand 0 (Stütze), links positiv; die Gruppe dreht für „links hinlegen“ nach −z.
 		const lehnZiel = klemme(Math.atan2(u * r, G), -LENKEN.LEHN_MAX, LENKEN.LEHN_MAX);
@@ -438,11 +454,31 @@ export class Moto extends Auto {
 		// Lenkeinschlag des Vorderrads (für die Anzeige): langsam voller Einschlag, schnell nur ein kleiner Winkel passend zur Kurve
 		const ba2 = Math.abs(u), lenkZiel = ba2 < 1.5 ? lenk * 0.55 : klemme(Math.atan(L * r / ba2) * (u >= 0 ? 1 : -1), -0.55, 0.55);
 		this.lenkung += (lenkZiel - this.lenkung) * Math.min(1, dt * 10);
-		// Gelände: Höhe folgt, Nase hebt/senkt sich mit dem Hang (der Wheelie kommt in uebernimm dazu)
-		const zielY = (vo.y + hi.y) / 2, zielNick = Math.atan2(vo.y - hi.y, m.radstand);
-		const k = Math.min(1, dt * 9);
-		this.pos.y += (zielY - this.pos.y) * (zielY < this.pos.y ? Math.min(1, dt * 6) : k);
-		this.nick += (klemme(zielNick, -0.5, 0.5) - this.nick) * Math.min(1, dt * 6);
+		// Höhe: Boden folgen, bei Kuppen und Rampen abheben, fliegen, landen (fahrzeuge/untergrund.js)
+		const ev = senkrecht(this, dt, (vo.y + hi.y) / 2, Math.hypot(u, v) * dt); feder(this, dt);
+		const bodenNick = Math.atan2(vo.y - hi.y, m.radstand);
+		if (ev?.art === 'start') { this.lp = this.nick + this.wh; this.lpv = this.whv; this.wh = 0; this.whv = 0; this.gasT = this.gasM = 0; }
+		if (this.luft) { this.nick = this.lp; this.rauNick = this.rauWank = this.rauY = 0; } // Flug: Nick steuert der Fahrer
+		else {
+			if (ev?.art === 'landung') { // aufgesetzt: Lage gegen den Boden prüfen
+				const dn = this.lp - bodenNick, auf = ev.auf;
+				this.nick = bodenNick; this.lpv = klemme(this.lpv, -3, 1.5);
+				if (Math.abs(dn) > 0.7 || Math.abs(this.wank) > 0.65 || (dn < -0.25 && auf > 11)) {
+					this.ereignis = { art: 'abwurf', staerke: Math.abs(this._u), grund: 'landung' };
+					this._u *= 0.2; this.gier = 0; this.wh = this.whv = 0; this.gasT = this.gasM = 0;
+				} else {
+					if (dn > 0.05) { this.wh = Math.min(dn, 0.85); this.whv = this.lpv; }       // erst das Hinterrad: es wird ein Wheelie, der nach unten pendelt
+					else if (dn < -0.08) this._u *= 1 - Math.min(0.45, -dn * 1.1);              // erst das Vorderrad: harter Stoß, Tempoverlust
+					this._u *= 1 - klemme((auf - 6) / 30, 0, 0.3);
+					if (auf > 2.5) this.ereignis = { art: 'landung', staerke: klemme(auf / 10, 0, 1) };
+				}
+				this._amFlug = false;
+			}
+			// Gelände: Nase hebt/senkt sich mit dem Hang (der Wheelie kommt in uebernimm dazu)
+			this.nick += (klemme(bodenNick, -0.5, 0.5) - this.nick) * Math.min(1, dt * 6);
+			const sp = Math.hypot(u, v), a1 = rauheit(vo.b, nx + sin * m.zVorn, nz + cos * m.zVorn, sp), a2 = rauheit(hi.b, nx + sin * m.zHinten, nz + cos * m.zHinten, sp);
+			this.rauY = (a1 + a2) / 2; this.rauNick = (a1 - a2) / m.radstand; this.rauWank = 0;
+		}
 		this.uebernimm();
 		this.dreheRaeder(dt);
 	}

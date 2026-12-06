@@ -694,7 +694,7 @@ function pflegeMotoEreignis(a) {
 	stolper = { t: STOLPER_ZEIT * 1.4, vx: s * v * 0.6, vz: c * v * 0.6 };
 	if (ich.amBoden) { ich.vy = 3.2; ich.amBoden = false; }
 	wackel = Math.min(0.35, wackel + 0.2); rumms(0.8);
-	kurzTipp('Abgeworfen! Wheelie zu hoch.', 2200);
+	kurzTipp(e.grund === 'landung' ? 'Abgeworfen! Schlecht gelandet.' : 'Abgeworfen! Wheelie zu hoch.', 2200);
 }
 
 // ---------- Fahrzeuge holen (Fahrzeug-Menü) ----------
@@ -1246,7 +1246,7 @@ function bild(jetzt) {
 				const ziehS = a.istMoto && taste('KeyS') && s.gas > 0.15; // Motorrad: S zusammen mit Gas zieht das Vorderrad hoch, S allein bremst
 				a.fahre(dt, { gas: s.gas, brems: ziehS ? Math.min(1, pad.lt + Math.max(0, touch.y) * 1.25) : s.brems, stopp: s.stopp, vor: s.vor, lenk: s.quer, handbremse: s.handbremse, hupe: s.hupe, hoch: s.hoch,
 					zug: a.istMoto ? Math.max(taste('ArrowDown'), ziehS ? 1 : 0, Math.max(0, pad.ly), touch.hoch ? 1 : 0) : 0, druck: a.istMoto ? Math.max(taste('ArrowUp'), Math.max(0, -pad.ly)) : 0 }, grund);
-				if (a.istMoto && a.ereignis) pflegeMotoEreignis(a);
+				if (a.ereignis) pflegeMotoEreignis(a); // Wheelie-Abwurf, Landung nach Sprung (Motorrad und Autos)
 				ramm.fahrer(a, jetzt); bremseAnFiguren(a, jetzt); // Rammen: mein Auto gegen alle anderen Fahrzeuge
 			}
 			ich.pos.copy(a.pos); ich.tempo = 0;
