@@ -214,7 +214,17 @@ export class Sonderbauten {
 		if (!this.daten) return;
 		if (d.haeuser && (this.aus.size || Object.keys(this.anders).length)) {
 			d.haeuser = d.haeuser.filter(h => !this.aus.has(h.id));
-			for (const h of d.haeuser) if (this.anders[h.id]) Object.assign(h, this.anders[h.id]);
+			for (const h of d.haeuser) {
+				const a = this.anders[h.id]; if (!a) continue;
+				const { weg, ...felder } = a; Object.assign(h, felder);
+				// weg = Grundriss-Vielecke (z. B. Kirchturm samt LoD2-Nadelhelm): Wände und Dachflächen, deren Mitte darin liegt,
+				// werden nicht gebaut; der Rest des Hauses (Kirchenschiff) bleibt. Der Ersatz steht als Sonderbau in den Daten.
+				if (weg) {
+					const drin = (x, z) => weg.some(p => imVieleck(x, z, p));
+					h.w = h.w.filter(w => !drin(w.o[0] + w.r[0] * w.b / 2 - w.n[0] * 0.05, w.o[1] + w.r[1] * w.b / 2 - w.n[1] * 0.05));
+					h.d = h.d.filter(fl => { let x = 0, z = 0; const n = fl.p.length / 3; for (let i = 0; i < fl.p.length; i += 3) { x += fl.p[i] / n; z += fl.p[i + 2] / n; } return !drin(x, z); });
+				}
+			}
 		}
 		const K = this.welt.K, x0 = t.i * K, z0 = t.j * K, frei = [];
 		for (const liste of this.jeKachel.values()) for (const b of liste) for (const p of b.frei || []) frei.push(p);
