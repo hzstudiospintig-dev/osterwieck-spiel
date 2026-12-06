@@ -402,7 +402,7 @@ export class Welt {
 			if (!antwort.ok) throw new Error('Kachel fehlt');
 			const d = await antwort.json();
 			// Höhen: erster Wert, danach nur die Unterschiede zum Vorgänger (spart Platz beim Laden)
-			const roh = d.hd || d.h, h = new Int16Array(roh.length);
+			const roh = d.hd || d.h, h = new Int32Array(roh.length); // 32 Bit: Harzberge liegen über 327 m über Osterwieck (16 Bit lief dort über)
 			if (d.hd) { let v = 0; for (let n = 0; n < roh.length; n++) { v += roh[n]; h[n] = v; } } else h.set(roh);
 			t.daten = d; t.h = h; t.wege = d.wege; t.laternen = d.laternen || [];
 			if (d.gras) { const b = atob(d.gras), g = new Uint8Array(b.length); for (let n = 0; n < b.length; n++) g[n] = b.charCodeAt(n); t.gras = g; t.grasV = d.grasVersatz || [0, 0]; }
