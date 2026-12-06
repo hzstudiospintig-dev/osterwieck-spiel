@@ -117,7 +117,7 @@ function gittermast(S, x, z, h, r, farbe, arme, b0 = 0) {
 }
 
 export class Details {
-	constructor(welt) { this.welt = welt; this.index = null; this.kacheln = new Set(); this.aus = new Set(); this.liste = []; this.zeit = 0; this.stoff = null; this.an = true; }
+	constructor(welt) { this.welt = welt; this.index = null; this.kacheln = new Set(); this.aus = new Set(); this.baumweg = []; this.liste = []; this.zeit = 0; this.stoff = null; this.an = true; }
 
 	async lade() {
 		try {
