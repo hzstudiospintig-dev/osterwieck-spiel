@@ -1433,7 +1433,7 @@ export class Welt {
 				}
 				this.fgSpur(pkt, b / 2, 0.02 + eps, -b / 2, 0.02 + eps, code, null);
 				if (art === 'asphalt' && (w.k === 'secondary' || w.k === 'primary' || w.k === 'tertiary')) {
-					this.leitlinie(strich, w.p);
+					this.leitlinie(strich, w.p, pkt);
 					if (!gehweg) { // Randlinien
 						this.streifen(strich, pkt, b / 2 - 0.18, 0.03, b / 2 - 0.3, 0.03, weiss, 1);
 						this.streifen(strich, pkt, -b / 2 + 0.3, 0.03, -b / 2 + 0.18, 0.03, weiss, 1);
@@ -1535,15 +1535,25 @@ export class Welt {
 	}
 
 	// Unterbrochene Mittellinie (innerorts 3 m Strich, 6 m Lücke)
-	leitlinie(s, p) {
-		let rest = 0; const weiss = WEISS;
+	// pkt = Straßenlinie nach linie() + lege(): Die Höhe kommt aus derselben Querschnittsrechnung wie die Fahrbahn (streifen()),
+	// sonst liegt der Strich im Bau (boden() kennt das Fahrflächen-Raster dieser Kachel noch nicht) 7–16 cm unter dem Asphalt und
+	// verschwindet in der Nähe der Kamera (in der Ferne hilft nur der Tiefenversatz).
+	leitlinie(s, p, pkt) {
+		let rest = 0, weg0 = 0; const weiss = WEISS;
+		// Fahrbahnmitte (Höhe wie streifen(): (ar + al) / 2 + 0,02 Fahrbahn + 0,05 Grundversatz) bei Wegstrecke `weg`, linear zwischen den Punkten
+		const mitteY = weg => {
+			let k = 0; while (k < pkt.length - 2 && pkt[k + 1].weg < weg) k++;
+			const a = pkt[k], c = pkt[k + 1], f = c.weg > a.weg ? Math.min(1, Math.max(0, (weg - a.weg) / (c.weg - a.weg))) : 0;
+			return (a.ar + a.al) / 2 + ((c.ar + c.al) / 2 - (a.ar + a.al) / 2) * f + 0.02 + 0.05;
+		};
 		for (let i = 0; i < p.length - 2; i += 2) {
 			const ax = p[i], az = p[i + 1], dx = p[i + 2] - ax, dz = p[i + 3] - az, l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l;
 			for (let t = rest; t < l - 3; t += 9) {
-				const q = (tt, seite) => { const x = ax + ux * tt - uz * 0.06 * seite, z = az + uz * tt + ux * 0.06 * seite; return s.ecke(x, this.boden(x, z).y + 0.085, z, 0, 1, 0, 0, 0, weiss); };
+				const q = (tt, seite) => { const x = ax + ux * tt - uz * 0.06 * seite, z = az + uz * tt + ux * 0.06 * seite; return s.ecke(x, mitteY(weg0 + tt) + 0.035, z, 0, 1, 0, 0, 0, weiss); };
 				s.viereck(q(t, 1), q(t + 3, 1), q(t + 3, -1), q(t, -1));
 			}
 			rest = (9 - ((l - rest) % 9)) % 9;
+			weg0 += l;
 		}
 	}
 

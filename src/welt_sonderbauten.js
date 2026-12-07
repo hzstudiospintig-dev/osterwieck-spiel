@@ -282,7 +282,9 @@ export class Sonderbauten {
 		for (const teil of b.teile) {
 			const f = teil.f || '#cccccc', g = glut(teil.g);
 			if (teil.art === 'kasten') {
-				const y = fuss(teil, teil.x, teil.z), ring = kasten(teil.x, teil.z, y, teil.l, teil.b, teil.h, teil.dreh || 0, f, g, glut(teil.gu));
+				// tag = 1: leuchtet auch tags leicht (Hallenlicht, Innenwände der Tuning-Halle; Farbe = Leuchtfarbe g bzw. gu), sonst nur nachts
+				const gu = glut(teil.gu); if (teil.tag) { if (g) g[3] = 2; if (gu) gu[3] = 2; }
+				const y = fuss(teil, teil.x, teil.z), ring = kasten(teil.x, teil.z, y, teil.l, teil.b, teil.h, teil.dreh || 0, f, g, gu);
 				if (teil.block) sperre(ring, y + teil.h + 0.5);
 			} else if (teil.art === 'block') { // unsichtbare Sperre (z. B. unter einer Tafel)
 				const a = (teil.dreh || 0) * GRAD, lx = Math.cos(a) * teil.l / 2, lz = -Math.sin(a) * teil.l / 2, qx = Math.sin(a) * teil.b / 2, qz = Math.cos(a) * teil.b / 2, x = teil.x, z = teil.z;

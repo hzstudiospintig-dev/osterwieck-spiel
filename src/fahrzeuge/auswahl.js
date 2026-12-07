@@ -3,7 +3,7 @@
 // Controller: siehe bedieneController() in main.js. Das Holen selbst (freie Stelle, Netz) steht in main.js.
 const el = id => document.getElementById(id);
 
-// arten = [{ name, unter }] in der Reihenfolge der Fahrzeug-Arten · bild(art) → Leinwand mit dem Vorschaubild ·
+// arten = [{ art, name, unter }] (art = Nummer des Fahrzeugs im Netz, fehlt sie, gilt die Listenposition) in der Reihenfolge der Fahrzeug-Arten · bild(art) → Leinwand mit dem Vorschaubild ·
 // beiWahl(art, einsteigen) holt das Fahrzeug · beiOeffnen() → Infozeile (Text) oder false = jetzt nicht öffnen
 export function starteAuswahl({ arten, bild, beiWahl, beiOeffnen }) {
 	const m = { offen: false, wahl: 0, einsteigen: true, zuZeit: 0 };
@@ -37,7 +37,7 @@ export function starteAuswahl({ arten, bild, beiWahl, beiOeffnen }) {
 		// Vorschaubilder entstehen beim ersten Öffnen (dann stehen die Fahrzeuge in der Welt)
 		if (!bilderDa) {
 			bilderDa = true;
-			karten.forEach((k, i) => { try { const c = bild?.(i); if (c) k.firstChild.appendChild(c); } catch (e) { console.warn('Vorschaubild fehlt:', e); } });
+			karten.forEach((k, i) => { try { const c = bild?.(arten[i].art ?? i); if (c) k.firstChild.appendChild(c); } catch (e) { console.warn('Vorschaubild fehlt:', e); } });
 		}
 		m.offen = true; feld.hidden = false; zeige();
 		karten[m.wahl].scrollIntoView({ block: 'nearest' });
@@ -46,7 +46,7 @@ export function starteAuswahl({ arten, bild, beiWahl, beiOeffnen }) {
 	m.schalte = () => { if (m.offen) m.schliesse(); else m.oeffne(); };
 	m.schalteEin = () => { m.einsteigen = !m.einsteigen; zeige(); };
 	// Das gewählte Fahrzeug holen; danach schließt das Menü.
-	m.hole = () => { if (!m.offen) return; const art = m.wahl; m.schliesse(); beiWahl(art, m.einsteigen); };
+	m.hole = () => { if (!m.offen) return; const art = arten[m.wahl].art ?? m.wahl; m.schliesse(); beiWahl(art, m.einsteigen); };
 	// Auswahl verschieben (dx, dy = -1, 0, 1). Die Spaltenzahl ergibt sich aus der Anzeige (Handy hochkant: weniger Spalten).
 	m.bewege = (dx, dy) => {
 		const oben = karten[0].offsetTop, spalten = Math.max(1, karten.filter(k => k.offsetTop === oben).length);

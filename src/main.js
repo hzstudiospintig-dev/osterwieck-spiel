@@ -58,7 +58,7 @@ const autos = [];                   // alle Fahrzeuge: erst die festen (8 Autos,
 // Jedes Fahrzeug hat eine feste Kennung (a.id). Feste Fahrzeuge: 0 bis 8 (Kennung = Art). Geholte (Fahrzeug-Menü): ab 100, die vergibt der Gastgeber.
 const fzNachId = new Map();
 const fz = id => fzNachId.get(id) || null;
-const HELI_ART = FUHRPARK.length;   // „Art“ eines Fahrzeugs: 0 bis 7 = Auto aus FUHRPARK, 8 = Hubschrauber (immer die Nummer nach dem letzten Auto)
+const HELI_ART = FUHRPARK.length;   // „Art“ eines Fahrzeugs: 0 bis 7 = Auto aus FUHRPARK (5 = roter Golf, entfallen, Platz bleibt), 8 = Hubschrauber (immer die Nummer nach dem letzten Auto)
 const LETZTE_ART = MOTO_ART0 + MOTOS.length - 1; // Motorräder (Stark Varg grau/weiß) hängen hinter dem Hubschrauber: Art 9 und 10, keine festen Fahrzeuge in der Welt
 const ERSTE_SPAWN_ID = 100;
 // Grenzen für geholte Fahrzeuge: je Spieler, insgesamt, und nach so vielen Millisekunden ohne Insassen verschwinden sie
@@ -116,8 +116,8 @@ addEventListener('keydown', e => {
 	// Fahrzeug-Menü: V öffnet/schließt. Ist es offen, gehören Pfeile, Eingabe, Ziffern und Esc dem Menü.
 	if (e.code === 'KeyV' && !e.repeat && zustand === 'spiel') { pad.ruhe(); auswahl.schalte(); return; }
 	if (auswahl.offen && auswahl.taste(e.code)) { e.preventDefault(); return; }
-	// Tuning-Menü: auf der Tuning-Fläche öffnet T; offen gehören Pfeile, Eingabe und Esc dem Menü.
-	if (tuning.offen && tuning.taste(e.code)) { e.preventDefault(); return; }
+	// Tuning-Menü: auf der Tuning-Stelle in der Halle öffnet T; offen gehören Pfeile, Eingabe und Esc dem Menü.
+	if (tuning.offen && tuning.taste(e.code, e.shiftKey)) { e.preventDefault(); return; }
 	if (e.code === 'KeyT' && !e.repeat && aufTuning()) { pad.ruhe(); oeffneTuning(); return; }
 	if (!tasten.has(e.code) && e.code === 'KeyE') einAus();
 	if (!tasten.has(e.code) && e.code === 'KeyF') platzWechsel();
@@ -222,6 +222,8 @@ function bedieneController(dt, jetzt) {
 		if (pad.gedrueckt(KNOPF.RECHTS)) tuning.bewege(1, 0);
 		if (pad.gedrueckt(KNOPF.HOCH)) tuning.bewege(0, -1);
 		if (pad.gedrueckt(KNOPF.RUNTER)) tuning.bewege(0, 1);
+		if (pad.gedrueckt(KNOPF.LB)) tuning.wechsleTab(-1);
+		if (pad.gedrueckt(KNOPF.RB)) tuning.wechsleTab(1);
 		if (pad.gedrueckt(KNOPF.A) || pad.gedrueckt(KNOPF.B) || pad.gedrueckt(KNOPF.MENUE)) tuning.schliesse();
 		if (pad.rx || pad.ry) tuning.drehe(-pad.rx * dt * 2.6, pad.ry * dt * 1.6); // rechter Stick dreht die Vorschau
 		return;
@@ -347,9 +349,9 @@ async function starteWelt() {
 		tageszeit = new Tageszeit({ scene, camera, param: PARAM, handy: HANDY, stufe: () => STUFEN[stufe].name });
 		tageszeit.uebernimm(zeitVomGastgeber);
 	}
-	for (let i = 0; i <= HELI_ART; i++) baueFahrzeug(i, i); // die festen Fahrzeuge: Kennung = Art
+	for (let i = 0; i <= HELI_ART; i++) if (!FUHRPARK[i]?.entfallen) baueFahrzeug(i, i); // die festen Fahrzeuge: Kennung = Art (entfallene Autos, z. B. der rote Golf, bleiben weg; ihre Kennung bleibt frei)
 	platz = new Landeplatz(scene); platz.update(performance.now(), welt);
-	if (!GOOGLE) garage = new Garage(scene);
+	if (!GOOGLE) garage = new Garage(welt.sonder?.daten); // Tuning-Stelle in der Halle am Autohaus (Lage aus sonderbauten.json)
 	spuren = new Spuren(scene);
 	ich.figur = baueFigur(ich.look);
 	ich.figur.gruppe.add(baueSchatten(0.95, 0.95));
@@ -384,8 +386,8 @@ function richteWeltEin() {
 		const w = i * 2.4, r = 8 + i * 3, x = (welt.start?.x || 0) + Math.sin(w) * r, z = (welt.start?.z || 0) + Math.cos(w) * r, g = welt.boden(x, z, 0, 3000);
 		if (g) plaetze.push({ x, y: g.y, z });
 	}
-	// Die Tuning-Fläche bleibt frei: Stellplätze darauf fallen weg
-	if (garage) { const frei = plaetze.filter(p => !garage.drin(p.x, p.z, 3.5)); if (frei.length >= 8) plaetze = frei; }
+	// Die Tuning-Halle bleibt frei: Stellplätze darin und davor fallen weg
+	if (garage?.da) { const frei = plaetze.filter(p => !garage.inHalle(p.x, p.z, 3)); if (frei.length >= 8) plaetze = frei; }
 	for (const a of autos) if (a.spec?.ort) a.stelleHeim(welt); // Autos mit festem Stellplatz (Hof Rimbeck)
 	const pkws = autos.filter(a => !a.istHeli && !a.spec.ort);
 	for (let i = 0; i < pkws.length; i++) {
@@ -787,7 +789,7 @@ function sucheSpawnplatz(heli) {
 
 // Aus dem Fahrzeug-Menü: Fahrzeug dieser Art holen. einsteigen = gleich auf den Fahrersitz (nur wer zu Fuß ist).
 function holeFahrzeug(art, einsteigen = true) {
-	if (zustand !== 'spiel' || !Number.isInteger(art) || art < 0 || art > LETZTE_ART) return false;
+	if (zustand !== 'spiel' || !Number.isInteger(art) || art < 0 || art > LETZTE_ART || FUHRPARK[art]?.entfallen) return false;
 	const heli = art === HELI_ART, moto = art > HELI_ART, name = heli ? 'Hubschrauber' : moto ? MOTOS[art - MOTO_ART0].name : FUHRPARK[art].name;
 	if (!macheFrei(ich.id, true)) { kurzTipp('Deine ' + SPAWN.jeSpieler + ' geholten Fahrzeuge sind besetzt. Erst muss eins leer sein.', 3500); return false; }
 	const ort = sucheSpawnplatz(heli);
@@ -846,7 +848,8 @@ function fahrzeugBild(art) {
 
 const ANTRIEB_NAME = { front: 'Frontantrieb', heck: 'Heckantrieb', allrad: 'Allrad' };
 const auswahl = starteAuswahl({
-	arten: [...FUHRPARK.map(f => ({ name: f.name, unter: ANTRIEB_NAME[f.antrieb] + ' · 5 Plätze' })), { name: 'Hubschrauber', unter: 'fliegt · 4 Plätze' }, ...MOTOS.map(mo => ({ name: mo.name, unter: 'Elektro-Motocross · 1 Platz' }))],
+	// art = Nummer im Netz; entfallene Autos (roter Golf) stehen nicht im Menü, die übrigen behalten ihre Art
+	arten: [...FUHRPARK.map((f, art) => ({ art, f })).filter(e => !e.f.entfallen).map(({ art, f }) => ({ art, name: f.name, unter: ANTRIEB_NAME[f.antrieb] + ' · 5 Plätze' })), { art: HELI_ART, name: 'Hubschrauber', unter: 'fliegt · 4 Plätze' }, ...MOTOS.map((mo, i) => ({ art: MOTO_ART0 + i, name: mo.name, unter: 'Elektro-Motocross · 1 Platz' }))],
 	bild: fahrzeugBild,
 	beiWahl: (art, einsteigen) => holeFahrzeug(art, einsteigen),
 	beiOeffnen: () => { // Maus freigeben (zum Anklicken), Stand der eigenen Fahrzeuge zeigen
@@ -878,7 +881,7 @@ function empfangeStoss(m, von) {
 }
 
 // ---------- Tuning-Garage (fahrzeuge/tuning.js) ----------
-// Mit einem Auto langsam auf die leuchtende Fläche am Autohaus fahren: Das Menü geht auf. Jede Änderung gilt sofort
+// Mit einem Auto langsam in die Tuning-Halle am Autohaus auf die Tuning-Stelle (blau mit gelb-schwarzem Rand) fahren: Das Menü geht auf. Jede Änderung gilt sofort
 // für das gefahrene Auto, geht an den Gastgeber (der verteilt sie mit dem Weltstand) und wird als Vorlage gemerkt.
 const tuning = starteTuning({
 	scene,
@@ -888,16 +891,15 @@ const tuning = starteTuning({
 		if (!allein()) netz.sende({ t: 'tu', i: a.id, tu: t });
 	},
 });
-let tuningBereit = true;            // erst wieder von selbst öffnen, wenn das Auto die Fläche verlassen hat
-const aufTuning = () => { const a = fz(ich.imAuto); return !!(garage && a && !a.istHeli && !a.istMoto && ich.sitz === 0 && zustand === 'spiel' && garage.drin(a.pos.x, a.pos.z)); };
+let tuningBereit = true;            // erst wieder von selbst öffnen, wenn das Auto die Stelle verlassen hat
+const aufTuning = () => { const a = fz(ich.imAuto); return !!(garage?.da && a && !a.istHeli && !a.istMoto && ich.sitz === 0 && zustand === 'spiel' && garage.drin(a.pos.x, a.pos.z)); };
 function oeffneTuning() {
 	const a = fz(ich.imAuto); if (!a || auswahl.offen) return;
 	if (document.pointerLockElement) document.exitPointerLock?.();
-	tuning.oeffne(a.spec.name, a.tuning);
+	tuning.oeffne(a.spec.name, a.tuning, t => a.fahrwerte(t));
 }
 function pflegeTuning(jetzt) {
 	if (!garage) return;
-	garage.update(jetzt, welt);
 	if (!aufTuning()) { tuningBereit = true; if (tuning.offen) tuning.schliesse(); }
 	else if (tuningBereit && !tuning.offen && fz(ich.imAuto).fahrt < 4) { tuningBereit = false; oeffneTuning(); }
 }
@@ -928,11 +930,17 @@ function fuehreKamera(dt, jetzt) {
 	const cn = Math.cos(kam.neig);
 	kRicht.set(-Math.sin(kam.gier) * cn, Math.sin(kam.neig), -Math.cos(kam.gier) * cn);
 	// Sicht frei? Entlang der Linie zur Kamera prüfen, ob Gelände im Weg ist.
+	// In und vor der Tuning-Halle prüft sie alle 0,4 m (die Wand ist nur 30 cm dick und fiel durch die groben Vierteltakte), und unter der
+	// Hallendecke (3,9 m) bleibt die Kamera darunter.
 	let frei = soll;
-	for (const t of [0.25, 0.5, 0.75, 1]) {
-		const px = kZiel.x + kRicht.x * soll * t, py = kZiel.y + kRicht.y * soll * t, pz = kZiel.z + kRicht.z * soll * t;
+	const nahHalle = garage?.da && garage.inHalle(kZiel.x, kZiel.z, 8);
+	if (nahHalle && kRicht.y > 0.02 && garage.inHalle(kZiel.x, kZiel.z)) soll = Math.max(0.8, Math.min(soll, (3.4 - (kZiel.y - (a ? a.pos.y : ich.pos.y))) / kRicht.y));
+	frei = soll;
+	const schritte = nahHalle ? Math.max(4, Math.ceil(soll / 0.4)) : 4;
+	for (let k = 1; k <= schritte; k++) {
+		const t = k / schritte, px = kZiel.x + kRicht.x * soll * t, py = kZiel.y + kRicht.y * soll * t, pz = kZiel.z + kRicht.z * soll * t;
 		const g = grund.boden(px, pz, kZiel.y, 80);
-		if ((g && g.y > py - 0.35) || welt.sichtBlockiert?.(px, py, pz)) { frei = Math.max(0.6, soll * (t - 0.25)); break; }
+		if ((g && g.y > py - 0.35) || welt.sichtBlockiert?.(px, py, pz)) { frei = Math.max(0.6, soll * (t - 1 / schritte)); break; }
 	}
 	kam.abstand += (frei - kam.abstand) * Math.min(1, dt * (frei < kam.abstand ? 18 : 3));
 	camera.position.copy(kZiel).addScaledVector(kRicht, kam.abstand);
@@ -1039,7 +1047,7 @@ function vomMitspieler(id, m) {
 		setzeStand(s, m);
 		if (s.imAuto >= 0 && m.au && fz(s.imAuto).fahrer === id && lageOk(m.au)) fz(s.imAuto).setzeLage(m.au);
 	} else if (m.t === 'spawn') { // Fahrzeug holen: Der Mitspieler hat die freie Stelle bei sich gesucht, der Gastgeber vergibt die Kennung
-		const ok = Number.isInteger(m.k) && m.k >= 0 && m.k <= LETZTE_ART && Array.isArray(m.p) && m.p.length === 3 && m.p.every(Number.isFinite) && Number.isFinite(+m.r);
+		const ok = Number.isInteger(m.k) && m.k >= 0 && m.k <= LETZTE_ART && !FUHRPARK[m.k]?.entfallen && Array.isArray(m.p) && m.p.length === 3 && m.p.every(Number.isFinite) && Number.isFinite(+m.r);
 		if (!ok || !s.da || Math.hypot(m.p[0] - s.ziel.x, m.p[2] - s.ziel.z) > 80 || !macheFrei(id)) return;
 		const a = spawne(m.k, id, { x: m.p[0], y: m.p[1], z: m.p[2], r: +m.r }, m.tu);
 		if (m.e && !sitzVon(id)) a.plaetze[0] = id; // direkt einsteigen
@@ -1184,7 +1192,7 @@ function zeigeAn(jetzt) {
 		if (nah && !tipp) tipp = (nurText ? '' : (mitPad ? 'Y' : 'E') + ': einsteigen (') + nah.spec.name + (nah.fahrer ? ', als Mitfahrer' : '') + (nurText ? '' : ')');
 		// Kein Fahrzeug in Reichweite: freier Sitzplatz in der Nähe?
 		if (!nah) sitzNah = naechsterSitz();
-		if (!tipp && !nah && garage?.drin(ich.pos.x, ich.pos.z)) tipp = 'Tuning: mit einem Auto hineinfahren';
+		if (!tipp && !nah && garage?.inHalle(ich.pos.x, ich.pos.z, 3)) tipp = 'Tuning: mit einem Auto in die Halle fahren';
 		if (sitzNah && !tipp) tipp = nurText ? (SITZ_NAME[sitzNah.art] || 'Sitzplatz') : (mitPad ? 'Y' : 'E') + ': Hinsetzen';
 	}
 	touch.zeige({ drin: !!drin, nah: !!nah, lenkt: ich.sitz === 0, heli: !!drin?.istHeli, moto: !!drin?.istMoto, fahrerFrei: !!drin && !drin.plaetze[0], sitz: ich.bank ? 'sitzt' : sitzNah ? 'frei' : '' });

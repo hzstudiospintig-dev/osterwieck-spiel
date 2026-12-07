@@ -1,5 +1,5 @@
 // Das Motorrad: Stark Varg (Elektro-Motocross) in zwei Farben, Grau und Weiß. Gebaut aus einfachen Formen wie die Autos
-// (kein fremdes Modell, kein Markenlogo). Fahrtrichtung ist +Z, links ist +X.
+// (kein fremdes Modell, kein echtes Markenlogo; Plakette auf der Nummerntafel abgewandelt). Fahrtrichtung ist +Z, links ist +X.
 // Ein Moto ist ein Auto mit anderer Fahrphysik (class Moto extends Auto): Netz, Rammen, Einsteigen, Licht und Hupe laufen
 // über dieselbe Schnittstelle wie bei den Autos. Neu hier: Schräglage in Kurven und der Wheelie (Vorderrad hoch).
 // Art-Nummern im Netz und im Fahrzeug-Menü: Autos 0 … FUHRPARK.length − 1, Hubschrauber = FUHRPARK.length, Motorräder danach
@@ -33,7 +33,11 @@ export const LENKEN = {
 };
 
 // Wheelie: Winkel des Vorderrads über dem Boden θ (rad, 0 = beide Räder am Boden). Modell: θ'' = Heben − Schwerkraft − Dämpfung · θ'.
-// Heben = Gas · Tempofaktor + Gasstoß + Ziehen − Drücken − Bremse. Die Schwerkraft zieht das Vorderrad am stärksten am Boden
+// Heben = Gas · Tempofaktor + Gasstoß + Ziehen − Drücken − Bremse. SEIT 07.12.2026 (Ole): Gas allein hebt das Vorderrad nicht von selbst
+// hoch. Ein Gasstoß gibt nur einen kleinen, kurzen Ruck (wenige Grad, RUCK bis RUCK_BIS), danach sinkt das Rad zurück. Das Gas trägt
+// einen Wheelie erst, wenn der Fahrer aktiv zieht (Pfeil runter, S + Gas, Stick zurück, Knopf „Wheelie“) oder das Vorderrad schon
+// über GAS_AB Grad oben ist (z. B. nach einer Landung auf dem Hinterrad); dann gilt alles wie zuvor.
+// Die Schwerkraft zieht das Vorderrad am stärksten am Boden
 // herunter, im Bereich der Balance (um 52°) kaum noch; darüber kippt das Motorrad nach hinten (Schwerkraft schiebt weiter hoch).
 // Alle Beschleunigungen in rad/s², Winkel in Grad (werden unten umgerechnet).
 export const WHEELIE = {
@@ -42,11 +46,13 @@ export const WHEELIE = {
 	V_AUS: 25,           // m/s (≈ 90 km/h): ab hier wirkt Gas nur noch mit GAS_MIN
 	GAS_MIN: 0.3,        // kleinster Tempofaktor des Gases (bei hohem Tempo)
 	GAS_TRAEGE: 0.15,    // s: das Gas wirkt etwas verzögert aufs Heben (macht Tastatur-Tippen gutmütiger)
-	RUCK: 16,            // zusätzliches Heben bei einem Gas-Sprung (von wenig auf viel Gas), nur bei niedrigem bis mittlerem Tempo
+	RUCK: 12,            // kurzes Heben bei einem Gas-Sprung (von wenig auf viel Gas): nur ein kleiner Ruck, hebt das Vorderrad nur um ca. 2–3° (Ole 07.12.)
 	RUCK_TAU: 0.3,       // s: so schnell vergisst das Motorrad das frühere Gas (Gas-Sprung = jetziges Gas minus das gemittelte)
 	RUCK_V0: 14,         // m/s (≈ 50 km/h): bis hier wirkt der Gas-Sprung voll
 	RUCK_V1: 25,         // m/s (≈ 90 km/h): darüber wirkt er gar nicht mehr
-	RUCK_BIS: 18,        // Grad: nur wenn das Vorderrad (fast) unten ist, zählt der Gas-Sprung
+	RUCK_BIS: 4,         // Grad: bis hierher wirkt der Gas-Sprung (nimmt nach oben ab) – mehr als wenige Grad schafft Gas allein nicht
+	GAS_AB: 5,           // Grad: ab hier trägt das Gas das Vorderrad auch ohne Ziehen (voll bei GAS_AB + GAS_RAMPE); darunter nur beim Ziehen
+	GAS_RAMPE: 3,        // Grad: Übergang von „Gas hebt nicht“ zu „Gas hält den Wheelie“
 	ZUG: 7,              // Stick zurück bzw. Pfeil runter / S mit Gas: zieht das Vorderrad hoch
 	DRUCK: 9,            // Stick nach vorn bzw. Pfeil hoch: drückt es hinunter
 	BREMSE: 7,           // Bremse (Hinterradbremse zählt 0,8): holt das Vorderrad herunter
@@ -128,12 +134,12 @@ class Sammler {
 
 // Rad mit Stollenreifen: Reifen (jeder zweite Abschnitt ein Stollen), Felge, Nabe und Speichen. nah = fein, sonst grob.
 function baueRad(R, rimR, breite, nah) {
-	const s = new Sammler(), tube = (R - rimR) / 2, tub = nah ? 24 : 14;
+	const s = new Sammler(), tube = (R - rimR) / 2, tub = nah ? 32 : 14;
 	const torus = new THREE.TorusGeometry(R - tube, tube, nah ? 6 : 5, tub);
 	if (nah) { // Stollen: jeder zweite Abschnitt des Reifens wächst nach außen, dazwischen Rillen
 		const pos = torus.attributes.position, nor = torus.attributes.normal;
 		for (let j = 0; j <= 6; j++) for (let i = 0; i <= tub; i++) {
-			const k = j * (tub + 1) + i, d = i % 2 ? 0.013 : -0.004;
+			const k = j * (tub + 1) + i, schulter = j === 1 || j === 5, d = (i + (schulter ? 1 : 0)) % 2 ? (schulter ? 0.02 : 0.024) : -0.006; // Schachbrett-Stollen: Mitte und Schulter versetzt (nach Foto der Stark Varg)
 			pos.setXYZ(k, pos.getX(k) + nor.getX(k) * d, pos.getY(k) + nor.getY(k) * d, pos.getZ(k) + nor.getZ(k) * d);
 		}
 	}
@@ -141,7 +147,8 @@ function baueRad(R, rimR, breite, nah) {
 	s.walze('metall', rimR + 0.004, breite * 0.78, 0, 0, 0, nah ? 18 : 10, true);
 	if (nah) {
 		s.walze('metall', 0.034, 0.1, 0, 0, 0, 8);
-		for (const w of [0, Math.PI / 3, 2 * Math.PI / 3]) s.kiste('metall', 0.008, rimR * 2 - 0.02, 0.008, 0, 0, 0, w, 0, 0);
+		// Speichenrad: 36 dünne Speichen (18 Durchmesser, abwechselnd links/rechts versetzt wie die Speichenflansche), Bremsscheibe am Hinterrad kommt vom Aufrufer
+		for (let i = 0; i < 18; i++) s.kiste('metall', 0.004, rimR * 2 - 0.03, 0.004, i % 2 ? 0.022 : -0.022, 0, 0, i / 18 * Math.PI, 0, 0);
 	} else s.walze('metall', rimR * 0.5, breite * 0.5, 0, 0, 0, 6);
 	return s;
 }
@@ -150,7 +157,7 @@ function baueRad(R, rimR, breite, nah) {
 export function baueMotoModell(spec) {
 	if (!lager) {
 		lager = {
-			schwarz: matte(0x16171a, 0.65, 0.2), gummi: matte(0x0b0b0c, 0.95), metall: matte(0x8d9298, 0.4, 0.8), feder: matte(0xd9730d, 0.5, 0.3),
+			schwarz: matte(0x16171a, 0.65, 0.2), gummi: matte(0x0b0b0c, 0.95), metall: matte(0xb9bfc5, 0.35, 0.45), feder: matte(0xd9730d, 0.5, 0.3),
 			sitz: matte(0x101113, 0.9), gold: matte(0xb08a2e, 0.35, 0.8),
 		};
 	}
@@ -166,7 +173,7 @@ export function baueMotoModell(spec) {
 		nah.rohr('schwarz', x, [K.z, K.y - 0.02], [-0.1, 0.9], 0.022).rohr('schwarz', x, [-0.1, 0.9], [-0.3, 0.5], 0.022); // Hauptrohr
 		nah.rohr('schwarz', x, [-0.1, 0.9], [-0.62, 0.88], 0.016);                                                         // Heckrahmen
 		nah.rohr('schwarz', x, [K.z - 0.03, K.y - 0.1], [0.16, 0.42], 0.02).rohr('schwarz', x, [0.16, 0.42], [-0.22, 0.34], 0.02); // Unterzug
-		nah.rohr('schwarz', s * 0.088, [-0.3, 0.47], [AH.z, AH.y], 0.024);                                                 // Schwinge
+		nah.rohr('metall', s * 0.098, [-0.3, 0.47], [AH.z, AH.y], 0.034, 8);                                               // Schwinge (Alu, kräftig)
 		nah.kiste('metall', 0.07, 0.02, 0.11, s * 0.235, 0.385, -0.02);                                                     // Fußraste
 		nah.kiste('schwarz', 0.17, 0.02, 0.03, s * 0.15, 0.39, -0.04);                                                      // Rastenhalter
 		fern.rohr('schwarz', x, [K.z, K.y - 0.02], [-0.3, 0.5], 0.03, 4).rohr('schwarz', x, [-0.1, 0.9], [-0.62, 0.88], 0.02, 4).rohr('schwarz', s * 0.088, [-0.3, 0.47], [AH.z, AH.y], 0.028, 4);
@@ -174,7 +181,7 @@ export function baueMotoModell(spec) {
 	nah.kiste('schwarz', 0.2, 0.025, 0.06, 0, 0.465, -0.58);                                                                // Quertraverse der Schwinge
 	// Akku (der große schwarze Block im Rahmen) mit Deckel in Wagenfarbe, Motor mit Endkappen, Unterfahrschutz
 	nah.kiste('schwarz', 0.22, 0.46, 0.5, 0, 0.62, 0.06).kiste('metall', 0.2, 0.02, 0.5, 0, 0.39, 0.06);
-	nah.walze('schwarz', 0.1, 0.26, 0, 0.44, -0.24, 12).walze('metall', 0.062, 0.3, 0, 0.44, -0.24, 8);
+	nah.walze('schwarz', 0.1, 0.26, 0, 0.44, -0.24, 12).walze('metall', 0.105, 0.31, 0, 0.44, -0.2, 16);
 	nah.kiste('metall', 0.16, 0.014, 0.58, 0, 0.25, 0.0, 0.05);
 	fern.kiste('schwarz', 0.22, 0.46, 0.5, 0, 0.62, 0.06).walze('schwarz', 0.1, 0.26, 0, 0.44, -0.24, 6);
 	// Federbein (Feder orange, Dämpfer schwarz) vom Heck zur Schwinge
@@ -188,20 +195,20 @@ export function baueMotoModell(spec) {
 	}
 	const deckel = profilKoerper([{ z: 0.36, y: 1.03 }, { z: 0.1, y: 1.07 }, { z: -0.12, y: 1.0 }, { z: -0.12, y: 0.9 }, { z: 0.3, y: 0.98 }], 0.2, null, 0.012).geometry;
 	nah.form('lack', deckel); fern.form('lack', deckel);
-	const heck = profilKoerper([{ z: -0.5, y: 0.97 }, { z: -0.78, y: 0.92 }, { z: -0.93, y: 0.82 }, { z: -0.93, y: 0.78 }, { z: -0.7, y: 0.86 }, { z: -0.45, y: 0.9 }], 0.16, null, 0.01).geometry;
+	const heck = profilKoerper([{ z: -0.5, y: 0.97 }, { z: -0.78, y: 0.99 }, { z: -0.97, y: 1.03 }, { z: -0.97, y: 0.99 }, { z: -0.78, y: 0.9 }, { z: -0.45, y: 0.88 }], 0.14, null, 0.008).geometry; // Heck steigt nach hinten an (Foto)
 	nah.form('lack', heck); fern.form('lack', heck);
 	// Sitzbank: lang, schmal, schwarz
 	const sitz = profilKoerper([{ z: 0.32, y: 0.98 }, { z: 0.2, y: 1.0 }, { z: -0.45, y: 0.97 }, { z: -0.6, y: 0.95 }, { z: -0.6, y: 0.88 }, { z: -0.3, y: 0.88 }, { z: 0.1, y: 0.9 }], 0.27, null, 0.03).geometry;
 	nah.form('sitz', sitz); fern.form('sitz', sitz);
 	// Kennzeichenhalter: Spritzschutz hinten, Halter und Rücklicht
-	nah.rohr('schwarz', 0, [-0.8, 0.82], [-0.9, 0.7], 0.012, 5).kiste('schwarz', 0.3, 0.1, 0.012, 0, 0.745, -0.915, -0.18);
+	nah.rohr('schwarz', 0, [-0.8, 0.9], [-0.97, 0.84], 0.012, 5).kiste('schwarz', 0.3, 0.1, 0.012, 0, 0.84, -0.985, -0.18);
 	// Skid-Teile des Hecks: Griff
 	nah.rohr('schwarz', 0, [-0.35, 0.93], [-0.5, 0.95], 0.014, 5);
 
 	// ----- lenkbarer Teil (Gabel, Lenker, Schutzblech, Nummerntafel, Scheinwerfer), in Wagen-Koordinaten gebaut -----
 	for (const s of [-1, 1]) {
 		const x = s * 0.1;
-		vorn.rohr('gold', x, gabelPunkt(0.2), gabelPunkt(0.46), 0.021, 6).rohr('metall', x, gabelPunkt(0.4), gabelPunkt(0.805), 0.017, 6);
+		vorn.rohr('gold', x, gabelPunkt(0.2), gabelPunkt(0.5), 0.022, 8).rohr('schwarz', x, gabelPunkt(0.45), gabelPunkt(0.805), 0.019, 8);
 		vorn.rohr('schwarz', x, gabelPunkt(-0.12), gabelPunkt(0.22), 0.02, 5);
 		vorn.kiste('schwarz', 0.04, 0.12, 0.07, s * 0.115, AV.y, AV.z); // Achsaufnahme
 		// Bremssattel
@@ -227,11 +234,22 @@ export function baueMotoModell(spec) {
 	nah.liste.lack.pop();
 	const lackVorn = new Sammler();
 	lackVorn.form('lack', bogen, 0, AV.y, AV.z, -0.08, 0, 0);
+	lackVorn.kiste('lack', 0.13, 0.012, 0.34, 0, AV.y + 0.375, AV.z + 0.3, -0.42); // lange Nase des Schutzblechs (Foto: ragt nach vorn und oben)
 	const tafelRx = -GABEL_WINKEL, tafelP = gabelPunkt(0.2);
 	lackVorn.kiste('lack', 0.24, 0.22, 0.014, 0, tafelP[1] + 0.02, tafelP[0] + 0.1, tafelRx);
 	lackVorn.kiste('lack', 0.1, 0.012, 0.3, 0, K.y + 0.11, K.z - 0.12, 0.35);
+	// Plakette auf der Nummerntafel (grafisch, kein Schriftzug, kein echtes Markenzeichen): dunkle Raute mit silbernem Querbalken
+	// und einer kleinen Spitze nach oben – GTA-Stil. Liegt flach auf der Tafel (gleiche Neigung), ein Gitter mehr gibt es nicht
+	// (Material schwarz bzw. metall, im lenkbaren Teil).
+	{
+		const nz = Math.cos(GABEL_WINKEL), ny = Math.sin(GABEL_WINKEL), cy = tafelP[1] + 0.02 + ny * 0.0085, cz = tafelP[0] + 0.1 + nz * 0.0085;
+		vorn.kiste('schwarz', 0.07, 0.07, 0.003, 0, cy, cz, tafelRx, 0, Math.PI / 4);
+		vorn.kiste('metall', 0.062, 0.012, 0.0035, 0, cy + ny * 0.0005 - nz * 0.0, cz + nz * 0.0005, tafelRx, 0, 0);
+		vorn.kiste('metall', 0.012, 0.03, 0.0035, 0, cy + 0.012 * nz, cz - 0.012 * ny + nz * 0.0005, tafelRx, 0, 0);
+	}
 	const lackVornFern = new Sammler();
 	lackVornFern.form('lack', blech, 0, AV.y, AV.z, -0.08, 0, 0);
+	lackVornFern.kiste('lack', 0.13, 0.012, 0.34, 0, AV.y + 0.375, AV.z + 0.3, -0.42);
 	lackVornFern.kiste('lack', 0.24, 0.22, 0.014, 0, tafelP[1] + 0.02, tafelP[0] + 0.1, tafelRx);
 
 	// ----- Leuchten und Kennzeichen (eigene Materialien je Moto) -----
@@ -264,9 +282,9 @@ export function baueMotoModell(spec) {
 	{ const p = new THREE.Vector3(0, AV.y, AV.z).applyMatrix4(zuLenk); radV.position.copy(p); lenkKern.add(radV); }
 	radH.position.set(0, AH.y, AH.z); nahG.add(radH);
 	// Rücklicht, Kennzeichen
-	const rueckLicht = mesh(rueck, rot, true); rueckLicht.position.set(0, 0.8, -0.93); nahG.add(rueckLicht);
+	const rueckLicht = mesh(rueck, rot, true); rueckLicht.position.set(0, 0.975, -0.985); nahG.add(rueckLicht);
 	const kzFlaeche = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.066), kzMat);
-	kzFlaeche.position.set(0, 0.746, -0.924); kzFlaeche.rotation.set(-0.18, Math.PI, 0); kzFlaeche.userData.keinSchatten = true; nahG.add(kzFlaeche);
+	kzFlaeche.position.set(0, 0.84, -0.99); kzFlaeche.rotation.set(-0.18, Math.PI, 0); kzFlaeche.userData.keinSchatten = true; nahG.add(kzFlaeche);
 
 	// Fernmodell: Lack, alles Dunkle in einem Gitter, die Leuchten; Räder stehen
 	const dunkelF = new Sammler();
@@ -280,7 +298,7 @@ export function baueMotoModell(spec) {
 	}
 	const lackF = new Sammler(); for (const g of fern.liste.lack || []) (lackF.liste.lack ||= []).push(g); for (const g of lackVornFern.liste.lack || []) (lackF.liste.lack ||= []).push(g);
 	fernG.add(mesh(lackF.fertig('lack'), lackMat), mesh(dunkelF.fertig('schwarz'), lager.schwarz, true));
-	fernG.add(mesh(new THREE.BoxGeometry(0.15, 0.08, 0.05), weiss, true).translateY(1.03).translateZ(0.48), mesh(rueck, rot, true).translateY(0.8).translateZ(-0.93));
+	fernG.add(mesh(new THREE.BoxGeometry(0.15, 0.08, 0.05), weiss, true).translateY(1.03).translateZ(0.48), mesh(rueck, rot, true).translateY(0.975).translateZ(-0.985));
 
 	stufen.addLevel(nahG, 0); stufen.addLevel(fernG, DETAIL_WEITE, 0.08);
 	gruppe.add(stufen);
@@ -392,7 +410,8 @@ export class Moto extends Auto {
 			this.gasM += (gas - this.gasM) * Math.min(1, h / W.RUCK_TAU);
 			const sprung = Math.max(0, gas - this.gasM) * sfR * klemme(1 - wh / (W.RUCK_BIS * RAD), 0, 1);
 			const bremsWirkung = Math.max(brems, hinten * 0.8, eingabe.stopp ? 1 : 0);
-			const heben = W.GAS_HEBT * (0.6 + 0.4 * zugF) * this.gasT * sf + W.RUCK * sprung + W.ZUG * zug * (0.3 + 0.7 * gas) - W.DRUCK * druck - W.BREMSE * bremsWirkung;
+			const gasTraegt = Math.max(zug, klemme((wh / RAD - W.GAS_AB) / W.GAS_RAMPE, 0, 1));   // ohne Ziehen und unter GAS_AB: Gas hebt nicht
+			const heben = W.GAS_HEBT * (0.6 + 0.4 * zugF) * this.gasT * sf * gasTraegt + W.RUCK * sprung + W.ZUG * zug * (0.3 + 0.7 * gas) - W.DRUCK * druck - W.BREMSE * bremsWirkung;
 			whv += (heben - schwerkraft(wh) - W.DAEMPF * whv) * h;
 			wh += whv * h;
 			if (wh < 0) { // Vorderrad setzt auf: hart, wenn es schnell herunterkommt

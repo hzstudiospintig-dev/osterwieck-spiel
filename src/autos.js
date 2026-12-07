@@ -1,10 +1,10 @@
-// Die Fahrzeuge: acht Pkw nach der Wunschliste (04./05.12.2026), ohne Markenlogos, im Code gebaut.
+// Die Fahrzeuge: acht Pkw nach der Wunschliste (04./05.12.2026), ohne echte Markenlogos (abgewandelte Embleme, embleme.js), im Code gebaut.
 // Die Formen stehen in fahrzeuge/modelle.js, der Baukasten in fahrzeuge/karosserie.js. Fahrtrichtung ist +Z.
 // Hier: Fuhrpark, Kennzeichen, Fahrzeuglicht und das Fahrverhalten.
 import * as THREE from 'three';
 import { baueKarosserie, setzeSpiegelung, tuneKarosserie, raeumeTuning } from './fahrzeuge/karosserie.js';
 import { MODELLE } from './fahrzeuge/modelle.js';
-import { pruefeTuning, tuningWerte } from './fahrzeuge/tuning.js';
+import { pruefeTuning, tuningWerte, wirkung } from './fahrzeuge/tuning.js';
 import { setzeUntergrund, startUntergrund, startSenkrecht, senkrecht, feder, rauheit } from './fahrzeuge/untergrund.js';
 
 // Die acht Autos im Spiel: Modell, Lackfarbe, Kennzeichen (HZ = Landkreis Harz). Die Reihenfolge ist bei allen
@@ -23,12 +23,14 @@ const HOF_RIMBECK = [
 ];
 const GOLF_TECHNIK = { motor: '1.4 TSI, 110 kW (150 PS), Frontantrieb, 6-Gang', kw: 110, kg: 1270, vmax: 216, null100: 8.2, cwA: 0.61 };
 export const FUHRPARK = [
-	{ modell: 'golf7', typ: 'kompakt', farbe: 0x666b72, metallic: true, name: 'Golf 7 R-Line grau', kz: 'HZ OW 101', antrieb: 'front', fahr: { traege: 0.95 }, technik: GOLF_TECHNIK },
+	{ modell: 'golf7', typ: 'kompakt', farbe: 0x75726e, metallic: true, name: 'Golf 7 R-Line grau', kz: 'HZ OW 101', antrieb: 'front', fahr: { traege: 0.95 }, technik: GOLF_TECHNIK },
 	{ modell: 'leonst', typ: 'kombi', farbe: 0xe8e9ea, metallic: false, name: 'Leon ST weiß', kz: 'HZ OW 102', antrieb: 'front', fahr: { traege: 1.05 }, technik: { motor: '1.5 TSI FR, 110 kW (150 PS), Frontantrieb, 6-Gang', kw: 110, kg: 1316, vmax: 215, null100: 8.3, cwA: 0.64 } },
 	{ modell: 'e90', typ: 'limousine', farbe: 0x0b0c0e, metallic: true, name: '3er E90 schwarz', kz: 'HZ OW 103', antrieb: 'heck', fahr: {}, technik: { motor: '320d, 135 kW (184 PS), Heckantrieb, 6-Gang', kw: 135, kg: 1505, vmax: 235, null100: 7.5, cwA: 0.57 } },
 	{ modell: 'passatb7', typ: 'kombi', farbe: 0x0e0f11, metallic: true, name: 'Passat Variant schwarz', kz: 'HZ OW 104', antrieb: 'front', fahr: { traege: 1.2 }, technik: { motor: '2.0 TDI, 103 kW (140 PS), Frontantrieb, 6-Gang', kw: 103, kg: 1571, vmax: 210, null100: 10.0, cwA: 0.68 } },
-	{ modell: 'a4allroad', typ: 'kombi', farbe: 0x7e858a, metallic: false, name: 'A4 Allroad nardograu', kz: 'HZ OW 105', antrieb: 'allrad', fahr: {}, technik: { motor: '45 TFSI quattro, 195 kW (265 PS), Allrad, 7-Gang S tronic', kw: 195, kg: 1725, vmax: 250, abgeregelt: true, null100: 6.0, cwA: 0.75 } },
-	{ modell: 'golf7', typ: 'kompakt', farbe: 0xa81c17, metallic: false, name: 'Golf 7 R-Line rot', kz: 'HZ OW 106', antrieb: 'front', fahr: { traege: 0.95 }, technik: GOLF_TECHNIK },
+	{ modell: 'a4allroad', typ: 'kombi', farbe: 0x66696b, metallic: true, name: 'A4 Allroad nardograu', kz: 'HZ OW 105', antrieb: 'allrad', fahr: {}, technik: { motor: '45 TFSI quattro, 195 kW (265 PS), Allrad, 7-Gang S tronic', kw: 195, kg: 1725, vmax: 250, abgeregelt: true, null100: 6.0, cwA: 0.75 } },
+	// Nr 6 (roter Golf) ist seit 07.12.2026 aus Spiel und Fahrzeug-Menü genommen (entfallen: true). Der Platz bleibt in der Liste,
+	// damit Citigo/Golf 8/Hubschrauber/Motorräder ihre Kennung (= Art) im Netz behalten. Nie löschen oder umsortieren.
+	{ modell: 'golf7', typ: 'kompakt', farbe: 0xa81c17, metallic: false, name: 'Golf 7 R-Line rot', kz: 'HZ OW 106', antrieb: 'front', fahr: { traege: 0.95 }, technik: GOLF_TECHNIK, entfallen: true },
 	// Hof Rimbeck (05.12.2026): zwei weiße Autos, stehen fest auf dem Hof. Datenblatt-Werte aus dem Gedächtnis (nicht nachgeschlagen).
 	{ modell: 'citigo', typ: 'kleinstwagen', farbe: 0xeeefee, metallic: false, name: 'Citigo weiß', kz: 'HZ OW 107', antrieb: 'front', fahr: { traege: 0.85 }, ort: HOF_RIMBECK[0],
 		technik: { motor: '1.0 MPI, 44 kW (60 PS), Frontantrieb, 5-Gang', kw: 44, kg: 929, vmax: 160, null100: 14.4, cwA: 0.66 } },
@@ -61,7 +63,7 @@ export function stimmeAb(T, zug) {
 	const zeit = a => { let u = 0, t = 0; while (u < 100 / 3.6 && t < 40) { u += (Math.min(a, leistung / Math.max(u, 0.5)) - ROLL - luft * u * u) * 0.004; t += 0.004; } return t; };
 	let a = 1.5, b = zug;
 	for (let i = 0; i < 24; i++) { const mitte = (a + b) / 2; if (zeit(mitte) > T.null100) a = mitte; else b = mitte; }
-	return { leistung, luft, anfahr: (a + b) / 2, vEnde, masse: m };
+	return { leistung, luft, anfahr: (a + b) / 2, vEnde, masse: m, null100: zeit((a + b) / 2) }; // null100 = gerechnete Zeit 0–100 km/h (für die Anzeige im Tuning)
 }
 
 function kzBild(text) {
@@ -172,6 +174,8 @@ export class Auto {
 		this.pos = new THREE.Vector3();
 		this.fahr = { ...ANTRIEB[this.spec.antrieb || 'front'], ...this.spec.fahr };
 		Object.assign(this.fahr, stimmeAb(this.spec.technik, this.fahr.zug)); // echte Fahrleistung: leistung, luft, anfahr, vEnde, masse
+		this.fahrSerie = { ...this.fahr };                         // Werte ab Werk (Tuning rechnet immer von hier aus)
+		this.tw = { grip: 1, brems: 1, wank: 1, nick: 1 };        // Tuning-Wirkung auf Seitenhalt, Bremse, Wanken und Nicken (fahrzeuge/tuning.js, wirkung)
 		// Fürs Rammen: Rechteck in der Draufsicht (halbe Länge/Breite), Masse und Trägheit beim Drehen
 		const L = this.modell.laenge, B = this.modell.breite;
 		this.kasten = { hl: L / 2 - 0.03, hb: B / 2, vz: 0 };
@@ -267,7 +271,7 @@ export class Auto {
 		// In kleinen Schritten rechnen (höchstens 8 ms), damit die Reifenkräfte nicht aufschwingen
 		const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n;
 		let axS = 0, ayS = 0, alV = 0, alH = 0, nutz = 0;
-		const luft = this.luft, kont = luft ? 0 : 1, gV = this.gripV * kont, gH = this.gripH * kont, zugF = this.zugF, bremsF = this.bremsF * kont, rollF = this.rollF;
+		const tw = this.tw, luft = this.luft, kont = luft ? 0 : 1, gV = this.gripV * kont * tw.grip, gH = this.gripH * kont * tw.grip, zugF = this.zugF, bremsF = this.bremsF * kont * tw.brems, rollF = this.rollF;
 		for (let i = 0; i < n; i++) {
 			if (luft) { psi += r * h; const s = Math.sin(psi), c = Math.cos(psi); nx += (s * u + c * v) * h; nz += (c * u - s * v) * h; u -= Math.sign(u) * Math.min(Math.abs(u), F.luft * u * u * h); continue; } // in der Luft: keine Reifenkräfte
 			// Längs: Gas und Bremse wie in GTA – Bremse im Stand fährt rückwärts, Gas beim Rückwärtsrollen bremst
@@ -359,8 +363,8 @@ export class Auto {
 			this.wank += (0 - this.wank) * Math.min(1, dt);
 		} else {
 			// Gelände plus Fahrdynamik: beim Gasgeben hebt sich die Nase, in der Kurve neigt sich der Aufbau nach außen
-			const zielNick = bodenNick + klemme(this.ax * 0.004, -0.045, 0.035);
-			const zielWank = bodenWank + klemme(this.ay * 0.006, -0.06, 0.06);
+			const zielNick = bodenNick + klemme(this.ax * 0.004 * this.tw.nick, -0.045, 0.035);
+			const zielWank = bodenWank + klemme(this.ay * 0.006 * this.tw.wank, -0.06, 0.06);
 			this.nick += (THREE.MathUtils.clamp(zielNick, -0.5, 0.5) - this.nick) * Math.min(1, dt * 6);
 			this.wank += (THREE.MathUtils.clamp(zielWank, -0.4, 0.4) - this.wank) * Math.min(1, dt * 6);
 		}
@@ -551,12 +555,30 @@ export class Auto {
 	}
 
 	// ---------- Tuning ----------
+	// Fahrwerte für ein Tuning t (null = Serie): gerechnete Leistung und Zugkraft plus Anzeigewerte. Nur für Autos mit Datenblatt.
+	// Gleiche Rechnung wie im Konstruktor, aber mit dem verbesserten Datenblatt: mehr Leistung (kw), kürzere 0–100-Zeit, Höchsttempo,
+	// Zugkraft-Grenze (zug) und die Faktoren für Seitenhalt, Bremse, Wanken und Nicken (wirkung in tuning.js).
+	fahrwerte(t) {
+		const T = this.spec.technik; if (!T) return null;
+		const k = wirkung(t), T2 = { ...T, kw: T.kw * k.kw, vmax: T.abgeregelt ? T.vmax : T.vmax * k.vmax, null100: T.null100 * k.null100 };
+		const e = stimmeAb(T2, this.fahrSerie.zug * k.zug);
+		// Bremsweg aus 100 km/h auf Asphalt (Bremse 11 m/s² mal Faktor, dazu Rollen, Motorbremse 0,7 und Luft), in 10-ms-Schritten
+		let u = 100 / 3.6, weg = 0; while (u > 0.05 && weg < 400) { u -= (11 * k.brems + ROLL + 0.7 + e.luft * u * u) * 0.01; weg += u * 0.01; }
+		return { k, e, zug: this.fahrSerie.zug * k.zug, ps: T2.kw * 1.3596, null100: e.null100, vmax: Math.round((T.abgeregelt ? T.vmax : T2.vmax) * 10) / 10, brems: weg, grip: 0.92 * k.grip };
+	}
+	rechneTuning(t) {
+		const f = this.fahrwerte(t); if (!f) return;
+		Object.assign(this.fahr, this.fahrSerie, f.e, { zug: f.zug });
+		this.masse = this.fahr.masse; // Masse ändert sich durch Tuning nicht
+		this.tw = { grip: f.k.grip, brems: f.k.brems, wank: f.k.wank, nick: f.k.nick };
+	}
 	// roh = Tuning-Daten (tuning.js) aus Menü, Netz oder Vorlage; wird geprüft. Rückgabe true = es hat sich etwas geändert.
 	setzeTuning(roh) {
 		const t = pruefeTuning(roh), text = t ? JSON.stringify(t) : '';
 		if (text === this.tuningText) return false;
 		this.tuning = t; this.tuningText = text;
 		tuneKarosserie(this.modell, tuningWerte(t));
+		this.rechneTuning(t);
 		const kz = t?.k || this.serienKz;
 		if (kz !== this.spec.kz) {
 			this.spec = { ...this.spec, kz };

@@ -1,4 +1,4 @@
-// Baukasten für die feinen Automodelle. Alles entsteht im Code (keine fremden Modelldateien, keine Markenlogos).
+// Baukasten für die feinen Automodelle. Alles entsteht im Code (keine fremden Modelldateien, keine echten Markenlogos – nur abgewandelte Embleme im GTA-Stil, siehe embleme.js).
 // Ein Modell (modelle.js) beschreibt das Auto in echten Maßen: Seitenlinie oben/unten, Schulterlinie, Breite von oben
 // gesehen, Fenster, dazu die Einzelteile (Leuchten, Grill, Fugen …). Maß „s“ = Abstand von der vorderen Stoßstange
 // nach hinten in Metern, „y“ = Höhe über der Straße, „x“ = Abstand von der Wagenmitte (links positiv).
@@ -6,6 +6,7 @@
 // Flächen auf die Hülle gelegt: Ein Strahl von außen sucht die Stelle auf der Oberfläche.
 import * as THREE from 'three';
 import { baueSchatten } from '../figur.js';
+import { zeichneEmblem, EMBLEM_VERSATZ } from './embleme.js';
 
 export const FARBE = {
 	plastik: 0x17181a, glanz: 0x070809, dunkelgrau: 0x2c2f33, grau: 0x5a5e63, silber: 0xaeb3b9, chrom: 0xe3e6ea,
@@ -94,8 +95,8 @@ class Sammler {
 // ---------- Rad: Reifen und Felge in einem Gitter (Achse = x, Außenseite = +x) ----------
 // fein = Nahmodell: runder, Reifenflanke mit Ring, polierter Felgenrand, schräge Speichenflanken, Radschrauben.
 // Sonst das sparsame Rad fürs Fernmodell (wenige Ecken, Speichen nur als Fläche).
-function baueRad(M, fein = true) {
-	const S = new Sammler(), R = M.radR, b = M.reifenBreite ?? 0.225, F = M.felge;
+function baueRad(M, fein = true, felge = M.felge) {
+	const S = new Sammler(), R = M.radR, b = M.reifenBreite ?? 0.225, F = felge; // felge: Standard = Serienfelge des Modells, fürs Tuning eine abgewandelte
 	const rf = F.zoll * 0.0127 + 0.006, N = fein ? 24 : 10;
 	const pkt = (r, x, a) => [x, r * Math.cos(a), r * Math.sin(a)];
 	// Drehkörper aus einem Profil [[Radius, x], …]
@@ -348,6 +349,12 @@ function berechne(M) {
 				if (a && b && c && d) zielS.flaeche(a.p, b.p, c.p, d.p, a.n, b.n, c.n, d.n, !mitte);
 			}
 		},
+		// Abgewandeltes Markenemblem (embleme.js) mittig auf Grill bzw. Heck, nur im Nahmodell (Sammler nurNah, kein eigener Zeichenaufruf).
+		// Gibt false zurück, wenn es die Marke nicht gibt oder die Hülle an der Stelle nicht getroffen wird.
+		emblem(marke, y, hinten = false, mass = 1) {
+			const c = strahlVon({ x: 0, y0: y, y1: y }, hinten), t = treffer(c.ox, y, c.oz, c.dx, c.dz, EMBLEM_VERSATZ);
+			return !!t && zeichneEmblem(marke, t.p, t.n, nurNah, mass);
+		},
 		// Runde Fläche (Nebelleuchte, Auspuff, Plakette): m = {x | s, y, r}
 		kreis(mat, farbe, m, o = {}) {
 			const n = o.n ?? 8, sp2 = [];
@@ -550,7 +557,7 @@ function berechne(M) {
 	let dreieckeFern = fLack.dreiecke + rest.dreiecke;
 	for (const key of ['lichtV', 'lichtH']) if (gem[key].dreiecke) { fern[key] = nurNah[key].dreiecke ? gem[key].fertig() : geo[key]; dreieckeFern += gem[key].dreiecke; }
 	zielGeo.dispose(); ziel.material.dispose();
-	return { geo, fern, rad: rad.fertig(), sitze, dreiecke, dreieckeFern, zVorn: Z(achsen[0]), zHinten: Z(achsen[1]), fO };
+	return { geo, fern, rad: rad.fertig(), sitze, dreiecke, dreieckeFern, zVorn: Z(achsen[0]), zHinten: Z(achsen[1]), fO, fU };
 }
 
 // ---------- Materialien ----------
@@ -619,6 +626,7 @@ export function baueKarosserie(M, o) {
 		const m = new THREE.Mesh(G.geo[key], mats[key]);
 		if (key !== 'lack' && key !== 'glas') m.userData.keinSchatten = true; // die Hülle wirft den Schatten, Aufsätze nicht nötig
 		if (key === 'glas') m.renderOrder = 2;
+		m.name = 'aufbau_' + key; // benannte Teile erleichtern das Tuning (Lack, Glas, Zierteile, Leuchten, Kennzeichen)
 		nah.add(m); aufbau[key] = m;
 	}
 	// Räder. Vorderräder sitzen in einer Lenkgruppe. Sie werfen keinen eigenen Schatten (der Aufbau deckt sie ab).
@@ -626,6 +634,8 @@ export function baueKarosserie(M, o) {
 	for (const [z, vorn] of [[G.zVorn, true], [G.zHinten, false]]) for (const seite of [1, -1]) {
 		const lenk = new THREE.Group(); lenk.position.set(seite * M.spur, M.radR, z);
 		const rad = new THREE.Group(), netz = new THREE.Mesh(G.rad, T.rad);
+		const pos = (vorn ? 'v' : 'h') + (seite > 0 ? 'l' : 'r'); // Rad vorn/hinten links/rechts
+		lenk.name = 'radlenkung_' + pos; rad.name = 'rad_' + pos; netz.name = 'felge_reifen_' + pos; // Felge und Reifen sind ein Gitter (Felgenfarbe = Materialfarbe, siehe tuneKarosserie)
 		if (seite < 0) netz.rotation.y = Math.PI;
 		netz.userData.keinSchatten = true;
 		rad.add(netz); radNetze.push(netz); lenk.add(rad); nah.add(lenk); raeder.push(rad); if (vorn) vorderraeder.push(lenk);
@@ -635,8 +645,9 @@ export function baueKarosserie(M, o) {
 		if (!G.fern[key]) continue;
 		const m = new THREE.Mesh(G.fern[key], mat);
 		if (key !== 'lack') m.userData.keinSchatten = true;
-		fern.add(m); aufbau['fern_' + key] = m;
+		m.name = 'fern_' + key; fern.add(m); aufbau['fern_' + key] = m;
 	}
+	nah.name = 'stufe_nah'; fern.name = 'stufe_fern'; stufen.name = 'detailstufen'; gruppe.name = 'auto_' + M.name;
 	stufen.addLevel(nah, 0); stufen.addLevel(fern, DETAIL_WEITE, 0.08);
 	gruppe.add(stufen);
 	const v = M.L / 2;
@@ -644,33 +655,55 @@ export function baueKarosserie(M, o) {
 	gruppe.add(baueSchatten(M.B + 1.0, M.L + 1.0));
 	return { gruppe, raeder, vorderraeder, radstand: M.radstand, laenge: M.L, breite: M.B, zVorn: G.zVorn, zHinten: G.zHinten, sitze: G.sitze.map(s => ({ ...s })),
 		sitzY: M.sitzY ?? 0.5, spur: M.spur, radR: M.radR, licht, dreiecke: G.dreiecke, dreieckeFern: G.dreieckeFern, hoehe: M.H, dreituerer: M.tueren === 3, stufen,
-		intern: { M, fO: G.fO, lack, kz: o.kzMaterial, aufbau, radNetze, radMat: null, glasMat: null, fluegel: null, neon: null } };
+		intern: { M, fO: G.fO, fU: G.fU, lack, kz: o.kzMaterial, aufbau, radNetze, radSerie: G.rad, radSchluessel: '', radGeo: null, glasMat: null, fluegel: null, fluegelForm: 0, auspuff: null, auspuffForm: 0, neon: null } };
 }
 
 // ---------- Tuning: ein gebautes Auto umbauen ----------
-// w = { lack: Farbe oder null (Serie), matt, felge: Farbe oder null, glas: 0 hell … 3 schwarz (1 = Serie),
-//       tief: Meter, spoiler, neon: Farbe oder 0 } – die Werte kommen aus tuning.js (tuningWerte).
-// Lack hat jedes Auto ohnehin eigen; Felgen und Scheiben bekommen nur dann ein eigenes Material, wenn sie von der
-// Serie abweichen. Heckflügel und Neon entstehen beim ersten Einschalten.
+// w = { lack: Farbe oder null (Serie), art: 0 Glanz · 1 Matt · 2 Metallic · 3 Perleffekt,
+//       felge: { farbe: Farbe oder null (Serie), wagen: Felge in Wagenfarbe, design: 0 Serie … 4, zoll: 0 Serie oder 16 … 20 },
+//       glas: 0 hell … 3 schwarz (1 = Serie), tief: Meter, spoiler: 0 aus · 1 Flügel · 2 Lippe · 3 GT-Flügel, auspuff: 0 Serie · 1 Doppel · 2 Sport,
+//       neon: Farbe oder 0 } – die Werte kommen aus tuning.js (tuningWerte).
+// Lack hat jedes Auto ohnehin eigen; Scheiben bekommen nur dann ein eigenes Material, wenn sie von der Serie abweichen.
+// Anders als früher wird die Felge nicht mehr per Materialfarbe umgefärbt: Weicht sie von der Serie ab (Design, Größe oder Farbe),
+// baut baueRad für das Auto ein eigenes Rad-Gitter (ein Gitter für alle vier Räder, einige Millisekunden). Heckflügel, Auspuff und Neon
+// entstehen beim ersten Einschalten.
 const GLAS_STUFEN = [{ deck: 0.36, farbe: 0x121a22 }, null, { deck: 0.85, farbe: 0x070a0e }, { deck: 0.96, farbe: 0x030405 }];
 const frisch = m => { m.envMapIntensity = SPIEGELUNG * m.userData.spiegel * (hellAlt < 0 ? 1 : hellAlt); };
-const hilfsFarbe = new THREE.Color();
+// Felgen-Designs fürs Tuning (Platz 0 = Serie des Modells); tief = wie weit die Speichen im Bett sitzen
+const FELGEN_FORMEN = [null,
+	{ typ: 'stern', n: 5 },
+	{ typ: 'einfach', n: 15, breit: 0.02 },
+	{ typ: 'doppel', n: 6 },
+	{ typ: 'v', n: 5, tief: 0.068, bett: 0xc9cdd2 },
+];
+// Größte Felge, die zum Reifen des Modells noch passt (mindestens 5 cm Flanke): Golf 20 Zoll, Citigo 18 Zoll
+export const maxZoll = M => Math.floor((M.radR - 0.058) / 0.0127);
+const perlFarbe = new THREE.Color();
 export function tuneKarosserie(modell, w) {
-	const I = modell.intern, M = I.M, T = teile(), lack = I.lack, S = lack.userData.serie;
-	// Lack: Farbe und Glanz oder Matt
-	lack.color.setHex(w.lack ?? S.farbe);
-	lack.roughness = w.matt ? 0.8 : S.rau; lack.metalness = w.matt ? 0.05 : S.metall;
-	if (lack.isMeshPhysicalMaterial) { const klar = w.matt ? 0 : 1; if (lack.clearcoat !== klar) { lack.clearcoat = klar; lack.needsUpdate = true; } }
-	lack.userData.spiegel = w.matt ? 0.1 : S.spiegel; frisch(lack);
-	// Felgen: Die Farben stecken in den Ecken des Rad-Gitters; die Materialfarbe färbt sie um (der Reifen bleibt schwarz)
-	if (w.felge == null) {
-		if (I.radMat) { alleMaterialien.delete(I.radMat); I.radMat.dispose(); I.radMat = null; }
-	} else {
-		if (!I.radMat) { I.radMat = T.rad.clone(); alleMaterialien.add(I.radMat); frisch(I.radMat); }
-		const basis = hilfsFarbe.set(M.felge.farbe), f = I.radMat.color.set(w.felge);
-		f.setRGB(f.r / Math.max(0.05, basis.r), f.g / Math.max(0.05, basis.g), f.b / Math.max(0.05, basis.b));
+	const I = modell.intern, M = I.M, T = teile(), lack = I.lack, S = lack.userData.serie, art = w.art || 0;
+	// Lack: Farbe und Art
+	const lackFarbe = w.lack ?? S.farbe;
+	lack.color.setHex(lackFarbe);
+	const matt = art === 1, metall = art === 2, perl = art === 3;
+	lack.roughness = matt ? 0.8 : metall ? 0.26 : perl ? 0.2 : S.rau; lack.metalness = matt ? 0.05 : metall ? 0.8 : perl ? 0.55 : S.metall;
+	if (lack.isMeshPhysicalMaterial) {
+		const klar = matt ? 0 : 1; if (lack.clearcoat !== klar) { lack.clearcoat = klar; lack.needsUpdate = true; }
+		const irid = perl ? 0.9 : 0; if ((lack.iridescence > 0) !== (irid > 0)) lack.needsUpdate = true;
+		lack.iridescence = irid; lack.iridescenceIOR = 1.7; lack.iridescenceThicknessMinimum = 180; lack.iridescenceThicknessMaximum = 480;
 	}
-	for (const n of I.radNetze) n.material = I.radMat || T.rad;
+	// Perleffekt auch ohne Klarlack (Handy): ein leiser Farbstich im Leuchten, der zur Seite hin wandert
+	if (perl) { perlFarbe.setHex(lackFarbe).offsetHSL(0.16, 0.2, 0.06); lack.emissive.copy(perlFarbe).multiplyScalar(0.2); } else lack.emissive.setHex(0);
+	lack.userData.spiegel = matt ? 0.1 : metall ? 1.15 : perl ? 1.05 : S.spiegel; frisch(lack);
+	// Felgen: Design, Größe, Farbe
+	const fe = w.felge || {}, zoll = fe.zoll ? Math.min(fe.zoll, maxZoll(M)) : M.felge.zoll;
+	const farbe = fe.wagen ? lackFarbe : fe.farbe ?? M.felge.farbe, form = FELGEN_FORMEN[fe.design || 0];
+	const schluessel = form || zoll !== M.felge.zoll || farbe !== M.felge.farbe ? [fe.design || 0, zoll, farbe].join() : '';
+	if (schluessel !== I.radSchluessel) {
+		I.radSchluessel = schluessel;
+		const alt = I.radGeo; I.radGeo = schluessel ? baueRad(M, true, { ...M.felge, ...form, zoll, farbe }).fertig() : null;
+		for (const n of I.radNetze) n.geometry = I.radGeo || I.radSerie;
+		alt?.dispose();
+	}
 	// Scheiben
 	const g = GLAS_STUFEN[w.glas] || null;
 	if (!g) { if (I.glasMat) { alleMaterialien.delete(I.glasMat); I.glasMat.dispose(); I.glasMat = null; } }
@@ -679,34 +712,85 @@ export function tuneKarosserie(modell, w) {
 		I.glasMat.opacity = g.deck; I.glasMat.color.setHex(g.farbe);
 	}
 	if (I.aufbau.glas) I.aufbau.glas.material = I.glasMat || T.glas;
-	// Heckflügel und Neon
-	if (w.spoiler && !I.fluegel) { I.fluegel = baueFluegel(M, I.fO, lack); I.fluegel.traverse(o => { if (o.isMesh) o.castShadow = I.aufbau.lack.castShadow; }); modell.gruppe.add(I.fluegel); }
-	if (I.fluegel) I.fluegel.visible = !!w.spoiler;
+	// Heckflügel (Form 1 Flügel, 2 Lippe, 3 GT-Flügel), Auspuff und Neon
+	if ((w.spoiler || 0) !== I.fluegelForm) {
+		if (I.fluegel) { I.fluegel.removeFromParent(); entsorge(I.fluegel, I.lack); I.fluegel = null; }
+		I.fluegelForm = w.spoiler || 0;
+		if (I.fluegelForm) { I.fluegel = baueFluegel(M, I.fO, lack, I.fluegelForm); I.fluegel.traverse(o => { if (o.isMesh) o.castShadow = I.aufbau.lack.castShadow; }); modell.gruppe.add(I.fluegel); }
+	}
+	if ((w.auspuff || 0) !== I.auspuffForm) {
+		if (I.auspuff) { I.auspuff.removeFromParent(); entsorge(I.auspuff, I.lack); I.auspuff = null; }
+		I.auspuffForm = w.auspuff || 0;
+		if (I.auspuffForm) { I.auspuff = baueAuspuff(M, I.fU, I.auspuffForm); modell.gruppe.add(I.auspuff); }
+	}
 	if (w.neon && !I.neon) { I.neon = baueNeon(M); modell.gruppe.add(I.neon); }
 	if (I.neon) { I.neon.visible = !!w.neon; if (w.neon) for (const o of I.neon.children) o.material.color.setHex(w.neon); }
 	// Tieferlegung: Der Aufbau sinkt, die Räder bleiben auf der Straße
 	for (const key in I.aufbau) I.aufbau[key].position.y = -w.tief;
 	if (I.fluegel) I.fluegel.position.y = -w.tief;
+	if (I.auspuff) I.auspuff.position.y = -w.tief;
 	if (I.neon) I.neon.children[1].position.y = I.neon.children[2].position.y = 0.17 - w.tief;
 }
+// Geometrien (und eigene Materialien) einer Tuning-Gruppe freigeben; der Lack und die gemeinsamen Materialien bleiben
+function entsorge(g, lack) { g.traverse(o => { if (o.isMesh) { o.geometry.dispose(); if (o.material !== lack && o.material !== stuetzMat && !o.material.userData.gemeinsam) o.material.dispose(); } }); }
 // Eigene Tuning-Teile eines Autos freigeben (wenn ein geholtes Auto verschwindet)
 export function raeumeTuning(modell) {
 	const I = modell.intern;
-	for (const m of [I.radMat, I.glasMat, I.lack]) if (m) { alleMaterialien.delete(m); m.dispose(); }
-	for (const g of [I.fluegel, I.neon]) g?.traverse(o => { if (o.isMesh) { o.geometry.dispose(); if (o.material !== I.lack && o.material !== stuetzMat) o.material.dispose(); } });
+	for (const m of [I.glasMat, I.lack]) if (m) { alleMaterialien.delete(m); m.dispose(); }
+	I.radGeo?.dispose();
+	for (const g of [I.fluegel, I.auspuff, I.neon]) if (g) entsorge(g, I.lack);
 }
 
-// Heckflügel: Limousine auf dem Kofferraumdeckel, Kombi und Kompakte an der Dachkante. Blatt in Wagenfarbe.
+// Heckflügel. Form 1: Blatt auf Stützen (Limousine auf dem Kofferraumdeckel, Kombi und Kompakte an der Dachkante).
+// Form 2: flache Abrisskante („Entenbürzel“). Form 3: großer GT-Flügel auf zwei Streben mit hohen Seitenplatten. Alles in Wagenfarbe.
 let stuetzMat = null;
-function baueFluegel(M, fO, lack) {
+function baueFluegel(M, fO, lack, form = 1) {
 	const g = new THREE.Group(), limo = M.L - M.heckscheibe[1] > 0.4;
-	const s = limo ? M.L - 0.24 : M.heckscheibe[0] + 0.07, y0 = fO(s), hoch = limo ? 0.25 : 0.15, breit = M.B * (limo ? 0.84 : 0.7), z = M.L / 2 - s;
+	const s = limo ? M.L - 0.24 : M.heckscheibe[0] + 0.07, y0 = fO(s), z = M.L / 2 - s;
 	stuetzMat ||= new THREE.MeshStandardMaterial({ color: 0x0c0d0f, roughness: 0.5, metalness: 0.3 });
-	const blatt = new THREE.Mesh(new THREE.BoxGeometry(breit, 0.026, 0.25), lack); blatt.position.set(0, y0 + hoch, z); blatt.rotation.x = 0.17; g.add(blatt);
-	for (const v of [-1, 1]) {
-		const platte = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.12, 0.29), lack); platte.position.set(v * breit / 2, y0 + hoch + 0.01, z); platte.rotation.x = 0.17; g.add(platte);
-		const fuss = new THREE.Mesh(new THREE.BoxGeometry(0.035, hoch + 0.06, 0.1), stuetzMat); fuss.position.set(v * breit * 0.3, y0 + hoch / 2 - 0.03, z + 0.02); g.add(fuss);
+	if (form === 2) {
+		const breit = M.B * (limo ? 0.8 : 0.68);
+		const lippe = new THREE.Mesh(new THREE.BoxGeometry(breit, 0.035, 0.15), lack); lippe.position.set(0, y0 + 0.02, z + 0.02); lippe.rotation.x = 0.28; g.add(lippe);
+		for (const v of [-1, 1]) { const kappe = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.07, 0.15), lack); kappe.position.set(v * breit / 2, y0 + 0.035, z + 0.02); kappe.rotation.x = 0.28; g.add(kappe); }
+	} else if (form === 3) {
+		const hoch = limo ? 0.4 : 0.33, breit = M.B * 0.96, zz = z - 0.05;
+		const blatt = new THREE.Mesh(new THREE.BoxGeometry(breit, 0.032, 0.36), lack); blatt.position.set(0, y0 + hoch, zz); blatt.rotation.x = 0.2; g.add(blatt);
+		const klappe = new THREE.Mesh(new THREE.BoxGeometry(breit, 0.02, 0.1), stuetzMat); klappe.position.set(0, y0 + hoch + 0.05, zz - 0.17); klappe.rotation.x = 0.55; g.add(klappe);
+		for (const v of [-1, 1]) {
+			const platte = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.2, 0.4), lack); platte.position.set(v * breit / 2, y0 + hoch + 0.02, zz); platte.rotation.x = 0.2; g.add(platte);
+			const strebe = new THREE.Mesh(new THREE.BoxGeometry(0.04, hoch + 0.04, 0.09), stuetzMat); strebe.position.set(v * breit * 0.3, y0 + hoch / 2 - 0.01, zz + 0.04); g.add(strebe);
+		}
+	} else {
+		const hoch = limo ? 0.25 : 0.15, breit = M.B * (limo ? 0.84 : 0.7);
+		const blatt = new THREE.Mesh(new THREE.BoxGeometry(breit, 0.026, 0.25), lack); blatt.position.set(0, y0 + hoch, z); blatt.rotation.x = 0.17; g.add(blatt);
+		for (const v of [-1, 1]) {
+			const platte = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.12, 0.29), lack); platte.position.set(v * breit / 2, y0 + hoch + 0.01, z); platte.rotation.x = 0.17; g.add(platte);
+			const fuss = new THREE.Mesh(new THREE.BoxGeometry(0.035, hoch + 0.06, 0.1), stuetzMat); fuss.position.set(v * breit * 0.3, y0 + hoch / 2 - 0.03, z + 0.02); g.add(fuss);
+		}
 	}
+	g.name = 'tuning_heckfluegel';
+	return g;
+}
+// Auspuff-Endrohre am Heck. Form 1: Doppelrohr (zwei schlanke Chromrohre je Seite), Form 2: Sport (je Seite ein dickes Rohr mit
+// schwarzem Innenleben und Chromring). Sie sitzen über den Serienrohren; Höhe nach der Unterkante des Hecks.
+let auspuffMat = null, auspuffDunkel = null;
+function baueAuspuff(M, fU, form) {
+	const g = new THREE.Group();
+	auspuffMat ||= Object.assign(new THREE.MeshStandardMaterial({ color: 0xd2d6da, metalness: 1, roughness: 0.16, envMap: umgebungsbild(), side: THREE.DoubleSide }), { userData: { spiegel: 1.2, gemeinsam: true } });
+	auspuffDunkel ||= Object.assign(new THREE.MeshBasicMaterial({ color: 0x050506 }), { userData: { gemeinsam: true } });
+	if (!alleMaterialien.has(auspuffMat)) alleMaterialien.add(auspuffMat);
+	const y = Math.max(0.17, fU(M.L - 0.1) + 0.085), zHeck = -M.L / 2;
+	// Rohr: offenes Ende ragt vor Meter hinter das Heck hinaus, der Rest steckt unter dem Stoßfänger (laenge in Fahrtrichtung nach vorn)
+	const rohr = (x, r, laenge, vor) => {
+		const ende = zHeck - vor;
+		const t = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.94, laenge, 18, 1, true), auspuffMat); t.rotation.x = Math.PI / 2; t.position.set(x, y, ende + laenge / 2); g.add(t);
+		const d = new THREE.Mesh(new THREE.CircleGeometry(r * 0.92, 18), auspuffDunkel); d.rotation.y = Math.PI; d.position.set(x, y, ende + 0.03); g.add(d); // dunkles Innenleben (sieht nach hinten)
+		const ring = new THREE.Mesh(new THREE.TorusGeometry(r, r * 0.13, 8, 18), auspuffMat); ring.position.set(x, y, ende); g.add(ring);
+	};
+	if (form === 1) for (const v of [-1, 1]) for (const k of [-1, 1]) rohr(v * M.B * 0.29 + k * 0.058, 0.035, 0.26, 0.03);
+	else for (const v of [-1, 1]) rohr(v * M.B * 0.29, 0.058, 0.3, 0.04);
+	g.traverse(o => { o.userData.keinSchatten = true; });
+	g.name = 'tuning_auspuff';
 	return g;
 }
 // Neon-Unterbodenlicht: Lichtschein auf der Straße (hellt nur auf) und zwei Leuchtröhren unter den Schwellern
@@ -729,5 +813,6 @@ function baueNeon(M) {
 		rohr.position.set(v * (M.B / 2 - 0.14), 0.17, M.L / 2 - M.vorn - M.radstand / 2); g.add(rohr);
 	}
 	g.traverse(o => { o.userData.keinSchatten = true; });
+	g.name = 'tuning_neon';
 	return g;
 }
