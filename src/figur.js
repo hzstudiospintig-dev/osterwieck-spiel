@@ -294,7 +294,24 @@ export function baueFigur(lookRoh) {
 		innen.position.y = 0; innen.rotation.x = 0;
 	}
 
-	return { gruppe, bewege, sitze, sitzeMoto, sitzeAuf, groesse, look };
+	// Klettern: Pose beim Überspringen (art 'sprung') oder Hochziehen (art 'hoch'), f = Fortschritt 0 … 1. Jedes Bild setzen;
+	// danach übernimmt bewege() wieder. an = false stellt die Gelenke zurück.
+	function klettere(art, f, an = true) {
+		if (!an) { for (const b of beine) b.huefte.rotation.x = b.knie.rotation.x = b.fuss.rotation.x = 0; return; }
+		const s = Math.sin(Math.PI * Math.min(1, f));
+		if (art === 'sprung') {
+			for (const b of beine) { b.huefte.rotation.x = -1.3 * s; b.knie.rotation.x = 1.5 * s; b.fuss.rotation.x = 0; }
+			for (const a of arme) { a.schulter.rotation.x = -1.6 * s; a.ellbogen.rotation.x = -0.2; }
+			ober.rotation.x = 0.45 * s;
+		} else {
+			const w = Math.sin(f * Math.PI * 3);
+			for (const b of beine) { b.huefte.rotation.x = -(0.9 + 0.5 * b.seite * w) * (1 - f * 0.6); b.knie.rotation.x = 1.3 * (1 - f * 0.7); b.fuss.rotation.x = 0; }
+			for (const a of arme) { a.schulter.rotation.x = -(2.6 - f * 1.4) + a.seite * w * 0.25; a.ellbogen.rotation.x = -0.3 - f * 1.0; }
+			ober.rotation.x = 0.25 + 0.35 * s;
+		}
+	}
+
+	return { gruppe, bewege, klettere, sitze, sitzeMoto, sitzeAuf, groesse, look };
 }
 
 // Namensschild über dem Kopf (für Mitspieler).

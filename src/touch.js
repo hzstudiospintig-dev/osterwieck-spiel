@@ -53,6 +53,7 @@ export function starteTouch({ einAus, zumStart, platzWechsel, fahrzeuge }) {
 	knopf('tEin', einAus);
 	knopf('tRennen', b => { t.rennen = !t.rennen; b.classList.toggle('an', t.rennen); });               // antippen = an/aus
 	knopf('tStart', zumStart);
+	knopf('tSpring', () => window.dispatchEvent(new CustomEvent('spring'))); // Klettern: Springen/Klettern zu Fuß (main.js hört auf 'spring')
 	knopf('tFahrer', platzWechsel);
 	knopf('tFz', fahrzeuge);                                                                              // Fahrzeug-Menü auf/zu
 	const halte = (id, name) => knopf(id, b => { t[name] = true; b.classList.add('an'); }, b => { t[name] = false; b.classList.remove('an'); });
@@ -66,7 +67,7 @@ export function starteTouch({ einAus, zumStart, platzWechsel, fahrzeuge }) {
 	t.zeige = ({ drin, nah, lenkt, heli, moto, fahrerFrei, sitz }) => {
 		el('tEin').textContent = drin ? 'Aussteigen' : sitz === 'sitzt' ? 'Aufstehen' : sitz === 'frei' && !nah ? 'Hinsetzen' : 'Einsteigen';
 		el('tEin').classList.toggle('matt', !drin && !nah && !sitz);
-		el('tRennen').hidden = drin; el('tStart').hidden = drin;
+		el('tRennen').hidden = drin; el('tStart').hidden = drin; el('tSpring').hidden = drin;
 		el('tBremse').hidden = el('tHand').hidden = !(drin && lenkt && !heli);
 		el('tHoch').hidden = !(drin && lenkt && (heli || moto)); el('tRunter').hidden = !(drin && lenkt && heli);
 		el('tHoch').textContent = moto ? 'Wheelie' : 'Steigen'; // Motorrad: halten = Vorderrad hochziehen

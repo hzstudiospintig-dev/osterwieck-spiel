@@ -12,6 +12,7 @@ export const START = { x: -898, z: -142 };
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ParkAutos } from './welt_parkautos.js';
 import { Felder } from './welt_felder.js';
+import { Bewuchs } from './welt_bewuchs.js'; // Nahbewuchs nur Stufe hoch (Block Bewuchs 07.12.2026)
 import { Sonderbauten } from './welt_sonderbauten.js';
 import { Details } from './welt_details.js';
 import { B as BEL } from './fahrzeuge/untergrund.js';
@@ -219,6 +220,7 @@ export class Welt {
 		this.baueLicht();
 		this.baueStoffe();
 		this.parkautos = new ParkAutos(this); // geparkte Autos aus dem Luftbild
+		this.bewuchs = new Bewuchs(this); // Block Bewuchs 07.12.2026: nur Stufe hoch, welt_bewuchs.js
 		this.felder = new Felder(this); // Bewuchs der Felder (Getreide, Raps, Wiese) in 3D: welt_felder.js
 		this.sonder = new Sonderbauten(this); await this.sonder.lade(); // markante Bauten nach Vorbild (Aral, EDEKA, Baumarkt): welt_sonderbauten.js
 		this.details = new Details(this); await this.details.lade(); // Fermenter, Schuppen, Solarreihen, Masten, Windräder, Tore: welt_details.js
@@ -253,6 +255,7 @@ export class Welt {
 		this.sonder?.update();
 		this.details?.update(kam);
 		this.felder?.update(kam);
+		this.bewuchs?.update(kam); // Block Bewuchs 07.12.2026
 		this.camera.getWorldDirection(this._ziel); this._ziel.y = 0;
 		if (this._ziel.lengthSq() > 1e-6) this._ziel.normalize();
 		const gx = kam.x + this._ziel.x * this.Q.gras * 0.55, gz = kam.z + this._ziel.z * this.Q.gras * 0.55;
@@ -572,12 +575,13 @@ export class Welt {
 				if (Math.hypot(x - m[0] - dx * f, z - m[1] - dz * f) < weit) return { mauer: m, oben: m[4] + 4 };
 			}
 		}
+		if (this.zaeune) return this.zaeune.blockiert(x, z, r); // Zäune: Zäune, Stützmauern, Leitplanken, Hecken
 		return null;
 	}
 	// Verdeckt ein Haus die Sicht auf diesen Punkt? (für die Kamera)
 	sichtBlockiert(x, y, z) {
 		const haus = this.blockiert(x, z, 0.25);
-		return !!haus && (!haus.oben || y < haus.oben);
+		return !!haus && !haus.zaun && (!haus.oben || y < haus.oben); // Zäune: Zäune verdecken die Kamera nicht
 	}
 
 	// Stellplätze am Straßenrand nahe dem Startpunkt (Aral-Tankstelle): [{x, y, z, richtung}]. Erst Autos, dann Startpunkte für Spieler.
@@ -1475,7 +1479,7 @@ export class Welt {
 		const mauer = new Sammler(), treppen = [];
 		for (const w of d.wege) if (w.k === 'steps') treppen.push([w.p[0], w.p[1]], [w.p[w.p.length - 2], w.p[w.p.length - 1]]);
 		for (const zn of d.zaeune) {
-			if (zn.k === 'hedge') continue;
+			if (zn.k === 'hedge' || zn.k === 'fence') continue; // Zäune: src/welt_zaeune.js (Zäune)
 			const wand = zn.k === 'wall', [b, hh0, farbe] = wand ? [0.3, 1.6, F(0xa8a39a)] : [0.07, 1.2, F(0x6a5a48)], hh = zn.h ? Math.min(zn.h, wand ? 3 : 2.4) : hh0; // zn.h = gemessene Höhe (Fahrtbilder)
 			for (let i = 0; i < zn.p.length - 2; i += 2) {
 				const x0 = zn.p[i], z0 = zn.p[i + 1], l = Math.hypot(zn.p[i + 2] - x0, zn.p[i + 3] - z0) || 1, ux = (zn.p[i + 2] - x0) / l, uz = (zn.p[i + 3] - z0) / l;

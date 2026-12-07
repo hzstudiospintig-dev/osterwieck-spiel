@@ -2,6 +2,7 @@
 // Flugrichtung ist +Z. Der Heli hat dieselbe Schnittstelle wie ein Auto (autos.js), damit Einsteigen,
 // Mitfahren und der Abgleich übers Netz für beide gleich laufen.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { baueSchatten } from './figur.js';
 import { profilKoerper, registriereFahrzeug, meldeFahrzeugAb, LICHT_AUS } from './autos.js';
 
@@ -21,7 +22,20 @@ const V_DREH = 30;     // m/s: Bei diesem Tempo ist die Drehrate halbiert (bei 2
 const HOCHFAHREN = 3.5; // Sekunden, bis der Rotor trägt
 const MAX_HOEHE = 250;  // Meter über Grund
 
-// Baut das 3D-Modell. Rückgabe: { gruppe, rotor, heck, scheibe, sitze, licht }
+// ---- Details 07.12.2026: kleine Bauteile werden je Farbe zu EINEM Gitter verschmolzen (wenige Zeichenaufrufe, Handy-tauglich) ----
+const _ob = new THREE.Object3D();
+function stueck(liste, geo, x, y, z, rx = 0, ry = 0, rz = 0) {
+	_ob.position.set(x, y, z); _ob.rotation.set(rx, ry, rz); _ob.updateMatrix();
+	geo.applyMatrix4(_ob.matrix); liste.push(geo);
+}
+const kasten = (a, b, c) => new THREE.BoxGeometry(a, b, c);
+const rohr = (r, l, n = 6) => new THREE.CylinderGeometry(r, r, l, n);
+function verschmelze(liste, stoff) {
+	if (!liste.length) return null;
+	const m = new THREE.Mesh(mergeGeometries(liste, false), stoff); liste.forEach(g => g.dispose()); return m;
+}
+
+// Baut das 3D-Modell. Rückgabe: { gruppe, rotor, heck, scheibe, sitze, licht, blinkRot, blinkWeiss }
 export function baueHeli() {
 	const lack = new THREE.MeshStandardMaterial({ color: 0xb3261e, roughness: 0.35, metalness: 0.3 });
 	const hell = new THREE.MeshStandardMaterial({ color: 0xf0f0ec, roughness: 0.4, metalness: 0.2 });
@@ -68,13 +82,59 @@ export function baueHeli() {
 	const fluegel = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.05, 0.35), lack); fluegel.position.set(0, 1.62, -5.5); gruppe.add(fluegel);
 	const heck = new THREE.Group(); heck.position.set(0.17, 1.72, -6.25);
 	for (const w of [0, Math.PI / 2]) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.03, 1.3, 0.12), schwarz); b.rotation.x = w; heck.add(b); }
+	// Heckrotor-Nabe und Blattspitzen (Block 07.12.2026)
+	const hnabe = new THREE.Mesh(rohr(0.07, 0.1, 8), schwarz); hnabe.rotation.z = Math.PI / 2; heck.add(hnabe);
+	for (const w of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) { const sp = new THREE.Mesh(kasten(0.034, 0.14, 0.13), hell); sp.position.set(0, Math.cos(w) * 0.6, Math.sin(w) * 0.6); sp.rotation.x = w; heck.add(sp); }
 	gruppe.add(heck);
+
+	// ---- Details 07.12.2026 (Block des Heli-Auftrags): Türen- und Hauben-Linien, Griffe, Auspuff, Lufteinlass, Armaturen, Kopfstützen,
+	// Scheibenpfosten, Kufenspitzen, Rotorkopf mit Blattanschlüssen und farbigen Blattspitzen, Heckrotornabe. Rund 1000 Dreiecke, 4 Zeichenaufrufe.
+	const dSchwarz = [], dHell = [], dLack = [], dRotor = [], dRotorFarbe = [];
+	for (const sd of [-1, 1]) {
+		const xs = sd * (B / 2 + 0.008);
+		// Türfugen: vorn, mitte (Vordertür/Schiebetür), Schiebetür-Ende, Waagerechte, Haubenfugen
+		for (const z of [0.98, 0.06, -0.72]) stueck(dSchwarz, kasten(0.012, 0.52, 0.014), xs, 0.87, z);
+		stueck(dSchwarz, kasten(0.012, 0.014, 1.7), xs, 0.62, 0.13);
+		stueck(dSchwarz, kasten(0.012, 0.014, 0.95), xs, 1.55, -1.25);
+		stueck(dSchwarz, kasten(0.012, 0.55, 0.014), xs, 1.58, -1.25);
+		stueck(dSchwarz, kasten(0.012, 0.014, 0.95), xs, 1.93, -1.25);
+		// Türgriffe
+		stueck(dHell, kasten(0.02, 0.035, 0.12), xs + sd * 0.005, 0.95, 0.88);
+		stueck(dHell, kasten(0.02, 0.035, 0.12), xs + sd * 0.005, 0.95, -0.04);
+		// Auspuff: zwei kurze Rohre am Heck der Triebwerkshaube
+		stueck(dSchwarz, rohr(0.055, 0.34, 8), sd * 0.3, 1.78, -2.05, Math.PI / 2 + 0.25, 0, 0);
+		// Kopfstützen der Vordersitze
+		stueck(dSchwarz, kasten(0.2, 0.16, 0.07), sd * 0.4, 1.78, 0.5);
+		// Kufenspitzen (vorn hochgebogen, hinten flacher) und Querrohre zwischen den Streben
+		stueck(dSchwarz, rohr(0.05, 0.5, 8), sd * 0.98, 0.2, 1.98, 0.85, 0, 0);
+		stueck(dSchwarz, rohr(0.05, 0.3, 8), sd * 0.98, 0.11, -1.72, -0.5, 0, 0);
+		// Positionsleuchten-Gehäuse an den Flügelenden des Leitwerks
+		stueck(dLack, kasten(0.05, 0.06, 0.4), sd * 0.72, 1.62, -5.5);
+	}
+	stueck(dSchwarz, rohr(0.032, 1.78, 6), 0, 0.5, 1.05, 0, 0, Math.PI / 2);  // Querrohr vorn
+	stueck(dSchwarz, rohr(0.032, 1.78, 6), 0, 0.5, -0.85, 0, 0, Math.PI / 2); // Querrohr hinten
+	stueck(dSchwarz, kasten(0.8, 0.02, 0.34), 0, 2.1, -1.05);                  // Lufteinlass-Gitter auf der Haube
+	stueck(dSchwarz, kasten(0.96, 0.05, 0.3), 0, 1.5, 1.52);                   // Instrumententräger (Blendschutz)
+	stueck(dSchwarz, kasten(0.9, 0.2, 0.05), 0, 1.38, 1.62, -0.5);             // Armaturenbrett, durch die Scheibe zu sehen
+	stueck(dLack, kasten(0.04, 0.72, 0.05), 0, 1.43, 1.67, -0.61);             // Mittelpfosten der Frontscheibe
+	stueck(dSchwarz, rohr(0.1, 0.22, 10), 0, 2.4, 0);                          // Taumelscheibe am Mast
+	stueck(dSchwarz, kasten(0.1, 0.1, 0.12), 0, 1.7, -6.24);                   // Heckrotor-Getriebe
+	stueck(dSchwarz, rohr(0.025, 0.34, 6), 0.07, 1.68, -6.24, 0, 0, Math.PI / 2);
+	stueck(dLack, kasten(0.035, 0.3, 0.1), 0, 1.4, -6.1, -0.2);                // Heckstoßstange (Schutzbügel)
+	for (const [m, g] of [[dSchwarz, schwarz], [dHell, hell], [dLack, lack]]) { const v = verschmelze(m, g); if (v) gruppe.add(v); }
 
 	// Hauptrotor: Mast, Nabe, vier Blätter und eine Scheibe, die bei voller Drehzahl die Blätter verwischt
 	const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.44, 10), schwarz); mast.position.set(0, 2.33, 0); gruppe.add(mast);
 	const rotor = new THREE.Group(); rotor.position.set(0, 2.56, 0);
 	rotor.add(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.12, 12), schwarz));
 	for (const w of [0, Math.PI / 2]) { const b = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.035, 0.3), schwarz); b.rotation.y = w; rotor.add(b); }
+	// Rotorkopf (Block 07.12.2026): Blattanschlüsse an der Nabe, weiß-rote Blattspitzen (Spitzen sieht man auch im Stand)
+	for (const w of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
+		stueck(dRotor, kasten(0.42, 0.075, 0.2), Math.cos(w) * 0.42, 0.0, -Math.sin(w) * 0.42, 0, w, 0);
+		stueck(dRotorFarbe, kasten(0.55, 0.04, 0.3), Math.cos(w) * 4.83, 0.002, -Math.sin(w) * 4.83, 0, w, 0);
+	}
+	const rkopf = verschmelze(dRotor, schwarz); if (rkopf) rotor.add(rkopf);
+	const rspitzen = verschmelze(dRotorFarbe, new THREE.MeshStandardMaterial({ color: 0xd9d9d4, roughness: 0.5 })); if (rspitzen) rotor.add(rspitzen);
 	const scheibeGeo = new THREE.CircleGeometry(5.1, 40); scheibeGeo.rotateX(-Math.PI / 2);
 	const scheibe = new THREE.Mesh(scheibeGeo, new THREE.MeshBasicMaterial({ color: 0x23252a, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
 	scheibe.position.y = 0.02; scheibe.userData.keinSchatten = true; rotor.add(scheibe);
@@ -98,10 +158,17 @@ export function baueHeli() {
 	const hecklicht = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.08), rot); hecklicht.position.set(0, 1.62, -6.42); gruppe.add(hecklicht);
 	const links = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 0.14), rot); links.position.set(B / 2 + 0.01, 1.0, 0.4); gruppe.add(links);
 	const rechts = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 0.14), gruen); rechts.position.set(-B / 2 - 0.01, 1.0, 0.4); gruppe.add(rechts);
+	// Antikollisionslichter (Block 07.12.2026): rotes Blinklicht oben und unten auf dem Rumpf, weißes Doppelblitz-Blitzlicht am Leitwerk.
+	// Das Blinken steuert dreheRotor (nur bei laufendem Rotor); jedes Material ist ein eigenes, damit die Fahrzeuglicht-Schalter sie nicht berühren.
+	const blinkRot = new THREE.MeshStandardMaterial({ color: 0xff2020, emissive: 0xff1010, emissiveIntensity: 0, roughness: 0.3 });
+	const blinkWeiss = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.3 });
+	const kugel = new THREE.SphereGeometry(0.075, 8, 6);
+	for (const y of [2.1, 0.45]) { const k = new THREE.Mesh(kugel, blinkRot); k.position.set(0, y, y > 1 ? -1.35 : -0.9); gruppe.add(k); }
+	for (const [x, y, z] of [[0, 2.57, -6.47], [0.74, 1.62, -5.5], [-0.74, 1.62, -5.5]]) { const k = new THREE.Mesh(kugel, blinkWeiss); k.position.set(x, y, z); k.scale.setScalar(x ? 0.7 : 1); gruppe.add(k); }
 	const licht = { vorn: [weiss], hinten: [rot, gruen], ort: new THREE.Vector3(0, 0.6, 2.3), ziel: new THREE.Vector3(0, -7, 16) };
 
 	gruppe.add(baueSchatten(3.2, 8.5));
-	return { gruppe, rotor, heck, scheibe, sitze, licht };
+	return { gruppe, rotor, heck, scheibe, sitze, licht, blinkRot, blinkWeiss };
 }
 
 // Ein Hubschrauber in der Welt. Platz 0 ist der Pilot.
@@ -238,6 +305,11 @@ export class Heli {
 		m.rotor.rotation.y += this.rotor * dt * 26;
 		m.heck.rotation.x += this.rotor * dt * 55;
 		m.scheibe.material.opacity = this.rotor * 0.28;
+		// Antikollisionslichter blinken, solange der Motor läuft (Rot: kurzer Blitz alle 1,3 s; Weiß: Doppelblitz jede Sekunde)
+		const t = performance.now(), an = this.rotor > 0.25;
+		const tr = t % 1300, tw = t % 1000;
+		m.blinkRot.emissiveIntensity = an && tr < 140 ? 6 : 0.04;
+		m.blinkWeiss.emissiveIntensity = an && (tw < 55 || (tw > 170 && tw < 225)) ? 8 : 0.04;
 	}
 
 	// Lage als kurze Zahlenliste fürs Netz (ro = Rotor-Drehzahl, b = steht am Boden)

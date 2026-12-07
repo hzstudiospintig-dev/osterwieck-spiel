@@ -11,6 +11,9 @@ import { starteTouch, starteController, KNOPF } from './touch.js';
 import { starteAuswahl } from './fahrzeuge/auswahl.js';
 import { starteRammen, rechteck, kreisTreffer } from './fahrzeuge/rammen.js';
 import { Garage, starteTuning, ladeVorlage, merkeVorlage } from './fahrzeuge/tuning.js';
+// Rennen: Sportwagen (Art 11–13) und Rennmodus
+import { Sport, SPORTWAGEN, SPORT_ART0, baueSportModell } from './fahrzeuge/sportwagen.js';
+import { starteRennen } from './rennen.js';
 
 const el = id => document.getElementById(id);
 const V3 = THREE.Vector3;
@@ -59,13 +62,15 @@ const autos = [];                   // alle Fahrzeuge: erst die festen (8 Autos,
 const fzNachId = new Map();
 const fz = id => fzNachId.get(id) || null;
 const HELI_ART = FUHRPARK.length;   // „Art“ eines Fahrzeugs: 0 bis 7 = Auto aus FUHRPARK (5 = roter Golf, entfallen, Platz bleibt), 8 = Hubschrauber (immer die Nummer nach dem letzten Auto)
-const LETZTE_ART = MOTO_ART0 + MOTOS.length - 1; // Motorräder (Stark Varg grau/weiß) hängen hinter dem Hubschrauber: Art 9 und 10, keine festen Fahrzeuge in der Welt
+const LETZTE_ART = SPORT_ART0 + SPORTWAGEN.length - 1; // Rennen: Sportwagen Art 11–13 hinter den Motorrädern
+const MOTO_LETZTE = MOTO_ART0 + MOTOS.length - 1; // Motorräder (Stark Varg grau/weiß) hängen hinter dem Hubschrauber: Art 9 und 10, keine festen Fahrzeuge in der Welt
 const ERSTE_SPAWN_ID = 100;
 // Grenzen für geholte Fahrzeuge: je Spieler, insgesamt, und nach so vielen Millisekunden ohne Insassen verschwinden sie
 const SPAWN = { jeSpieler: 2, gesamt: 12, leerMs: 10 * 60 * 1000 };
 let platz = null;                   // Hubschrauber-Landeplatz
 let spuren = null;                  // Reifenspuren und Drift-Rauch (fahrzeuge/spuren.js)
 const netz = new Netz();
+let rennen = null;                  // Rennmodus (rennen.js)
 let garage = null;                  // Tuning-Fläche am Autohaus (fahrzeuge/tuning.js)
 let stolper = null;                 // von einem Auto angefahren: { t: Restzeit in s, vx, vz } – so lange rutscht die Figur weg
 let wackel = 0;                     // Kamerawackeln nach einem Zusammenstoß (Meter)
@@ -120,6 +125,8 @@ addEventListener('keydown', e => {
 	if (tuning.offen && tuning.taste(e.code, e.shiftKey)) { e.preventDefault(); return; }
 	if (e.code === 'KeyT' && !e.repeat && aufTuning()) { pad.ruhe(); oeffneTuning(); return; }
 	if (!tasten.has(e.code) && e.code === 'KeyE') einAus();
+	if (!tasten.has(e.code) && e.code === 'KeyG' && rennen && zustand === 'spiel' && rennen.taste('KeyG')) { e.preventDefault(); return; } // Rennen: Start/Abbruch
+	if (rennen?.menueOffen && rennen.taste(e.code)) { e.preventDefault(); return; }
 	if (!tasten.has(e.code) && e.code === 'KeyF') platzWechsel();
 	if (!tasten.has(e.code) && e.code === 'KeyL' && zustand === 'spiel') setzeFahrzeugLicht(!fahrzeugLichtAn());
 	if (!tasten.has(e.code) && e.code === 'KeyC') naechsteKamStufe(); // Kamera-Stufe: nah, mittel, weit …
@@ -344,6 +351,7 @@ async function starteWelt() {
 		el('lade').hidden = false;
 		welt.qualitaet(STUFEN[stufe]);
 		await welt.lade();
+		{ const { Zaeune } = await import('./welt_zaeune.js'); welt.zaeune = new Zaeune(welt, scene); } // Zäune
 		// Tageszeit wie in echt (echte Uhr; Testschalter ?zeit=22:30 und ?zeitraffer=60)
 		const { Tageszeit } = await import('./tageszeit.js');
 		tageszeit = new Tageszeit({ scene, camera, param: PARAM, handy: HANDY, stufe: () => STUFEN[stufe].name });
@@ -353,6 +361,8 @@ async function starteWelt() {
 	platz = new Landeplatz(scene); platz.update(performance.now(), welt);
 	if (!GOOGLE) garage = new Garage(welt.sonder?.daten); // Tuning-Stelle in der Halle am Autohaus (Lage aus sonderbauten.json)
 	spuren = new Spuren(scene);
+	// Rennen: Startbogen, Tore, Anzeige (rennen.js)
+	rennen = starteRennen({ scene, camera, ich, fz, grund, netz, allein, kurzTipp, tasten, handy: () => touch.aktiv, bereit: (x, z) => welt.bereit(x, z, performance.now()), andereAnzahl: () => andere.size });
 	ich.figur = baueFigur(ich.look);
 	ich.figur.gruppe.add(baueSchatten(0.95, 0.95));
 	ich.figur.gruppe.visible = false;
@@ -451,6 +461,7 @@ function setzeAuf(p) {
 
 // ---------- Laufen ----------
 function laufe(dt) {
+	if (klettert) { klettereSchritt(dt); return; } // Klettern
 	const { vor, quer, rennen } = stolper ? RUHE : steuer(); // wer stolpert, lenkt kurz nicht
 	const staerke = Math.min(1, Math.hypot(vor, quer)); // Knüppel halb gedrückt = langsamer gehen
 	let tempo = stolper ? stolpere(dt) : 0;
@@ -466,9 +477,10 @@ function laufe(dt) {
 	// Höhe: dem Boden folgen oder fallen
 	const g = grund.boden(ich.pos.x, ich.pos.z, ich.pos.y, 60);
 	if (g) {
-		ich.amBoden = !(ich.vy > 0 || ich.pos.y > g.y + 0.3);
-		if (!ich.amBoden) { ich.vy -= 22 * dt; ich.pos.y = Math.max(g.y, ich.pos.y + ich.vy * dt); } // Sprung oder Fall
-		else { ich.vy = 0; ich.pos.y += (g.y - ich.pos.y) * Math.min(1, dt * 14); }
+		const gy = Math.max(g.y, standHoehe()); // Klettern: auf Zaun, Mauer oder Bank stehen
+		ich.amBoden = !(ich.vy > 0 || ich.pos.y > gy + 0.3);
+		if (!ich.amBoden) { ich.vy -= 22 * dt; ich.pos.y = Math.max(gy, ich.pos.y + ich.vy * dt); } // Sprung oder Fall
+		else { ich.vy = 0; ich.pos.y += (gy - ich.pos.y) * Math.min(1, dt * 14); }
 	}
 	ich.tempo = tempo;
 	const fg = ich.figur.gruppe;
@@ -519,15 +531,76 @@ function bremseAnFiguren(a, jetzt) {
 // Springen (Leertaste, am Controller A tippen oder X): rund 0,7 m hoch, nur vom Boden aus.
 function springe() {
 	if (ich.bank) { if (zustand === 'spiel') steheAuf(); return; }
+	if (zustand === 'spiel' && ich.imAuto < 0 && ich.amBoden && !klettert && !stolper && starteKlettern()) return; // Klettern
 	if (zustand === 'spiel' && ich.imAuto < 0 && ich.amBoden) { ich.vy = 5.6; ich.amBoden = false; }
 }
+
+// Klettern: Springen-Taste (Leertaste, Controller A/X, Handy-Knopf „Springen“) vor einem Hindernis. Bis 1,25 m Höhe
+// (Zaun, Bank, niedrige Mauer) springt die Figur darüber (Vault), bis 2,2 m (Mauer, Leitplanke, Hecke) zieht sie sich hoch
+// und steht oben (dort geht man weiter; vom Rand fällt man). Höhere Hindernisse: normaler Hüpfer.
+// Oberkante eines Hindernisses (absolut) aus blockiert(): Zaun/Hecke/Leitplanke, Stützmauer, Bank/Tisch; sonst null (Haus, Baum, Fahrzeug).
+const KLETTER = { niedrig: 1.25, hoch: 2.2 };
+let klettert = null;
+function obenVon(o) {
+	if (!o) return null;
+	if (o.zaun) return o.top;
+	if (o.mauer) return o.mauer[4];
+	if (o.sitz && o.sitz !== 'haus') return o.oben;
+	return null;
+}
+// Höhe der Fläche unter den Füßen, wenn man auf einem Hindernis steht (sonst −∞)
+function standHoehe() {
+	if (!welt.blockiert) return -Infinity;
+	const o = welt.blockiert(ich.pos.x, ich.pos.z, 0.15), t = obenVon(o);
+	return t !== null && ich.pos.y >= t - 0.35 ? t : -Infinity;
+}
+function starteKlettern() {
+	const dx = Math.sin(ich.blick), dz = Math.cos(ich.blick);
+	let treffer = null, d0 = 0;
+	for (const d of [0.45, 0.7]) { const o = welt.blockiert?.(ich.pos.x + dx * d, ich.pos.z + dz * d, 0.35); if (o && obenVon(o) !== null) { treffer = o; d0 = d; break; } }
+	if (!treffer) return false;
+	const top = obenVon(treffer), h = top - ich.pos.y;
+	if (h < 0.15 || h > KLETTER.hoch) return false;
+	// Landestelle hinter dem Hindernis: erster freier Punkt mit passendem Boden (Vault) bzw. Punkt oben auf dem Hindernis (Hochziehen)
+	let nach = null, art = h <= KLETTER.niedrig ? 'sprung' : 'hoch';
+	if (art === 'sprung') {
+		for (let d = d0 + 0.35; d <= 2.6; d += 0.2) {
+			const x = ich.pos.x + dx * d, z = ich.pos.z + dz * d, g = grund.boden(x, z, ich.pos.y, 60);
+			if (g && !welt.blockiert(x, z, 0.4) && Math.abs(g.y - ich.pos.y) < 1.2 && ramm.figurFrei(ich.pos.x, ich.pos.z, x, z, ich.pos.y, FIGUR_R)) { nach = { x, y: g.y, z }; break; }
+		}
+		if (!nach) { if (h <= KLETTER.hoch) art = 'hoch'; else return false; }
+	}
+	if (art === 'hoch') {
+		for (let d = 0.2; d <= 2.0; d += 0.1) { const x = ich.pos.x + dx * d, z = ich.pos.z + dz * d; if (welt.blockiert(x, z, 0.15)) { nach = { x: x + dx * 0.15, y: top, z: z + dz * 0.15 }; break; } }
+		if (!nach) return false;
+	}
+	klettert = { art, t: 0, dauer: art === 'sprung' ? 0.6 : 0.95, von: ich.pos.clone(), nach, top };
+	ich.blick = Math.atan2(dx, dz); ich.vy = 0; ich.amBoden = true;
+	return true;
+}
+function klettereSchritt(dt) {
+	const k = klettert; k.t += dt;
+	const f = Math.min(1, k.t / k.dauer), glatt = v => v * v * (3 - 2 * v);
+	if (k.art === 'sprung') {
+		const q = glatt(f);
+		ich.pos.set(k.von.x + (k.nach.x - k.von.x) * q, k.von.y + (k.nach.y - k.von.y) * q + Math.sin(Math.PI * f) * (Math.max(0, k.top - k.von.y) + 0.3), k.von.z + (k.nach.z - k.von.z) * q);
+	} else {
+		const hor = glatt(Math.min(1, Math.max(0, (f - 0.5) / 0.5)));
+		ich.pos.set(k.von.x + (k.nach.x - k.von.x) * hor, k.von.y + (k.nach.y - k.von.y) * glatt(Math.min(1, f / 0.7)), k.von.z + (k.nach.z - k.von.z) * hor);
+	}
+	ich.tempo = 0;
+	const fg = ich.figur.gruppe; fg.position.copy(ich.pos); fg.rotation.y = ich.blick;
+	ich.figur.klettere?.(k.art, f);
+	if (f >= 1) { klettert = null; ich.figur.klettere?.(k.art, 1, false); ich.vy = 0; ich.amBoden = true; }
+}
+window.addEventListener('spring', () => springe()); // Handy-Knopf
 
 // Ein Schritt in Richtung (dx, dz). Blockiert, wenn der Boden einen halben Meter voraus zu steil ansteigt.
 function geheNach(dx, dz, weg) {
 	if (!dx && !dz || weg <= 0) return false;
 	const fuehler = grund.boden(ich.pos.x + dx * 0.5, ich.pos.z + dz * 0.5, ich.pos.y, 60);
 	if (!fuehler || fuehler.y - ich.pos.y > 0.5) return false;
-	if (welt.blockiert?.(ich.pos.x + dx * weg, ich.pos.z + dz * weg, 0.35)) return false; // Hauswand, Baum
+	{ const o = welt.blockiert?.(ich.pos.x + dx * weg, ich.pos.z + dz * weg, 0.35); if (o && !(obenVon(o) !== null && ich.pos.y >= obenVon(o) - 0.3)) return false; } // Hauswand, Baum (Klettern: oben auf einer Mauer ist nichts im Weg)
 	if (!ramm.figurFrei(ich.pos.x, ich.pos.z, ich.pos.x + dx * weg, ich.pos.z + dz * weg, ich.pos.y, FIGUR_R)) return false; // Fahrzeug im Weg
 	ich.pos.x += dx * weg; ich.pos.z += dz * weg;
 	return true;
@@ -710,6 +783,7 @@ function baueFahrzeug(id, art, besitzer) {
 	const geholt = besitzer !== undefined;
 	const kz = geholt ? 'HZ OW ' + (100 + id % 900) : undefined;
 	const a = art === HELI_ART ? new Heli(id, scene)
+		: art >= SPORT_ART0 ? new Sport(id, scene, { art, kz, glanz: STUFEN[stufe].name === 'hoch' }) // Rennen
 		: art > HELI_ART ? new Moto(id, scene, { art, kz })
 		: new Auto(id, scene, { art, glanz: STUFEN[stufe].name === 'hoch', kz: geholt ? 'HZ OW ' + (100 + id % 900) : undefined }); // Klarlack nur auf Stufe „hoch“
 	a.art = art; a.gespawnt = geholt; a.besitzer = geholt ? besitzer : null; a.genutzt = performance.now();
@@ -790,17 +864,17 @@ function sucheSpawnplatz(heli) {
 // Aus dem Fahrzeug-Menü: Fahrzeug dieser Art holen. einsteigen = gleich auf den Fahrersitz (nur wer zu Fuß ist).
 function holeFahrzeug(art, einsteigen = true) {
 	if (zustand !== 'spiel' || !Number.isInteger(art) || art < 0 || art > LETZTE_ART || FUHRPARK[art]?.entfallen) return false;
-	const heli = art === HELI_ART, moto = art > HELI_ART, name = heli ? 'Hubschrauber' : moto ? MOTOS[art - MOTO_ART0].name : FUHRPARK[art].name;
+	const heli = art === HELI_ART, sport = art >= SPORT_ART0, moto = art > HELI_ART && !sport, name = heli ? 'Hubschrauber' : sport ? SPORTWAGEN[art - SPORT_ART0].name : moto ? MOTOS[art - MOTO_ART0].name : FUHRPARK[art].name; // Rennen: Sportwagen ohne Tuning-Vorlage (fair)
 	if (!macheFrei(ich.id, true)) { kurzTipp('Deine ' + SPAWN.jeSpieler + ' geholten Fahrzeuge sind besetzt. Erst muss eins leer sein.', 3500); return false; }
 	const ort = sucheSpawnplatz(heli);
 	if (!ort) { kurzTipp('Hier ist kein Platz für ' + (heli ? 'den Hubschrauber' : moto ? 'das Motorrad' : 'das Auto') + '. Geh auf eine freie Fläche.', 3500); return false; }
 	const ein = einsteigen && ich.imAuto < 0;
 	if (allein()) {
 		macheFrei(ich.id);
-		const a = spawne(art, ich.id, ort, ladeVorlage());
+		const a = spawne(art, ich.id, ort, sport ? null : ladeVorlage()); // Rennen: Sportwagen ohne Tuning-Vorlage
 		if (ein) { a.plaetze[0] = ich.id; steigeEin(a.id, 0); }
 	} else { // der Gastgeber vergibt die Kennung und verteilt das Fahrzeug an alle
-		netz.sende({ t: 'spawn', k: art, p: [r2(ort.x), r2(ort.y), r2(ort.z)], r: r2(ort.r), e: ein ? 1 : 0, ...(heli || moto ? null : { tu: ladeVorlage() || undefined }) });
+		netz.sende({ t: 'spawn', k: art, p: [r2(ort.x), r2(ort.y), r2(ort.z)], r: r2(ort.r), e: ein ? 1 : 0, ...(heli || moto || sport ? null : { tu: ladeVorlage() || undefined }) });
 		if (ein) { spawnWunsch = performance.now(); einstiegZeit = spawnWunsch; }
 	}
 	kurzTipp(name + ' steht bereit.', 2200);
@@ -812,7 +886,8 @@ function holeFahrzeug(art, einsteigen = true) {
 let foto = null;
 function fahrzeugBild(art) {
 	let a = fz(art), temp = null;
-	if (!a && art >= MOTO_ART0) { temp = baueMotoModell(MOTOS[art - MOTO_ART0]); a = { gruppe: temp.gruppe, istMoto: true }; temp.gruppe.rotation.order = 'YXZ'; } // Motorräder stehen nicht fest in der Welt: Modell nur fürs Bild bauen
+	if (!a && art >= SPORT_ART0) { temp = baueSportModell(SPORTWAGEN[art - SPORT_ART0]); a = { gruppe: temp.gruppe }; } // Rennen: Sportwagen-Modell nur fürs Bild
+	else if (!a && art >= MOTO_ART0) { temp = baueMotoModell(MOTOS[art - MOTO_ART0]); a = { gruppe: temp.gruppe, istMoto: true }; temp.gruppe.rotation.order = 'YXZ'; } // Motorräder stehen nicht fest in der Welt: Modell nur fürs Bild bauen
 	if (!a) return null;
 	const B = 480, H = 300;
 	if (!foto) {
@@ -849,7 +924,7 @@ function fahrzeugBild(art) {
 const ANTRIEB_NAME = { front: 'Frontantrieb', heck: 'Heckantrieb', allrad: 'Allrad' };
 const auswahl = starteAuswahl({
 	// art = Nummer im Netz; entfallene Autos (roter Golf) stehen nicht im Menü, die übrigen behalten ihre Art
-	arten: [...FUHRPARK.map((f, art) => ({ art, f })).filter(e => !e.f.entfallen).map(({ art, f }) => ({ art, name: f.name, unter: ANTRIEB_NAME[f.antrieb] + ' · 5 Plätze' })), { art: HELI_ART, name: 'Hubschrauber', unter: 'fliegt · 4 Plätze' }, ...MOTOS.map((mo, i) => ({ art: MOTO_ART0 + i, name: mo.name, unter: 'Elektro-Motocross · 1 Platz' }))],
+	arten: [...FUHRPARK.map((f, art) => ({ art, f })).filter(e => !e.f.entfallen).map(({ art, f }) => ({ art, name: f.name, unter: ANTRIEB_NAME[f.antrieb] + ' · 5 Plätze' })), { art: HELI_ART, name: 'Hubschrauber', unter: 'fliegt · 4 Plätze' }, ...MOTOS.map((mo, i) => ({ art: MOTO_ART0 + i, name: mo.name, unter: 'Elektro-Motocross · 1 Platz' })), ...SPORTWAGEN.map((sw, i) => ({ art: SPORT_ART0 + i, name: sw.name, unter: sw.kurz + ' · Rennen' }))], // Rennen: 3 Sportwagen
 	bild: fahrzeugBild,
 	beiWahl: (art, einsteigen) => holeFahrzeug(art, einsteigen),
 	beiOeffnen: () => { // Maus freigeben (zum Anklicken), Stand der eigenen Fahrzeuge zeigen
@@ -1040,6 +1115,7 @@ function bewegeAndere(dt) {
 // Gastgeber: Nachricht von einem Mitspieler
 function vomMitspieler(id, m) {
 	if (!m || typeof m !== 'object') return;
+	if (m.t === 'rz') { rennen?.empfange(m); return; } // Rennen: Bestzeiten der anderen
 	if (m.t === 'hallo') { if (zustand === 'spiel') begruesse(id, m); else wartende.push({ id, m }); return; }
 	const s = andere.get(id); if (!s) return;
 	s.zuletzt = performance.now();
@@ -1081,6 +1157,7 @@ function begruesse(id, m) {
 // Mitspieler: Weltstand vom Gastgeber
 let letztesW = 0, getrennt = false;
 function vomGastgeber(m) {
+	if (m?.t === 'rz') { rennen?.empfange(m); return; } // Rennen
 	if (m?.t === 'st') { empfangeStoss(m); return; } // Stoß beim Rammen für mein Auto
 	if (!m || m.t !== 'w' || !autos.length) return;
 	letztesW = performance.now();
@@ -1268,6 +1345,7 @@ function bild(jetzt) {
 			else if (!(a.id === ich.imAuto && ich.sitz === 0)) a.folge(dt, grund);
 		}
 		if (allein()) ramm.leere(dt, jetzt); // leere Autos, die gerammt wurden, rutschen weiter (rechnet der Gastgeber)
+		if (rennen && ich.imAuto >= 0) rennen.update(dt, jetzt); else rennen?.update(dt, jetzt); // Rennen
 		ramm.sende(jetzt);
 		pflegeTuning(jetzt);
 		// Reifenspuren unter rutschenden Rädern (alle Autos, auch die der Mitspieler); Rauch nur auf „hoch“ und „mittel“
@@ -1286,6 +1364,7 @@ function bild(jetzt) {
 	}
 	zeigeAn(jetzt);
 	tageszeit?.update(jetzt, zustand === 'spiel' ? ich.pos : null);
+	welt.zaeune?.pflege(camera.position.x, camera.position.z); // Zäune
 	welt.update();
 	renderer.render(scene, camera);
 	rechenMs += (performance.now() - t0 - rechenMs) * 0.05; // gleitender Mittelwert der Rechenzeit je Bild
@@ -1294,3 +1373,5 @@ requestAnimationFrame(bild);
 
 // Zum Prüfen in der Browser-Konsole: window.spiel
 window.spiel = { renderer, Moto, ramm, tuning, oeffneTuning, aufTuning, get garage() { return garage; }, get stolper() { return stolper; }, ich, autos, fz, SPAWN, auswahl, holeFahrzeug, andere, netz, kam, tasten, touch, pad, steuer, get spuren() { return spuren; }, camera, scene, platzWechsel, setzeFahrzeugLicht, get platz() { return platz; }, get stufe() { return STUFEN[stufe].name; }, get welt() { return welt; }, get tageszeit() { return tageszeit; }, get zustand() { return zustand; }, get sitzplaetze() { return sitzplaetze; }, SITZ, get fps() { return fps; }, get rechenMs() { return rechenMs; }, einAus };
+
+Object.defineProperty(window.spiel, "rennen", { get: () => rennen }); // Rennen: zum Prüfen in der Konsole

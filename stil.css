@@ -142,6 +142,7 @@ body.touch #mess { top: auto; bottom: 16px; }
 #tRennen, #tBremse { width: 72px; height: 72px; right: calc(112px + env(safe-area-inset-right)); bottom: calc(26px + env(safe-area-inset-bottom)); }
 #tHoch, #tRunter { width: 72px; height: 72px; right: calc(112px + env(safe-area-inset-right)); }
 #tHoch { bottom: calc(104px + env(safe-area-inset-bottom)); }
+#tSpring { width: 72px; height: 72px; right: calc(112px + env(safe-area-inset-right)); bottom: calc(104px + env(safe-area-inset-bottom)); font-size: 12px; } /* Klettern */
 #tRunter { bottom: calc(22px + env(safe-area-inset-bottom)); }
 #tHand { width: 72px; height: 72px; right: calc(194px + env(safe-area-inset-right)); bottom: calc(26px + env(safe-area-inset-bottom)); font-size: 11px; }
 #tFahrer { width: 72px; height: 72px; right: calc(112px + env(safe-area-inset-right)); bottom: calc(26px + env(safe-area-inset-bottom)); }
