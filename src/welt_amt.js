@@ -102,11 +102,16 @@ const PLATTENWEG = { breit: 3.9, spur: 1.1, luecke: 0.7 }; // Plattenweg quer: R
 // autoWeit = bis dahin sind die einfachen Autos einer Kachel zu sehen.
 // Häuser (gebaeude_*.js): haus = Ausbau beim Bauen der Kachel (0 nur Texturen · 1 + Fensterbänke, Rinnen, Firste, Schornsteine, Biber- und Kiesdächer, Normalenbilder · 2 + Fensterrahmen mit Tiefe, Läden, Türgewände, Fallrohre, Attika),
 // hausNah = nur so nah an der Kachel werden Fensterbänke/-rahmen, Läden, Türgewände gezeichnet, hausWeit = Rinnen, Firste, Schornsteine, Sockelkanten.
+// Neu am 08.12.2026 (Ole: „ich will gar nichts mehr laden sehen“): fein2 = bis dahin Gelände alle 5 m (dahinter 10 m), zaun = Umkreis der Zaun-Gitter (welt_zaeune.js),
+// bewF = Faktor auf Reichweite des Nahbewuchses (welt_bewuchs.js, nur hoch/ultra), vorSek = so viele Sekunden voraus werden Kacheln in Fahrtrichtung versorgt,
+// laden = gleichzeitige Kachel-Abrufe, bau = Zeitbudget je Bild für den Kachelbau in ms (normal / bei langer Schlange).
+// Stufe „ultra“ (nur im Menü, nur starker PC): etwa doppelte Nah-Radien. Alt → neu der übrigen Stufen: siehe LIESMICH „Radien je Stufe“.
 const FEINHEIT = {
-	minimal: { baumNah: 0, baumZahl: 0, gras: 0, grasZahl: 0, fein: -1, korn: 0, detail: 0, busch: 180, buschNah: 14, buschZahl: 60, autoNah: 0, autoZahl: 0, autoWeit: 130, haus: 0, hausNah: 0, hausWeit: 0 },
-	niedrig: { baumNah: 0, baumZahl: 0, gras: 0, grasZahl: 0, fein: -1, korn: 30, detail: 0, busch: 220, buschNah: 20, buschZahl: 120, autoNah: 0, autoZahl: 0, autoWeit: 200, haus: 0, hausNah: 0, hausWeit: 0 },
-	mittel: { baumNah: 60, baumZahl: 110, gras: 17, grasZahl: 1100, fein: 45, korn: 50, detail: 35, busch: 280, buschNah: 30, buschZahl: 240, autoNah: 45, autoZahl: 36, autoWeit: 300, haus: 1, hausNah: 70, hausWeit: 150 },
-	hoch: { baumNah: 110, baumZahl: 300, gras: 30, grasZahl: 3200, fein: 120, korn: 75, detail: 70, busch: 380, buschNah: 45, buschZahl: 480, autoNah: 110, autoZahl: 120, autoWeit: 600, haus: 2, hausNah: 100, hausWeit: 200 },
+	minimal: { baumNah: 0, baumZahl: 0, gras: 0, grasZahl: 0, fein: -1, fein2: 320, korn: 0, detail: 0, busch: 180, buschNah: 14, buschZahl: 60, autoNah: 0, autoZahl: 0, autoWeit: 130, haus: 0, hausNah: 0, hausWeit: 0, zaun: 110, bewF: 1, vorSek: 3, laden: 4, bau: [4, 10] },
+	niedrig: { baumNah: 0, baumZahl: 0, gras: 0, grasZahl: 0, fein: -1, fein2: 320, korn: 30, detail: 0, busch: 240, buschNah: 24, buschZahl: 120, autoNah: 0, autoZahl: 0, autoWeit: 230, haus: 0, hausNah: 0, hausWeit: 0, zaun: 150, bewF: 1, vorSek: 3, laden: 4, bau: [4, 10] },
+	mittel: { baumNah: 75, baumZahl: 150, gras: 22, grasZahl: 1500, fein: 55, fein2: 340, korn: 55, detail: 40, busch: 320, buschNah: 38, buschZahl: 300, autoNah: 60, autoZahl: 48, autoWeit: 360, haus: 1, hausNah: 85, hausWeit: 180, zaun: 220, bewF: 1, vorSek: 3, laden: 6, bau: [4, 10] },
+	hoch: { baumNah: 160, baumZahl: 420, gras: 42, grasZahl: 4800, fein: 160, fein2: 420, korn: 90, detail: 90, busch: 450, buschNah: 65, buschZahl: 700, autoNah: 150, autoZahl: 170, autoWeit: 800, haus: 2, hausNah: 130, hausWeit: 260, zaun: 450, bewF: 1.3, vorSek: 4, laden: 6, bau: [5, 12] },
+	ultra: { baumNah: 260, baumZahl: 900, gras: 70, grasZahl: 9000, fein: 260, fein2: 700, korn: 110, detail: 120, busch: 700, buschNah: 100, buschZahl: 1400, autoNah: 220, autoZahl: 300, autoWeit: 1200, haus: 2, hausNah: 200, hausWeit: 420, zaun: 900, bewF: 2, vorSek: 6, laden: 10, bau: [6, 14] },
 };
 
 // Kann der Browser Bilder abseits des Hauptablaufs entpacken und dabei gleich wenden (createImageBitmap mit
@@ -266,7 +271,7 @@ export class Welt {
 		this.camera.getWorldDirection(this._ziel); this._ziel.y = 0;
 		if (this._ziel.lengthSq() > 1e-6) this._ziel.normalize();
 		const gx = kam.x + this._ziel.x * this.Q.gras * 0.55, gz = kam.z + this._ziel.z * this.Q.gras * 0.55;
-		if (this.grasAlt || Math.hypot(gx - this.grasOrt.x, gz - this.grasOrt.z) > 2.5) this.fuelleGras(gx, gz);
+		if (this.grasAlt || Math.hypot(gx - this.grasOrt.x, gz - this.grasOrt.z) > Math.max(2.5, this.Q.gras * 0.08)) this.fuelleGras(gx, gz);
 		// Wasser fließt (das Wellenmuster wandert langsam)
 		const jetzt = performance.now() / 1000;
 		if (this.S) this.S.wellen.offset.set(jetzt * 0.013, -jetzt * 0.05);
@@ -338,7 +343,7 @@ export class Welt {
 	}
 	bodenStufe(t, px, pz) { // 1 = alle 2,5 m, 2 = alle 5 m, 4 = alle 10 m
 		const d = this.abstand(t, px, pz);
-		return d < this.Q.fein ? 1 : d < 320 ? 2 : 4;
+		return d < this.Q.fein ? 1 : d < (this.Q.fein2 || 320) ? 2 : 4;
 	}
 	// Geglättete Geschwindigkeit der Kamera. Sprünge (Spielstart, zurück zum Start, Fahrzeug geholt) zählen nicht als Tempo.
 	merkeTempo(kam) {
@@ -362,7 +367,7 @@ export class Welt {
 		if (!sofort && jetzt - this.letztePflege < (v > 20 ? 120 : 300)) return;
 		this.letztePflege = jetzt;
 		// Vorhalt: ab 30 km/h wird der Ort in 3 Sekunden mit versorgt (höchstens 40 % der Sichtweite voraus)
-		const lv = v < 8 ? 0 : Math.min(v * 3, this.weit * 0.4), V = this.vor;
+		const vs = this.Q.vorSek || 3, lv = v < 8 ? 0 : Math.min(v * vs, this.weit * (vs > 3 ? 0.5 : 0.4)), V = this.vor; // Ultra: 6 s voraus
 		V.x = px; V.z = pz; V.dx = lv ? T.x / v * lv : 0; V.dz = lv ? T.z / v * lv : 0;
 		const K = this.K, ci = Math.floor(px / K), cj = Math.floor(pz / K), reich = Math.ceil((this.weit + lv) / K);
 		if (this.halte && jetzt > this.halteBis) this.halte = null;
@@ -396,7 +401,7 @@ export class Welt {
 	// Startet Abrufe, bis die Höchstzahl gleichzeitig läuft – beim Durchgang von pflege() und gleich nach jedem fertigen
 	// Abruf (früher nur alle 0,3 s vier Stück: nach einem Sprung dauerte das Füllen der Umgebung entsprechend lange).
 	pumpe() {
-		const hoechstens = this.Q.fein < 0 ? 4 : 6; // Handy-Stufen (minimal/niedrig) wie bisher 4
+		const hoechstens = this.Q.laden || (this.Q.fein < 0 ? 4 : 6); // Handy-Stufen (minimal/niedrig) 4, Ultra 10
 		while (this.unterwegs < hoechstens && this.wunsch.length) {
 			const w = this.wunsch.shift();
 			if (!this.kacheln.has(nr(w.i, w.j))) this.hole(w.i, w.j);
@@ -439,7 +444,7 @@ export class Welt {
 	// Baut Kacheln in Schritten (Boden · Häuser · Wege · Grün · Rest) mit Zeitbudget je Aufruf: Ein Bild trägt höchstens
 	// das Budget plus einen Schritt, statt wie früher eine ganze Kachel am Stück. Die dringendste Kachel (nah an der
 	// Fahrstrecke) zuerst; sichtbar wird eine Kachel erst, wenn sie fertig ist.
-	baueNaechste(budget = !this.geladen ? 40 : this.bauSchlange.length > 8 ? 10 : 4) {
+	baueNaechste(budget = !this.geladen ? 40 : (this.Q.bau || [4, 10])[this.bauSchlange.length > 8 ? 1 : 0]) {
 		// Erst bauen, wenn die Baummodelle da sind (update() läuft schon während des Ladens; baueGruen braucht die Baumarten).
 		if (!this.baumArten) return;
 		const beginn = performance.now();
@@ -599,6 +604,18 @@ export class Welt {
 		if (this.zaeune) return this.zaeune.blockiert(x, z, r); // Zäune: Zäune, Stützmauern, Leitplanken, Hecken
 		return null;
 	}
+	// Büsche und Hecken (nicht fest, seit 08.12.2026): steckt (x, z) in einem Busch (Kachel-Büsche) oder einer Hecke (Zäune-Daten)? Fahrzeuge werden dort etwas langsamer.
+	strauchBei(x, z) {
+		if (this.zaeune?.strauchBei(x, z, 0.9)) return true;
+		const t = this.kacheln.get(nr(Math.floor(x / this.K), Math.floor(z / this.K))), P = t?.buschListe; if (!P) return false;
+		for (let o = 0; o < P.length; o += 11) {
+			const dx = P[o] - x; if (dx > 3 || dx < -3) continue; const dz = P[o + 2] - z; if (dz > 3 || dz < -3) continue;
+			if (Math.hypot(dx, dz) < Math.max(0.6, Math.min(P[o + 3], 2.4) * 0.42)) return true;
+		}
+		return false;
+	}
+	// Zaun umfahren (siehe welt_zaeune.js): Fahrzeug mit Tempo trifft einen Holz-/Maschendraht-/Weidezaun → kippt um, lokal
+	faelleZaun(b, x, z, sin, cos) { return this.zaeune ? this.zaeune.faelleZaun(b, x, z, sin, cos) : 0; }
 	// Verdeckt ein Haus die Sicht auf diesen Punkt? (für die Kamera)
 	sichtBlockiert(x, y, z) {
 		const haus = this.blockiert(x, z, 0.25);
@@ -900,7 +917,7 @@ export class Welt {
 		S.busch.onBeforeCompile = buschFlick(false); S.busch.customProgramCacheKey = () => 'busch-fern';
 		S.buschFein = new THREE.MeshLambertMaterial({ map: T.laub, vertexColors: true });
 		S.buschFein.onBeforeCompile = buschFlick(true); S.buschFein.customProgramCacheKey = () => 'busch-nah';
-		this.buschPool = S.buschNah.map(g => { const b = new THREE.InstancedMesh(g, S.buschFein, 480); b.count = 0; b.visible = false; b.frustumCulled = false; b.receiveShadow = true; this.scene.add(b); return b; });
+		this.buschPool = S.buschNah.map(g => { const b = new THREE.InstancedMesh(g, S.buschFein, 1400); b.count = 0; b.visible = false; b.frustumCulled = false; b.receiveShadow = true; this.scene.add(b); return b; });
 		// Grasbüschel und Baumbilder: zwei gekreuzte Flächen, Normalen nach oben (gleichmäßig hell, von beiden Seiten)
 		const gg = new THREE.BufferGeometry(), gp = [], gu = [], gn = [], gi = [];
 		for (let k = 0; k < 2; k++) {
@@ -910,7 +927,7 @@ export class Welt {
 		gg.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3)); gg.setAttribute('uv', new THREE.Float32BufferAttribute(gu, 2)); gg.setAttribute('normal', new THREE.Float32BufferAttribute(gn, 3)); gg.setIndex(gi);
 		S.kreuzGeo = gg;
 		S.gras = new THREE.MeshLambertMaterial({ map: T.gras, alphaTest: 0.3 });
-		this.gras = new THREE.InstancedMesh(gg.clone(), S.gras, 3600);
+		this.gras = new THREE.InstancedMesh(gg.clone(), S.gras, 9000);
 		this.gras.count = 0; this.gras.frustumCulled = false; this.gras.receiveShadow = true; this.scene.add(this.gras);
 		// Laterne (Altstadt-Form): Sockel, Mast, Hals, Leuchtenkopf, Dach und Spitze, alle rund um dieselbe senkrechte
 		// Achse (x = z = 0) gebaut, damit der Kopf sicher mittig auf dem Mast sitzt. Der Sockel reicht 0,5 m in den Boden
@@ -1795,7 +1812,7 @@ export class Welt {
 		this.grasOrt.set(gx, 0, gz); this.grasAlt = false;
 		const R = this.Q.gras, kam = this.camera.position;
 		if (R <= 0 || kam.y - this.hoehe(kam.x, kam.z) > 40) { g.count = 0; g.visible = false; return; }
-		const zelle = R > 20 ? 0.95 : 1.05, K = this.K, max = Math.min(this.Q.grasZahl, 3600);
+		const zelle = (R > 20 ? 0.95 : 1.05) * Math.sqrt(Math.max(1, R / 30)), K = this.K, max = Math.min(this.Q.grasZahl, 9000); // Ultra: gröberes Raster, damit der Umkreis nicht quadratisch teurer wird
 		const m = new THREE.Matrix4(), q = new THREE.Quaternion(), ort = new THREE.Vector3(), mass = new THREE.Vector3(), farbe = new THREE.Color();
 		let n = 0;
 		for (let a = Math.floor((gx - R) / zelle); a <= Math.floor((gx + R) / zelle) && n < max; a++) for (let b = Math.floor((gz - R) / zelle); b <= Math.floor((gz + R) / zelle) && n < max; b++) {

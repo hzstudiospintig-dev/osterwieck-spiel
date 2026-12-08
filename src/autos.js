@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { baueKarosserie, setzeSpiegelung, tuneKarosserie, raeumeTuning } from './fahrzeuge/karosserie.js';
 import { MODELLE } from './fahrzeuge/modelle.js';
 import { pruefeTuning, tuningWerte, wirkung } from './fahrzeuge/tuning.js';
-import { holeKontext, ausgang } from './ton.js'; // Ton
+import { holeKontext, ausgang, strauchTon } from './ton.js'; // Ton
 import { setzeUntergrund, startUntergrund, startSenkrecht, senkrecht, feder, rauheit } from './fahrzeuge/untergrund.js';
 
 // Die acht Autos im Spiel: Modell, Lackfarbe, Kennzeichen (HZ = Landkreis Harz). Die Reihenfolge ist bei allen
@@ -347,7 +347,15 @@ export class Auto {
 				if (!b) continue;
 				// Laterne: fällt um, das Auto verliert nur etwas Tempo (Ole 05.12.); alles andere stoppt wie bisher
 				if (b[2]?.laterne && welt.faelleLaterne) { welt.faelleLaterne(b, sin, cos); u *= 0.85; v *= 0.85; continue; }
+				// Zaun (Holz, Maschendraht, Weide) umfahren: ab ca. 15 km/h kippt das getroffene Feld, das Fahrzeug verliert etwas Tempo (Ole 08.12.2026)
+				if (b.umfahrbar && Math.abs(u) > 4.2 && welt.faelleZaun) { const rv = u >= 0 ? 1 : -1; if (welt.faelleZaun(b, nx + sin * zl, nz + cos * zl, sin * rv, cos * rv)) { u *= 0.85; v *= 0.85; continue; } }
 				stoss(); return;
+			}
+			// Büsche und Hecken sind weich: durchfahrbar, beim Eintritt etwas langsamer, dabei raschelt es (kein Hindernis mehr)
+			if (welt.strauchBei) {
+				const drin = welt.strauchBei(nx, nz) || welt.strauchBei(nx + sin * halb, nz + cos * halb) || welt.strauchBei(nx - sin * halb, nz - cos * halb);
+				if (drin && Math.abs(u) > 1.5) { if (!this.imStrauch) { u *= 0.86; v *= 0.86; strauchTon(Math.min(1, Math.abs(u) / 15)); } else { const f = Math.max(0, 1 - dt * 0.35); u *= f; v *= f; } }
+				this.imStrauch = drin;
 			}
 		}
 		if (stufe > 0.18) { // Bordstein/Kante: Stoß und Tempoverlust, solange die Kante höher wird

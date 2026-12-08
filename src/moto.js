@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { Auto, FUHRPARK, kennzeichen, LICHT_AUS, profilKoerper } from './autos.js';
 import { baueSchatten } from './figur.js';
+import { strauchTon } from './ton.js'; // Ton: Rascheln im Busch
 import { DETAIL_WEITE } from './fahrzeuge/karosserie.js';
 import { setzeUntergrund, senkrecht, feder, rauheit } from './fahrzeuge/untergrund.js';
 
@@ -460,7 +461,15 @@ export class Moto extends Auto {
 				const b = welt.blockiert(nx + sin * zl, nz + cos * zl, 0.6);
 				if (!b) continue;
 				if (b[2]?.laterne && welt.faelleLaterne) { welt.faelleLaterne(b, sin, cos); u *= 0.85; v *= 0.85; continue; }
+				// Zaun (Holz, Maschendraht, Weide) umfahren: ab ca. 15 km/h kippt das getroffene Feld, das Fahrzeug verliert etwas Tempo (Ole 08.12.2026)
+				if (b.umfahrbar && Math.abs(u) > 4.2 && welt.faelleZaun) { const rv = u >= 0 ? 1 : -1; if (welt.faelleZaun(b, nx + sin * zl, nz + cos * zl, sin * rv, cos * rv)) { u *= 0.85; v *= 0.85; continue; } }
 				stoss(); return;
+			}
+			// Büsche und Hecken sind weich: durchfahrbar, beim Eintritt etwas langsamer, dabei raschelt es (kein Hindernis mehr)
+			if (welt.strauchBei) {
+				const drin = welt.strauchBei(nx, nz) || welt.strauchBei(nx + sin * halb, nz + cos * halb) || welt.strauchBei(nx - sin * halb, nz - cos * halb);
+				if (drin && Math.abs(u) > 1.5) { if (!this.imStrauch) { u *= 0.86; v *= 0.86; strauchTon(Math.min(1, Math.abs(u) / 15)); } else { const f = Math.max(0, 1 - dt * 0.35); u *= f; v *= f; } }
+				this.imStrauch = drin;
 			}
 		}
 		if (stufe > 0.22) { const dk = stufe - this.kante; if (dk > 0.03) { u *= 1 - Math.min(0.5, dk * 2); this.fedV -= dk * 8; } }

@@ -53,6 +53,13 @@ export function fahrzeugLandung(ctx, ziel, s) {
 	stoss(ctx, ziel, t + 0.02, { f: 1800, q: 0.7, d: 0.1, a: 0.12 * w });
 }
 
+// Durch einen Busch oder eine Hecke fahren: kurzes Rascheln (Rauschen, hell und kurz), s = 0 … 1 (Tempo)
+export function strauchKlang(ctx, ziel, s) {
+	const t = ctx.currentTime + 0.005, w = 0.3 + 0.7 * klemme(s, 0, 1);
+	for (let i = 0; i < 4; i++) stoss(ctx, ziel, t + i * 0.045 * (0.6 + Math.random() * 0.8), { f: 2600 + Math.random() * 2200, q: 0.7, d: 0.09, a: 0.12 * w, typ: 'bandpass' });
+	stoss(ctx, ziel, t, { f: 900, q: 0.5, d: 0.22, a: 0.1 * w, typ: 'lowpass' });
+}
+
 // ---------- Rennen ----------
 function piep(ctx, ziel, f, t, d, a, typ = 'sine') {
 	for (const [m, w, ty] of [[1, 1, typ], [2, 0.25, 'sine']]) {

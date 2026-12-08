@@ -135,7 +135,7 @@ export class Bewuchs {
 
 	// Erst beim ersten Mal auf „hoch“ bauen (auf dem Handy entsteht nie etwas)
 	bauen() {
-		const wind = this.wind;
+		const wind = this.wind, F = this.faktor = this.welt.Q?.bewF || 1; // 08.12.2026: Reichweite × F, Rasterabstand × √F (Anzahl × F), Platz × F (hoch 1,3 · ultra 2)
 		const pflanze = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, side: THREE.DoubleSide });
 		pflanze.onBeforeCompile = sh => { // Wind: die Spitzen schwanken, je höher desto mehr (Phase aus dem Ort der Instanz)
 			sh.uniforms.uWind = wind;
@@ -152,6 +152,7 @@ export class Bewuchs {
 		busch.userData.geteilt = true;
 		// Arten: Form, Stoff, Größe des Platzes, Abstand der Rasterpunkte (m), Reichweite R (m)
 		const art = (name, geo, stoff, max, schritt, R) => {
+			max = Math.round(max * F); schritt *= Math.sqrt(F); R *= F;
 			const m = new THREE.InstancedMesh(geo, stoff, max);
 			m.count = 0; m.frustumCulled = false; m.receiveShadow = true; m.castShadow = false; m.visible = false; m.name = 'bewuchs-' + name;
 			m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -172,19 +173,21 @@ export class Bewuchs {
 		this.gebaut = true;
 	}
 
+	abbauen() { for (const k in this.arten) { const m = this.arten[k].m; this.welt.scene.remove(m); m.dispose(); m.geometry.dispose(); } this.arten = null; this.gebaut = false; this.alt = true; }
 	zeigeAlles(an) { if (!this.gebaut) return; for (const k in this.arten) { const a = this.arten[k]; a.m.visible = an && a.n > 0; } }
 
 	// einmal pro Bild (welt_amt.js update): nur auf „hoch“ aktiv
 	update(kam) {
 		const w = this.welt;
-		if (w.letzteStufe?.name !== 'hoch' || !w.geladen || new URLSearchParams(location.search).get('bewuchs') === 'aus') { if (this.gebaut) this.zeigeAlles(false); this.alt = true; return; }
+		if (!(w.letzteStufe?.name === 'hoch' || w.letzteStufe?.name === 'ultra') || !w.geladen || new URLSearchParams(location.search).get('bewuchs') === 'aus') { if (this.gebaut) this.zeigeAlles(false); this.alt = true; return; }
+		if (this.gebaut && this.faktor !== (w.Q?.bewF || 1)) this.abbauen(); // Stufe gewechselt (hoch ↔ ultra): Reichweiten neu
 		if (!this.gebaut) this.bauen();
 		const jetzt = performance.now();
 		this.wind.value = (jetzt / 1000) % 3600;
 		const hoch = kam.y - w.hoehe(kam.x, kam.z);
 		if (hoch > 45) { this.zeigeAlles(false); this.alt = true; return; } // im Flug: nichts davon sichtbar
 		// Nachfüllen, wenn die Kamera 3 m gewandert ist, die Stufe gerade gewechselt hat oder alle 4 s (neue Kacheln sind fertig geworden)
-		if (!this.alt && Math.hypot(kam.x - this.ort.x, kam.z - this.ort.z) < 3 && jetzt - this.zuletzt < 4000) { this.zeigeAlles(true); return; }
+		if (!this.alt && Math.hypot(kam.x - this.ort.x, kam.z - this.ort.z) < 3 * this.faktor && jetzt - this.zuletzt < 4000) { this.zeigeAlles(true); return; }
 		this.fuelle(kam); this.alt = false; this.zuletzt = jetzt; this.ort.set(kam.x, 0, kam.z);
 	}
 

@@ -18,9 +18,10 @@ const GRAD = Math.PI / 180;
 // Sichtweite in Metern je Stufe: gross (Fermenter, Masten, Windräder, Solarfelder …) / klein (Schuppen, Tore, Spielgeräte); nie über die Sichtweite der Stufe
 const WEITE = {
 	minimal: { gross: 320, klein: 90 },
-	niedrig: { gross: 450, klein: 150 },
-	mittel: { gross: 650, klein: 280 },
-	hoch: { gross: 1000, klein: 450 },
+	niedrig: { gross: 480, klein: 170 },
+	mittel: { gross: 720, klein: 320 },
+	hoch: { gross: 1150, klein: 700 },
+	ultra: { gross: 2000, klein: 1100 },
 };
 const GROSS = new Set(['gas', 'silo', 'mast', 'wind', 'solar', 'miete', 'turm']);
 

@@ -25,10 +25,10 @@ const RASTER = 380;
 const WEITE = 750; // ab hier schrumpfen Vögel auf null
 
 const QUALITAET = {            // Vögel je Stufe: Schwarm-Vögel, Tauben
-	minimal: { vogel: 10, tauben: 0 },
-	niedrig: { vogel: 24, tauben: 4 },
-	mittel: { vogel: 56, tauben: 8 },
-	hoch: { vogel: 96, tauben: 14 },
+	minimal: { vogel: 5, tauben: 0 },   // halbiert 08.12.2026 (Ole: zu viele)
+	niedrig: { vogel: 12, tauben: 4 },
+	mittel: { vogel: 28, tauben: 8 },
+	hoch: { vogel: 48, tauben: 14 },
 };
 const MAX_VOEGEL = 96, MAX_TAUBEN = 14;
 

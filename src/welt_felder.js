@@ -13,7 +13,7 @@ import * as THREE from 'three';
 
 const FELD = 5, N = 50; // Kantenlänge eines Felds in Metern, Felder je Kachelkante
 // Je Qualitätsstufe: R = bis dahin (Meter) reicht der Bewuchs, n = Zahl der Schichten. minimal: aus.
-const STUFE = { niedrig: { R: 45, n: 3 }, mittel: { R: 110, n: 8 }, hoch: { R: 180, n: 16 } };
+const STUFE = { niedrig: { R: 55, n: 3 }, mittel: { R: 130, n: 8 }, hoch: { R: 230, n: 16 }, ultra: { R: 400, n: 16 } }; // 08.12.2026 größer (vorher 45 / 110 / 180)
 // Wuchshöhe je Art in Metern (Nummern wie in baue_stadt.py: 1 Wiese, 2 Getreide, 3 Raps, 4 Mais, 5 Stoppel)
 const HOCH = [0, 0.2, 0.75, 1.2, 2.0, 0.15];
 // fester Zufallswert 0…1 aus ganzen Zahlen

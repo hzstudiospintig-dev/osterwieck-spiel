@@ -10,11 +10,11 @@ const PARAM = new URLSearchParams(location.search);
 
 // key, titel, werte [wert, text], standard, hinweis (fester Text), sperre(k) = Text, wenn die Adresse die Zeile festlegt, info(k) = lebendiger Zusatz
 export const OPTIONEN = [
-	{ key: 'qualitaet', titel: 'Bildqualität', standard: 'auto', werte: [['auto', 'Auto'], ['minimal', 'Minimal'], ['niedrig', 'Niedrig'], ['mittel', 'Mittel'], ['hoch', 'Hoch']],
-		hinweis: 'Auto regelt selbst herunter, wenn es ruckelt. Schärfere Bodenbilder kommen beim Nachladen der Kacheln.',
+	{ key: 'qualitaet', titel: 'Bildqualität', standard: 'auto', werte: [['auto', 'Auto'], ['minimal', 'Minimal'], ['niedrig', 'Niedrig'], ['mittel', 'Mittel'], ['hoch', 'Hoch'], ['ultra', 'Ultra']],
+		hinweis: 'Auto regelt selbst herunter, wenn es ruckelt. Ultra (nur starker PC, wählt Auto nie): Gras, Büsche, Bäume, Zäune, Häuser, Autos laden doppelt so weit – man sieht kaum noch etwas nachladen.',
 		sperre: k => k.qualitaetFest() ? 'Per Adresse (?q=) festgelegt' : '', fest: k => k.qualitaetFest() ? k.stufeName() : '', info: k => 'Gerade: ' + k.stufeName() },
-	{ key: 'sichtweite', titel: 'Sichtweite', standard: 'normal', werte: [['kurz', 'Kurz'], ['normal', 'Normal'], ['weit', 'Weit']],
-		hinweis: 'Wie weit die Welt geladen wird. Weit kostet Leistung.', info: k => 'Gerade: ' + k.weit() + ' m' },
+	{ key: 'sichtweite', titel: 'Sichtweite', standard: 'normal', werte: [['kurz', 'Kurz'], ['normal', 'Normal'], ['weit', 'Weit'], ['sehr', 'Sehr weit']],
+		hinweis: 'Wie weit die Welt geladen wird. Weit und Sehr weit kosten Leistung und Speicher.', info: k => 'Gerade: ' + k.weit() + ' m' },
 	{ key: 'schatten', titel: 'Schatten', standard: 'an', werte: [['an', 'An'], ['aus', 'Aus']], hinweis: 'Aus spart viel Leistung. Nachts gibt es ohnehin keine.' },
 	{ key: 'bewuchs', titel: 'Bewuchs (Gras, Büsche nah)', standard: 'an', werte: [['an', 'An'], ['aus', 'Aus']],
 		hinweis: 'Gibt es nur bei Bildqualität Hoch.', sperre: () => PARAM.get('bewuchs') === 'aus' ? 'Per Adresse (?bewuchs=aus) abgeschaltet' : '', fest: () => PARAM.get('bewuchs') === 'aus' ? 'aus' : '' },

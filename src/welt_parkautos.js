@@ -132,7 +132,7 @@ export class ParkAutos {
 	baueVorrat() {
 		const geos = [bauePkw(FORM[0]), bauePkw(FORM[1]), bauePkw(FORM[2]), baueLieferwagen(FORM[3]), baueKasten(FORM[4])];
 		this.vorrat = geos.map((g, n) => {
-			const m = new THREE.InstancedMesh(g, this.stoffNah, n < 3 ? 80 : 24);
+			const m = new THREE.InstancedMesh(g, this.stoffNah, n < 3 ? 160 : 50);
 			m.count = 0; m.visible = false; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
 			this.welt.scene.add(m); return m;
 		});

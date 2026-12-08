@@ -2,7 +2,11 @@
 // Je Kachel (250 m) werden nur wenige zusammengeführte Gitter gebaut (Zaunfelder mit Durchsicht-Textur, Pfosten/Leitplanken in
 // Vertexfarben, Stein), und nur in Sichtweite; die Kollision (blockiert) gilt für alle gebauten Kacheln.
 // Art-Kürzel: h Holzzaun · m Metall/Maschendraht · d Weidedraht · g Geländer · r Stützmauer · s Stadtmauer · l Leitplanke · e Hecke (nur Kollision)
-// Hindernis-Rückgabe von blockiert(): { zaun: true, top (Oberkante, absolut), art } – top nutzt main.js zum Überspringen/Klettern.
+// Hindernis-Rückgabe von blockiert(): { zaun: true, top (Oberkante, absolut), art, seg } – top nutzt main.js zum Überspringen/Klettern.
+// Seit 08.12.2026 (Ole): Hecken (e) sind KEIN Hindernis mehr (strauchBei() meldet sie nur, Fahrzeuge verlieren dort etwas Tempo und es raschelt);
+// Holz-, Maschendraht- und Weidezäune (h, m, d) kippt ein Fahrzeug ab ca. 15 km/h um (faelleZaun(): nur die getroffenen Felder, nur lokal, mit kurzer
+// Kipp-Animation; beim Neuladen der Kachel steht der Zaun wieder). Mauern, Geländer und Leitplanken bleiben fest.
+const UMFAHRBAR = new Set(['h', 'm', 'd']);
 import * as THREE from 'three';
 
 const K = 250, ZELLE = 10;
@@ -62,8 +66,9 @@ export class Zaeune {
 
 	// Ruft main.js jedes Bild mit dem Ort der Kamera/Figur auf
 	pflege(x, z, jetzt = performance.now()) {
+		this.animiere(jetzt);
 		if (jetzt - this.letzte < 400) return; this.letzte = jetzt;
-		const w = this.welt, niedrig = w.Q && w.Q.fein < 0, sicht = niedrig ? 110 : 170, halten = sicht + 120;
+		const w = this.welt, niedrig = w.Q && w.Q.fein < 0, sicht = w.Q?.zaun || (niedrig ? 110 : 170), halten = sicht + 120, reich = Math.ceil(sicht / K) + 1, mehr = sicht > 300 ? 2 : 1; // Umkreis je Stufe (FEINHEIT.zaun; vorher 110/170 m)
 		const ci = Math.floor(x / K), cj = Math.floor(z / K);
 		for (const [n, g] of [...this.gebaut]) {
 			const i = Math.floor(n / 1024) - 512, j = (n % 1024) - 512;
@@ -72,7 +77,7 @@ export class Zaeune {
 			else for (const m of g.meshes) m.visible = this.naehe(i, j, x, z) < sicht;
 		}
 		let baut = 0;
-		for (let i = ci - 2; i <= ci + 2 && baut < 1; i++) for (let j = cj - 2; j <= cj + 2 && baut < 1; j++) {
+		for (let i = ci - reich; i <= ci + reich && baut < mehr; i++) for (let j = cj - reich; j <= cj + reich && baut < mehr; j++) {
 			const n = nr(i, j), L = this.linien.get(n);
 			if (!L || this.gebaut.has(n)) continue;
 			const t = w.kacheln.get(n); if (!t || t.zustand !== 'da') continue;
@@ -119,8 +124,10 @@ export class Zaeune {
 					const ax = x0 + ux * l * k / teile, az = z0 + uz * l * k / teile, bx = x0 + ux * l * (k + 1) / teile, bz = z0 + uz * l * (k + 1) / teile;
 					const ya = y1, yb = bd(bx, bz); y1 = yb;
 					const top = Math.max(ya, yb) + hoch, stueck = l / teile;
-					eintragen({ ax, az, bx, bz, top, art, r: DICKE[art], kachel: n });
+					const sg = { ax, az, bx, bz, top, art, r: DICKE[art], kachel: n, ya, yb, hoch, stueck, um: false };
+					eintragen(sg);
 					if (art === 'e') continue;
+					if (UMFAHRBAR.has(art)) { sg.v0 = { fest: (B.fest?.p.length || 0) / 3, [art]: (B[art]?.p.length || 0) / 3 }; sg.v1 = null; sg.puffer = B; }
 					if (art === 'r' || art === 's') { // Mauerkörper: zwei Seiten, Krone, Stirn (Boden unten wird weggelassen)
 						const b = puffer('stein'), d = DICKE[art], qx = -uz * d, qz = ux * d, ub = Math.min(ya, yb) - 0.35, ta = ya + hoch, tb = yb + hoch, f = new THREE.Color(art === 's' ? 0xc4bdb0 : 0xb0aaa0), u1 = stueck / 2;
 						quad(b, [ax + qx, ub, az + qz], [bx + qx, ub, bz + qz], [bx + qx, tb, bz + qz], [ax + qx, ta, az + qz], qx / d, 0, qz / d, 0, u1, 0, (hoch + 0.35) / 1.2, f);
@@ -141,6 +148,7 @@ export class Zaeune {
 					quad(b, [ax, ya + unten, az], [bx, yb + unten, bz], [bx, yb + hoch, bz], [ax, ya + hoch, az], nx, 0, nz, 0, u1, 0, 1);
 					postenKasten(puffer('fest'), ax, az, ya, hoch + 0.05, art === 'h' ? 0.06 : 0.04, art === 'h' ? FARBE.pfosten : FARBE.metall);
 					if (k === teile - 1 && a >= p.length - 4) postenKasten(puffer('fest'), bx, bz, yb, hoch + 0.05, art === 'h' ? 0.06 : 0.04, art === 'h' ? FARBE.pfosten : FARBE.metall);
+					if (sg.v0) { sg.teile = [['fest', sg.v0.fest, B.fest.p.length / 3], [art, sg.v0[art], B[art].p.length / 3]]; delete sg.v0; delete sg.v1; delete sg.puffer; }
 				}
 			}
 		}
@@ -165,10 +173,61 @@ export class Zaeune {
 		let best = null, bd = 1e9;
 		for (const s of liste) {
 			const dx = s.bx - s.ax, dz = s.bz - s.az, f = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / (dx * dx + dz * dz || 1)));
+			if (s.art === 'e' || s.um) continue; // Hecken: durchfahrbar; umgekippte Zäune: weg
 			const d = Math.hypot(x - s.ax - dx * f, z - s.az - dz * f) - s.r;
 			if (d < r && d < bd) { bd = d; best = s; }
 		}
-		return best ? { zaun: true, top: best.top, art: best.art, oben: best.top } : null;
+		return best ? { zaun: true, top: best.top, art: best.art, oben: best.top, seg: best, umfahrbar: UMFAHRBAR.has(best.art) } : null;
+	}
+	// Steht an (x, z) eine Hecke (OSM oder geschätzt) im Umkreis r? → true. Nur zum Bremsen/Rascheln, kein Hindernis.
+	strauchBei(x, z, r = 0.9) {
+		const liste = this.zellen.get(Math.floor(x / ZELLE) + ',' + Math.floor(z / ZELLE)); if (!liste) return false;
+		for (const s of liste) {
+			if (s.art !== 'e') continue;
+			const dx = s.bx - s.ax, dz = s.bz - s.az, f = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / (dx * dx + dz * dz || 1)));
+			if (Math.hypot(x - s.ax - dx * f, z - s.az - dz * f) - s.r < r) return true;
+		}
+		return false;
+	}
+	// Zaun umfahren: das getroffene Feld und die Felder gleicher Art bis 2,6 m um die Trefferstelle (x, z) kippen weg (vom Fahrzeug weg: dir = Fahrtrichtung sin, cos).
+	// Gilt nur lokal. Das Feld verschwindet aus dem Kachel-Gitter (Eckpunkte auf einen Punkt), ein Kippstück fällt 0,5 s und liegt dann noch 25 s.
+	faelleZaun(b, x, z, sin, cos) {
+		const ziel = b?.seg; if (!ziel || ziel.um || !UMFAHRBAR.has(ziel.art)) return 0;
+		const g = this.gebaut.get(ziel.kachel); if (!g) return 0;
+		let zahl = 0;
+		const liste = this.zellen.get(Math.floor(x / ZELLE) + ',' + Math.floor(z / ZELLE)) || [];
+		for (const s of [ziel, ...liste]) {
+			if (s.um || s.art !== ziel.art || !s.teile) continue;
+			if (s !== ziel) { const mx = (s.ax + s.bx) / 2, mz = (s.az + s.bz) / 2; if (Math.hypot(mx - x, mz - z) > 2.6) continue; }
+			s.um = true; zahl++;
+			const gg = this.gebaut.get(s.kachel); if (!gg) continue;
+			for (const [name, v0, v1] of s.teile) {
+				const m = gg.meshes.find(q => q.name === 'zaun_' + name); if (!m) continue;
+				const p = m.geometry.attributes.position; for (let i = v0; i < v1; i++) p.setXYZ(i, 0, -50, 0); p.needsUpdate = true;
+			}
+			this.kippe(s, sin, cos);
+		}
+		return zahl;
+	}
+	kippe(s, sin, cos) {
+		this.materialien();
+		const l = Math.hypot(s.bx - s.ax, s.bz - s.az) || 1, ux = (s.bx - s.ax) / l, uz = (s.bz - s.az) / l, nx = -uz, nz = ux;
+		const geo = new THREE.BufferGeometry(), h = s.hoch, u1 = s.stueck / FELD;
+		geo.setAttribute('position', new THREE.Float32BufferAttribute([-l / 2, 0, 0, l / 2, 0, 0, l / 2, h, 0, -l / 2, h, 0], 3));
+		geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, u1, 0, u1, 1, 0, 1], 2)); geo.setIndex([0, 1, 2, 0, 2, 3]); geo.computeVertexNormals();
+		const m = new THREE.Mesh(geo, this.mat[s.art]); m.castShadow = false;
+		m.position.set((s.ax + s.bx) / 2, Math.min(s.ya, s.yb) - 0.02, (s.az + s.bz) / 2); m.rotation.order = 'YXZ'; m.rotation.y = -Math.atan2(uz, ux);
+		m.userData = { t0: performance.now(), vorz: (sin * nx + cos * nz) >= 0 ? 1 : -1, ende: 0 };
+		this.gruppe.add(m); (this.kippend ||= []).push(m);
+	}
+	// jedes Bild (main.js ruft pflege(); hier nur die Kipp-Animation)
+	animiere(jetzt = performance.now()) {
+		if (!this.kippend?.length) return;
+		for (let i = this.kippend.length - 1; i >= 0; i--) {
+			const m = this.kippend[i], t = (jetzt - m.userData.t0) / 1000, f = Math.min(1, t / 0.5);
+			m.rotation.x = m.userData.vorz * (Math.PI / 2 - 0.08) * (1 - Math.pow(1 - f, 2) * Math.cos(f * 3));   // kippt mit kleinem Nachwippen
+			if (t > 25) { this.gruppe.remove(m); m.geometry.dispose(); this.kippend.splice(i, 1); }
+		}
 	}
 }
 

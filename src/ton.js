@@ -6,7 +6,7 @@
 import { klemme, weich } from './ton_basis.js';
 import { FahrzeugStimme, profilVon } from './ton_fahrzeug.js';
 import { Umwelt } from './ton_umwelt.js';
-import { schrittKlang, sprungKlang, landungKlang, fahrzeugLandung, rennenKlang } from './ton_effekte.js';
+import { schrittKlang, sprungKlang, landungKlang, fahrzeugLandung, rennenKlang, strauchKlang } from './ton_effekte.js';
 
 const LEICHT = matchMedia('(pointer: coarse)').matches; // Handy: weniger fremde Stimmen
 const MAX_FREMD = LEICHT ? 2 : 3;
@@ -55,6 +55,14 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => { if (!document.hidden && TON.stimmen.size + (TON.umwelt ? 1 : 0) > 0 && performance.now() - TON.letzter > 700) stilleAlles(); }, 500);
 function stilleAlles() {
 	for (const s of TON.stimmen.values()) s.beende(); TON.stimmen.clear(); TON.umwelt?.stumm();
+}
+
+// ---------- Rascheln im Busch (autos.js / moto.js beim Durchfahren, höchstens alle 0,25 s) ----------
+let strauchT = 0;
+export function strauchTon(s = 1) {
+	const c = TON.ctx; if (!c || c.state !== 'running' || TON.aus || c.currentTime - strauchT < 0.25) return;
+	strauchT = c.currentTime;
+	try { strauchKlang(c, TON.gruppen.effekt, s); } catch { /* still */ }
 }
 
 // ---------- Rennen ----------

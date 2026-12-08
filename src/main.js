@@ -37,17 +37,20 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: !HANDY, powerPrefe
 // feld = Umkreis in Metern, in dem Schatten fallen · weit = Sichtweite in Metern (so weit wird die Welt geladen)
 const STUFEN = [
 	{ name: 'minimal', scharf: 0.85, schatten: 0, feld: 0, weit: 320 },
-	{ name: 'niedrig', scharf: 1.1, schatten: 1024, feld: 70, weit: 450 },
-	{ name: 'mittel', scharf: 1.5, schatten: 2048, feld: 110, weit: 650 },
-	{ name: 'hoch', scharf: 2, schatten: 4096, feld: 150, weit: 1000 },
+	{ name: 'niedrig', scharf: 1.1, schatten: 1024, feld: 70, weit: 480 },
+	{ name: 'mittel', scharf: 1.5, schatten: 2048, feld: 110, weit: 720 },
+	{ name: 'hoch', scharf: 2, schatten: 4096, feld: 170, weit: 1150 },
+	// Ultra (08.12.2026, nur im Menü wählbar, Auto nimmt sie nie): rund doppelte Nah-Radien (FEINHEIT in welt_amt.js), Welt bis 1800 m geladen. Nur für starke PCs.
+	{ name: 'ultra', scharf: 2, schatten: 4096, feld: 210, weit: 1800 },
 ];
+const alsHoch = n => n === 'ultra' ? 'hoch' : n; // Tageszeit, Himmel und Klarlack kennen nur vier Stufen; Ultra zählt dort wie Hoch
 const wunschStufe = STUFEN.findIndex(s => s.name === PARAM.get('q')); // ?q=niedrig legt die Stufe fest
 // Einstellungen: gespeicherte Qualität (Menü) gilt, solange die Adresse kein ?q= setzt; „auto“ = Startstufe und Herunterregeln wie bisher
 const gespeichertQ = STUFEN.findIndex(s => s.name === ladeWerte().qualitaet);
 let stufe = wunschStufe >= 0 ? wunschStufe : gespeichertQ >= 0 ? gespeichertQ : (HANDY ? 2 : 3);
 // Einstellungen: Stufe plus Sichtweite aus dem Menü (Schatten regelt `schattenAnwenden`, weil die Welt „fein“ an die Schattenauflösung koppelt)
-const SICHT = { kurz: 0.7, normal: 1, weit: 1.35 };
-const qEff = () => ({ ...STUFEN[stufe], weit: Math.round(STUFEN[stufe].weit * (SICHT[einst.werte.sichtweite] || 1)) });
+const SICHT = { kurz: 0.7, normal: 1, weit: 1.35, sehr: 1.7 };
+const qEff = () => ({ ...STUFEN[stufe], weit: Math.min(Math.round(STUFEN[stufe].weit * (SICHT[einst.werte.sichtweite] || 1)), STUFEN[stufe].name === 'ultra' ? 2600 : 1900) }); // Obergrenze schützt den Speicher
 function setzeStufe() {
 	const q = qEff();
 	renderer.setPixelRatio(Math.min(devicePixelRatio, q.scharf));
@@ -486,9 +489,9 @@ async function starteWelt() {
 		{ const { Zaeune } = await import('./welt_zaeune.js'); welt.zaeune = new Zaeune(welt, scene); } // Zäune
 		// Tageszeit wie in echt (echte Uhr; Testschalter ?zeit=22:30 und ?zeitraffer=60)
 		const { Tageszeit } = await import('./tageszeit.js');
-		tageszeit = new Tageszeit({ scene, camera, param: PARAM, handy: HANDY, stufe: () => STUFEN[stufe].name });
+		tageszeit = new Tageszeit({ scene, camera, param: PARAM, handy: HANDY, stufe: () => alsHoch(STUFEN[stufe].name) });
 		tageszeit.uebernimm(zeitVomGastgeber);
-		{ const { Himmel } = await import('./himmel.js'); himmel = new Himmel({ scene, camera, tageszeit, welt, param: PARAM, stufe: () => STUFEN[stufe].name, an: einst.werte.himmelLeben !== 'aus' }); } // Himmel
+		{ const { Himmel } = await import('./himmel.js'); himmel = new Himmel({ scene, camera, tageszeit, welt, param: PARAM, stufe: () => alsHoch(STUFEN[stufe].name), an: einst.werte.himmelLeben !== 'aus' }); } // Himmel
 	}
 	for (let i = 0; i <= HELI_ART; i++) if (!FUHRPARK[i]?.entfallen) baueFahrzeug(i, i); // die festen Fahrzeuge: Kennung = Art (entfallene Autos, z. B. der rote Golf, bleiben weg; ihre Kennung bleibt frei)
 	platz = new Landeplatz(scene); platz.update(performance.now(), welt);
@@ -920,9 +923,9 @@ function baueFahrzeug(id, art, besitzer) {
 	const kz = geholt ? 'HZ OW ' + (100 + id % 900) : undefined;
 	const a = art === HELI_ART ? new Heli(id, scene)
 		: art === HELI2_ART ? new Heli(id, scene, HELI_SCHNELL)
-		: art >= SPORT_ART0 ? new Sport(id, scene, { art, kz, glanz: STUFEN[stufe].name === 'hoch' }) // Rennen
+		: art >= SPORT_ART0 ? new Sport(id, scene, { art, kz, glanz: alsHoch(STUFEN[stufe].name) === 'hoch' }) // Rennen
 		: art > HELI_ART ? new Moto(id, scene, { art, kz })
-		: new Auto(id, scene, { art, glanz: STUFEN[stufe].name === 'hoch', kz: geholt ? 'HZ OW ' + (100 + id % 900) : undefined }); // Klarlack nur auf Stufe „hoch“
+		: new Auto(id, scene, { art, glanz: alsHoch(STUFEN[stufe].name) === 'hoch', kz: geholt ? 'HZ OW ' + (100 + id % 900) : undefined }); // Klarlack nur auf Stufe „hoch“
 	a.art = art; a.gespawnt = geholt; a.besitzer = geholt ? besitzer : null; a.genutzt = performance.now();
 	autos.push(a); fzNachId.set(id, a);
 	mitSchatten(a.gruppe);
