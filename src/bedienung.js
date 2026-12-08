@@ -26,6 +26,7 @@ export const FUNKTIONEN = [
 	['Rennstrecke wählen', '1 / 2 / 3', 'antippen', 'Steuerkreuz + A (B zu)'],
 	['Karte', 'M', 'Karten-Knopf oben rechts', 'LB'],
 	['Schnellmenü (alle Funktionen)', 'Tab', '☰-Knopf oben rechts', 'Menü / Options'],
+	['Einstellungen (Qualität, Sichtweite, Ton …)', 'Tab → Einstellungen · Startbildschirm: Knopf', 'Menü → Einstellungen · Startbildschirm: Knopf', 'Menü / Options → Einstellungen (auch im Startbildschirm)'],
 	['Mehrspieler: Einladungslink', 'Knopf oben links', 'Knopf oben links (Teilen)', 'Menü → Link'],
 ];
 const SPALTE = { pc: 1, handy: 2, pad: 3 };

@@ -16,6 +16,7 @@ import { Sport, SPORTWAGEN, SPORT_ART0, baueSportModell } from './fahrzeuge/spor
 import { starteRennen } from './rennen.js';
 import { starteKarte } from './karte.js';              // Karte (M)
 import { starteBedienung } from './bedienung.js';      // Schnellmenü + Funktionstabelle
+import { starteEinstellungen, ladeWerte } from './einstellungen.js'; // Einstellungen: Qualität, Sichtweite, Schatten, Bewuchs, Bildrate, Hilfe, Ton, Kamera
 
 const el = id => document.getElementById(id);
 const V3 = THREE.Vector3;
@@ -38,12 +39,51 @@ const STUFEN = [
 	{ name: 'hoch', scharf: 2, schatten: 4096, feld: 150, weit: 1000 },
 ];
 const wunschStufe = STUFEN.findIndex(s => s.name === PARAM.get('q')); // ?q=niedrig legt die Stufe fest
-let stufe = wunschStufe >= 0 ? wunschStufe : (HANDY ? 2 : 3);
+// Einstellungen: gespeicherte Qualität (Menü) gilt, solange die Adresse kein ?q= setzt; „auto“ = Startstufe und Herunterregeln wie bisher
+const gespeichertQ = STUFEN.findIndex(s => s.name === ladeWerte().qualitaet);
+let stufe = wunschStufe >= 0 ? wunschStufe : gespeichertQ >= 0 ? gespeichertQ : (HANDY ? 2 : 3);
+// Einstellungen: Stufe plus Sichtweite aus dem Menü (Schatten regelt `schattenAnwenden`, weil die Welt „fein“ an die Schattenauflösung koppelt)
+const SICHT = { kurz: 0.7, normal: 1, weit: 1.35 };
+const qEff = () => ({ ...STUFEN[stufe], weit: Math.round(STUFEN[stufe].weit * (SICHT[einst.werte.sichtweite] || 1)) });
 function setzeStufe() {
-	const q = STUFEN[stufe];
+	const q = qEff();
 	renderer.setPixelRatio(Math.min(devicePixelRatio, q.scharf));
 	passeAn();
 	welt?.qualitaet?.(q);
+}
+// ---------- Einstellungen (src/einstellungen.js): Menü, Speicher im Browser; hier steht, was jede Option bewirkt ----------
+// Alles wirkt sofort, auch mitten in einer Mehrspieler-Runde (kein Neuladen, die Verbindung bleibt). Die Adresse (?q=, ?fps=1, ?bewuchs=aus) hat Vorrang.
+const EMPFINDLICH = { niedrig: 0.6, normal: 1, hoch: 1.5, sehr: 2.2 };
+const einst = starteEinstellungen({
+	geraet: () => geraet(),
+	kontext: { qualitaetFest: () => wunschStufe >= 0, stufeName: () => STUFEN[stufe].name, weit: () => qEff().weit, meldung: t => kurzTipp(t) },
+	aendere(key, wert) {
+		if (key === 'qualitaet') {
+			if (wunschStufe >= 0) return;
+			if (wert === 'auto') { stufe = HANDY ? 2 : 3; regelt = true; } else { stufe = STUFEN.findIndex(s => s.name === wert); regelt = false; }
+			vorher = null; schwach = 0; spielSeit = performance.now(); setzeStufe();
+		} else if (key === 'sichtweite') setzeStufe();
+		else if (key === 'schatten') schattenAnwenden();
+		else if (key === 'bewuchs') bewuchsSchalten();
+		else if (key === 'fps') { MESSEN = PARAM.has('fps') || wert === 'an'; el('mess').hidden = !MESSEN; }
+		else if (key === 'hilfe') document.body.classList.toggle('ohneHilfe', wert === 'aus');
+	},
+});
+document.body.classList.toggle('ohneHilfe', einst.werte.hilfe === 'aus');
+el('einstStart').addEventListener('click', () => einst.oeffne());
+// Schatten an/aus: nur über die Sonne der Welt (ohneSchatten), die Auflösung der Bodenbilder bleibt. tageszeit.js schaltet nachts weiter selbst um.
+function schattenAnwenden() {
+	if (!welt?.setzeSchatten) return;
+	if (!welt.einstSchatten) { // einmal einhängen: Wunsch der Tageszeit merken und mit dem Menü verrechnen
+		const alt = welt.setzeSchatten.bind(welt); welt.einstSchatten = true;
+		welt.setzeSchatten = an => { welt.tagWunsch = an; alt(an && einst.werte.schatten === 'an'); };
+	}
+	welt.setzeSchatten(welt.tagWunsch ?? true); welt.qualitaet?.(qEff());
+}
+// Bewuchs an/aus: welt_bewuchs.js liest dafür nur die Adresse; hier wird die update-Methode der Welt-Instanz ersetzt, ohne die Datei anzufassen.
+function bewuchsSchalten() {
+	const b = welt?.bewuchs; if (!b) return;
+	if (einst.werte.bewuchs === 'aus') b.update = function () { if (this.gebaut) this.zeigeAlles(false); this.alt = true; }; else delete b.update;
 }
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xa9c9ea);
@@ -120,6 +160,7 @@ const tasten = new Set();
 // ---------- Eingabe ----------
 addEventListener('keydown', e => {
 	if (e.target instanceof HTMLInputElement) return;
+	if (einst.offen) { einst.taste(e.code); e.preventDefault(); return; } // Einstellungen offen: alle Tasten gehören dem Menü
 	// Fahrzeug-Menü: V öffnet/schließt. Ist es offen, gehören Pfeile, Eingabe, Ziffern und Esc dem Menü.
 	if (e.code === 'KeyV' && !e.repeat && zustand === 'spiel') { pad.ruhe(); auswahl.schalte(); return; }
 	if (auswahl.offen && auswahl.taste(e.code)) { e.preventDefault(); return; }
@@ -173,6 +214,7 @@ const schnell = starteBedienung({ geraet, eintraege: () => {
 		{ text: () => 'Tuning', tasten: { pc: 'T', pad: 'Steuerkreuz runter' }, grund: () => aufTuning() ? '' : 'auf der Tuning-Stelle', beiGrund: () => kurzTipp('Tuning: mit dem Auto in die Halle am Autohaus auf die blaue Stelle fahren.', 3500), tue: () => oeffneTuning() },
 		{ text: () => 'Zurück zum Start', tasten: { pc: 'R', pad: 'Ansicht 1 s' }, grund: () => zuFuss ? '' : 'nur zu Fuß', beiGrund: () => kurzTipp('Zurück zum Start geht nur zu Fuß.'), tue: () => setzeAuf(ich.start) },
 		{ text: () => 'Springen / Klettern', tasten: { pc: 'Leertaste', pad: 'A' }, grund: () => zuFuss ? '' : 'nur zu Fuß', beiGrund: () => kurzTipp('Springen geht nur zu Fuß.'), tue: () => springe() },
+		{ text: () => 'Einstellungen', tue: () => einst.oeffne() }, // Einstellungen
 		{ text: () => 'Einladungslink', grund: () => el('raum').querySelector('button') ? '' : 'kein Mehrspieler', beiGrund: () => kurzTipp('Kein Mehrspieler-Code vorhanden.'), tue: () => el('raum').querySelector('button')?.click() },
 	];
 } });
@@ -220,6 +262,8 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 function dreheKamera(dx, dy) {
 	if (tuning.offen) { tuning.drehe(-dx * 0.007, dy * 0.004); return; } // Tuning-Vorschau: Ziehen dreht um das Auto
+	const emp = EMPFINDLICH[einst.werte.kamEmpf] || 1, inv = einst.werte.kamInvY === 'an' ? -1 : 1; // Einstellungen
+	dx *= emp; dy *= emp * inv;
 	if (ich.imAuto >= 0) kam.versatz -= dx * 0.005; else kam.gier -= dx * 0.005;
 	kam.neig = THREE.MathUtils.clamp(kam.neig + dy * 0.004, -0.12, 1.35);
 	kam.mausZeit = performance.now();
@@ -230,7 +274,7 @@ const taste = (...codes) => codes.some(c => tasten.has(c)) ? 1 : 0;
 const begrenze = v => Math.max(-1, Math.min(1, v));
 const RUHE = { vor: 0, quer: 0, rennen: false, gas: 0, brems: 0, stopp: false, handbremse: false, hupe: false, hoch: 0 };
 const HALT = { ...RUHE, handbremse: true }; // Tuning-Menü offen: Das Auto bleibt stehen
-const steuer = () => (auswahl.offen || karte.offen || schnell.offen || rennen?.menueOffen) ? RUHE : tuning.offen ? HALT : ({ // Fahrzeug-Menü offen: Figur und Fahrzeug bekommen keine Eingaben
+const steuer = () => (auswahl.offen || karte.offen || schnell.offen || einst.offen || rennen?.menueOffen) ? RUHE : tuning.offen ? HALT : ({ // Fahrzeug-Menü offen: Figur und Fahrzeug bekommen keine Eingaben
 	vor: begrenze(taste('KeyW') - taste('KeyS') - touch.y - pad.ly),
 	quer: begrenze(taste('KeyA') - taste('KeyD') - touch.x - pad.lx),
 	rennen: !!taste('ShiftLeft', 'ShiftRight') || touch.rennen || padRennen,
@@ -249,6 +293,19 @@ let padRennen = false;              // Sprint per L3 aktiv
 let padLang = false;                // „Ansicht lange gehalten“ ist für diesen Druck schon ausgelöst
 function bedieneController(dt, jetzt) {
 	pad.lies(jetzt);
+	// Einstellungen: auch im Startbildschirm per Menü/Options öffnen; offen: Steuerkreuz/linker Stick wählt Zeile und Wert, A nächster Wert, B oder Menü zu
+	if (pad.verbunden && einst.offen) {
+		const sx = Math.abs(pad.lx) > 0.6 ? Math.sign(pad.lx) : 0, sy = Math.abs(pad.ly) > 0.6 ? Math.sign(pad.ly) : 0;
+		if ((sx || sy) && jetzt - stickZeit > 260) { stickZeit = jetzt; einst.bewege(sy ? 0 : sx, sy); } else if (!sx && !sy) stickZeit = 0;
+		if (pad.gedrueckt(KNOPF.LINKS)) einst.bewege(-1, 0);
+		if (pad.gedrueckt(KNOPF.RECHTS)) einst.bewege(1, 0);
+		if (pad.gedrueckt(KNOPF.HOCH)) einst.bewege(0, -1);
+		if (pad.gedrueckt(KNOPF.RUNTER)) einst.bewege(0, 1);
+		if (pad.gedrueckt(KNOPF.A)) einst.tue();
+		else if (pad.gedrueckt(KNOPF.B) || pad.gedrueckt(KNOPF.MENUE)) einst.schliesse();
+		return;
+	}
+	if (pad.verbunden && zustand === 'menue' && pad.gedrueckt(KNOPF.MENUE)) { einst.oeffne(); return; }
 	if (!pad.verbunden || zustand !== 'spiel') return;
 	// Fahrzeug-Menü: Steuerkreuz runter öffnet. Offen: Steuerkreuz/linker Stick wählt, A holt, X schaltet „direkt einsteigen“, B schließt.
 	// Tuning-Menü: Steuerkreuz/linker Stick hoch/runter = Zeile, links/rechts = Wert, A oder B = fertig; rechter Stick dreht weiter die Kamera
@@ -311,8 +368,9 @@ function bedieneController(dt, jetzt) {
 	}
 	if (pad.gedrueckt(KNOPF.RUNTER)) { if (aufTuning()) oeffneTuning(); else auswahl.oeffne(); return; } // auf der Tuning-Fläche: Tuning statt Fahrzeug-Menü
 	if (pad.rx || pad.ry) {
-		if (ich.imAuto >= 0) kam.versatz -= pad.rx * dt * 2.6; else kam.gier -= pad.rx * dt * 2.6;
-		kam.neig = THREE.MathUtils.clamp(kam.neig + pad.ry * dt * 1.6, -0.12, 1.35);
+		const emp = EMPFINDLICH[einst.werte.kamEmpf] || 1, inv = einst.werte.kamInvY === 'an' ? -1 : 1; // Einstellungen
+		if (ich.imAuto >= 0) kam.versatz -= pad.rx * emp * dt * 2.6; else kam.gier -= pad.rx * emp * dt * 2.6;
+		kam.neig = THREE.MathUtils.clamp(kam.neig + pad.ry * emp * inv * dt * 1.6, -0.12, 1.35);
 		kam.mausZeit = jetzt;
 	}
 	const drin = ich.imAuto >= 0;
@@ -323,7 +381,7 @@ function bedieneController(dt, jetzt) {
 	// X: zu Fuß springen · als Fahrer am Startbogen (Sportwagen) Rennen starten, im Rennen halten = abbrechen · als Mitfahrer Sitz wechseln
 	if (pad.gedrueckt(KNOPF.X)) { if (drin) { if (!(ich.sitz === 0 && rennen?.padKnopf())) platzWechsel(); } else springe(); }
 	if (pad.haelt(KNOPF.X) && pad.haltZeit(KNOPF.X) > 900 && rennen?.laeuft) rennen.padAbbruch();
-	if (!drin && pad.gedrueckt(KNOPF.A) && jetzt - Math.max(auswahl.zuZeit, schnell.zuZeit, karte.zuZeit) > 400) springe();   // A = springen
+	if (!drin && pad.gedrueckt(KNOPF.A) && jetzt - Math.max(auswahl.zuZeit, schnell.zuZeit, karte.zuZeit, einst.zuZeit) > 400) springe();   // A = springen
 	// L3 (linken Stick drücken) = sprinten wie in GTA/CoD: bleibt an, bis der Stick losgelassen wird
 	if (!drin && pad.gedrueckt(KNOPF.L3)) padRennen = true;
 	if (drin || Math.hypot(pad.lx, pad.ly) < 0.25) padRennen = false;
@@ -415,9 +473,11 @@ async function starteWelt() {
 		const { Welt, sitzplaetzeImUmkreis } = await import('./welt_amt.js');
 		sitzplaetze = sitzplaetzeImUmkreis || null;
 		welt = new Welt(scene, camera, renderer, { sonne, himmelLicht });
+		schattenAnwenden(); // Einstellungen: Schatten-Schalter einhängen
 		el('lade').hidden = false;
-		welt.qualitaet(STUFEN[stufe]);
+		welt.qualitaet(qEff());
 		await welt.lade();
+		bewuchsSchalten(); // Einstellungen
 		{ const { Zaeune } = await import('./welt_zaeune.js'); welt.zaeune = new Zaeune(welt, scene); } // Zäune
 		// Tageszeit wie in echt (echte Uhr; Testschalter ?zeit=22:30 und ?zeitraffer=60)
 		const { Tageszeit } = await import('./tageszeit.js');
@@ -1366,8 +1426,8 @@ function zumWinkel(von, nach, anteil) {
 }
 
 // ---------- Leistung: ruckelt es drei Sekunden lang, geht die Bildqualität eine Stufe herunter ----------
-const MESSEN = PARAM.has('fps'); el('mess').hidden = !MESSEN; // ?fps=1 zeigt Bildrate und Stufe an
-let spielSeit = 0, schwach = 0, regelt = wunschStufe < 0, vorher = null; // vorher: Bildrate und Stufe vor dem letzten Herunterregeln
+let MESSEN = PARAM.has('fps') || einst.werte.fps === 'an'; el('mess').hidden = !MESSEN; // ?fps=1 oder Einstellung zeigt Bildrate und Stufe an
+let spielSeit = 0, schwach = 0, regelt = wunschStufe < 0 && einst.werte.qualitaet === 'auto', vorher = null; // vorher: Bildrate und Stufe vor dem letzten Herunterregeln
 function pruefeLeistung(jetzt) { // läuft einmal pro Sekunde
 	if (!regelt || zustand !== 'spiel' || document.hidden || jetzt - spielSeit < 4000) { schwach = 0; return; }
 	if (vorher) {

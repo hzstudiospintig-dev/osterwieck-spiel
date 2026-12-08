@@ -98,8 +98,8 @@ const PLATTENWEG = { breit: 3.9, spur: 1.1, luecke: 0.7 }; // Plattenweg quer: R
 const FEINHEIT = {
 	minimal: { baumNah: 0, baumZahl: 0, gras: 0, grasZahl: 0, fein: -1, korn: 0, busch: 180, buschNah: 14, buschZahl: 60, autoNah: 0, autoZahl: 0, autoWeit: 130 },
 	niedrig: { baumNah: 0, baumZahl: 0, gras: 0, grasZahl: 0, fein: -1, korn: 30, busch: 220, buschNah: 20, buschZahl: 120, autoNah: 0, autoZahl: 0, autoWeit: 200 },
-	mittel: { baumNah: 40, baumZahl: 70, gras: 17, grasZahl: 1100, fein: 45, korn: 50, busch: 280, buschNah: 30, buschZahl: 240, autoNah: 45, autoZahl: 36, autoWeit: 300 },
-	hoch: { baumNah: 80, baumZahl: 220, gras: 30, grasZahl: 3200, fein: 120, korn: 75, busch: 380, buschNah: 45, buschZahl: 480, autoNah: 110, autoZahl: 120, autoWeit: 600 },
+	mittel: { baumNah: 60, baumZahl: 110, gras: 17, grasZahl: 1100, fein: 45, korn: 50, busch: 280, buschNah: 30, buschZahl: 240, autoNah: 45, autoZahl: 36, autoWeit: 300 },
+	hoch: { baumNah: 110, baumZahl: 300, gras: 30, grasZahl: 3200, fein: 120, korn: 75, busch: 380, buschNah: 45, buschZahl: 480, autoNah: 110, autoZahl: 120, autoWeit: 600 },
 };
 
 // Kann der Browser Bilder abseits des Hauptablaufs entpacken und dabei gleich wenden (createImageBitmap mit
@@ -197,7 +197,7 @@ export class Welt {
 		this._ziel = new THREE.Vector3();
 		this.Q = FEINHEIT.hoch;
 		// Werte, die mehrere Materialien gemeinsam lesen (Kamera-Ort, Umkreis der Baummodelle, Reichweite der Körnung)
-		this.U = { kam: { value: new THREE.Vector3() }, nah: { value: 0 }, buschNah: { value: 0 }, korn: { value: 75 }, detail: { value: null } };
+		this.U = { kam: { value: new THREE.Vector3() }, nah: { value: 0 }, baumBand: { value: 1 }, buschNah: { value: 0 }, korn: { value: 75 }, detail: { value: null } };
 		this.poolOrt = new THREE.Vector3(1e9, 0, 1e9); this.grasOrt = new THREE.Vector3(1e9, 0, 1e9); this.poolAlt = true;
 		aktuelleWelt = this;
 	}
@@ -285,9 +285,18 @@ export class Welt {
 		}
 		this.weit = q.weit; this.fein = q.schatten >= 2048;
 		this.Q = FEINHEIT[q.name] || (q.schatten >= 4096 ? FEINHEIT.hoch : q.schatten >= 2048 ? FEINHEIT.mittel : q.schatten > 0 ? FEINHEIT.niedrig : FEINHEIT.minimal);
+		if (this.baumFaktor && this.baumFaktor !== 1) this.Q = { ...this.Q, baumNah: Math.round(this.Q.baumNah * this.baumFaktor), baumZahl: Math.round(Math.min(320, this.Q.baumZahl * this.baumFaktor)) };
 		this.U.korn.value = this.Q.korn;
+		this.U.baumBand.value = Math.max(1, this.Q.baumNah * 0.25); // Breite der Überblendung Modell ↔ Baumbild (25 % des Umkreises)
 		this.poolAlt = true; this.grasAlt = true; if (this.parkautos) this.parkautos.alt = true;
 		if (this.scene.fog) { this.scene.fog.far = q.weit * 1.05; this.scene.fog.near = q.weit * 0.45; }
+	}
+
+	// Einstellung „Baum-Sichtweite“ fürs Menü: Faktor 0.5 … 2 auf den Umkreis der echten Baummodelle (und deren Höchstzahl) der aktuellen Stufe.
+	// 1 = Standard; wirkt nur auf Stufen mit Baummodellen (mittel, hoch). welt.baumFaktor liest den Wert zurück.
+	setzeBaumFaktor(f) {
+		this.baumFaktor = THREE.MathUtils.clamp(+f || 1, 0.5, 2);
+		if (this.letzteStufe) this.qualitaet(this.letzteStufe);
 	}
 
 	// ---------- Kacheln laden, bauen, abbauen ----------
@@ -1615,21 +1624,27 @@ export class Welt {
 		R.setRenderTarget(altesZiel); R.setClearColor(alteFarbe, altesAlpha);
 		this.baumBild = rt; this.baumRaster = [SP, ZE];
 		// Material der Baumbilder: wählt je Baum sein Feld im Bild und blendet sich nahe der Kamera aus (dort stehen Modelle)
-		const flick = (sh) => {
-			sh.uniforms.uKam = this.U.kam; sh.uniforms.uNah = this.U.nah;
-			sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nattribute float aZelle;\nuniform vec3 uKam;\nuniform float uNah;`)
+		const flick = (sh, farbig) => {
+			sh.uniforms.uKam = this.U.kam; sh.uniforms.uNah = this.U.nah; sh.uniforms.uBand = this.U.baumBand;
+			sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nattribute float aZelle;\nuniform vec3 uKam;\nuniform float uNah;\nuniform float uBand;\nvarying float vBaumD;`)
 				.replace('#include <uv_vertex>', `#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv = vec2((uv.x * 0.984 + 0.008 + mod(aZelle, ${SP}.0)) / ${SP}.0, (uv.y * 0.984 + 0.008 + floor(aZelle / ${SP}.0)) / ${ZE}.0);\n#endif`)
-				.replace('#include <project_vertex>', `#include <project_vertex>\n{ vec4 fuss = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0); if (distance(fuss.xz, uKam.xz) < uNah) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`);
+				.replace('#include <project_vertex>', `#include <project_vertex>\n{ vec4 fuss = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0); vBaumD = distance(fuss.xz, uKam.xz); if (vBaumD < uNah - uBand) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`);
+			if (farbig) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform float uNah;\nuniform float uBand;\nvarying float vBaumD;`)
+				.replace('void main() {', `void main() {\n{ float f = clamp((vBaumD - (uNah - uBand)) / uBand, 0.0, 1.0); float r = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (r >= f) discard; }`);
 		};
 		this.S.baumBild = new L({ map: rt.texture, alphaTest: 0.4 });
-		this.S.baumBild.onBeforeCompile = flick; this.S.baumBild.customProgramCacheKey = () => 'baumbild'; this.S.baumBild.userData.geteilt = true;
+		this.S.baumBild.onBeforeCompile = sh => flick(sh, true); this.S.baumBild.customProgramCacheKey = () => 'baumbild'; this.S.baumBild.userData.geteilt = true;
 		this.S.baumTiefe = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: rt.texture, alphaTest: 0.4, side: THREE.DoubleSide });
-		this.S.baumTiefe.onBeforeCompile = flick; this.S.baumTiefe.customProgramCacheKey = () => 'baumtiefe'; this.S.baumTiefe.userData.geteilt = true;
+		this.S.baumTiefe.onBeforeCompile = sh => flick(sh, false); this.S.baumTiefe.customProgramCacheKey = () => 'baumtiefe'; this.S.baumTiefe.userData.geteilt = true;
 		// Vorrat an echten Baummodellen rund um die Kamera (je Baumart und Teil ein Zeichenaufruf)
+		// Übergang Modell ↔ Baumbild (Überblendung statt hartem Wechsel): im Band [uNah − uBand, uNah] verschwindet das Modell Punkt für Punkt
+		// (Raster aus Bildschirmpunkten), das Baumbild kommt im umgekehrten Raster dazu; innerhalb steht nur das Modell, außerhalb nur das Bild.
 		const nahFlick = sh => {
-			sh.uniforms.uKam = this.U.kam; sh.uniforms.uNah = this.U.nah;
-			sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nuniform vec3 uKam;\nuniform float uNah;`)
-				.replace('#include <project_vertex>', `#include <project_vertex>\n{ vec4 fuss = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0); if (distance(fuss.xz, uKam.xz) >= uNah) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`);
+			sh.uniforms.uKam = this.U.kam; sh.uniforms.uNah = this.U.nah; sh.uniforms.uBand = this.U.baumBand;
+			sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nuniform vec3 uKam;\nuniform float uNah;\nvarying float vBaumD;`)
+				.replace('#include <project_vertex>', `#include <project_vertex>\n{ vec4 fuss = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0); vBaumD = distance(fuss.xz, uKam.xz); if (vBaumD >= uNah) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`);
+			sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform float uNah;\nuniform float uBand;\nvarying float vBaumD;`)
+				.replace('void main() {', `void main() {\n{ float f = clamp((vBaumD - (uNah - uBand)) / uBand, 0.0, 1.0); float r = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (r < f) discard; }`);
 		};
 		this.pool = arten.map(a => a.teile.map(t => {
 			t.mat.onBeforeCompile = nahFlick; t.mat.customProgramCacheKey = () => 'baumnah' + (t.blatt ? 'b' : 's');
