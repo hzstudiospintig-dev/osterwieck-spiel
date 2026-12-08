@@ -1372,6 +1372,11 @@ function zeigeAn(jetzt) {
 	letzteAnzeige = jetzt;
 	el('quellenText').textContent = welt.quellen();
 	el('uhr').hidden = !tageszeit; if (tageszeit) el('uhr').textContent = tageszeit.uhr();
+	// Position: Spielkoordinaten + Kachel unter der Uhr (hilft, Screenshots einer Stelle zuzuordnen)
+	if (tageszeit && zustand === 'spiel') {
+		const p = (ich.imAuto >= 0 ? fz(ich.imAuto)?.gruppe?.position : null) || ich.pos;
+		el('uhr').textContent += ` · x ${Math.round(p.x)} z ${Math.round(p.z)} · K ${Math.floor(p.x / 250)}/${Math.floor(p.z / 250)}`;
+	}
 	if (zustand !== 'spiel') return;
 	const liste = el('spieler'); liste.replaceChildren();
 	const zeile = (text, klasse) => { const d = document.createElement('div'); d.textContent = text; if (klasse) d.className = klasse; liste.appendChild(d); };
