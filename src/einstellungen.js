@@ -4,6 +4,7 @@
 // links/rechts = Wert, Eingabe = nächster Wert, Esc/Tab = zu) · Controller (Steuerkreuz/linker Stick, A = nächster Wert, B = zu).
 // Die Werte merkt der Browser (localStorage). Wirkung bestimmt main.js über `aendere(key, wert)`; hier steht nur Menü und Speicher.
 // Die Adresse hat Vorrang: ?q= (Qualität), ?fps=1 (Bildrate), ?bewuchs=aus (Bewuchs) sperren die jeweilige Zeile (für Tests).
+import { setzeGruppe } from './ton.js'; // Ton: Lautstärke-Gruppen
 const SPEICHER = 'osterwieck-spiel-einstellungen';
 const PARAM = new URLSearchParams(location.search);
 
@@ -17,9 +18,13 @@ export const OPTIONEN = [
 	{ key: 'schatten', titel: 'Schatten', standard: 'an', werte: [['an', 'An'], ['aus', 'Aus']], hinweis: 'Aus spart viel Leistung. Nachts gibt es ohnehin keine.' },
 	{ key: 'bewuchs', titel: 'Bewuchs (Gras, Büsche nah)', standard: 'an', werte: [['an', 'An'], ['aus', 'Aus']],
 		hinweis: 'Gibt es nur bei Bildqualität Hoch.', sperre: () => PARAM.get('bewuchs') === 'aus' ? 'Per Adresse (?bewuchs=aus) abgeschaltet' : '', fest: () => PARAM.get('bewuchs') === 'aus' ? 'aus' : '' },
+	{ key: 'himmelLeben', titel: 'Vögel und Wolken', standard: 'an', werte: [['an', 'An'], ['aus', 'Aus']], hinweis: 'Ziehende Wolken, Vogelschwärme, Tauben am Markt. Aus spart etwas Leistung.' },
 	{ key: 'fps', titel: 'Bildrate anzeigen', standard: 'aus', werte: [['aus', 'Aus'], ['an', 'An']], sperre: () => PARAM.has('fps') ? 'Per Adresse (?fps=1) an' : '', fest: () => PARAM.has('fps') ? 'an' : '' },
 	{ key: 'hilfe', titel: 'Bedienhilfe am Rand', standard: 'an', werte: [['an', 'An'], ['aus', 'Aus']], hinweis: 'Die Tastenzeile unten. „Alle Tasten anzeigen“ im Menü geht immer.' },
-	{ key: 'lautstaerke', titel: 'Lautstärke', standard: '100', werte: [['0', 'Aus'], ['25', '25 %'], ['50', '50 %'], ['75', '75 %'], ['100', '100 %']], hinweis: 'Hupe und Aufprall.' },
+	{ key: 'lautstaerke', titel: 'Lautstärke', standard: '100', werte: [['0', 'Aus'], ['25', '25 %'], ['50', '50 %'], ['75', '75 %'], ['100', '100 %']], hinweis: 'Gesamtlautstärke aller Geräusche (Motor, Umgebung, Effekte).' },
+	{ key: 'lautMotor', titel: 'Lautstärke Motor und Reifen', standard: '100', werte: [['0', 'Aus'], ['25', '25 %'], ['50', '50 %'], ['75', '75 %'], ['100', '100 %']], hinweis: 'Motor, Quietschen, Rollen, Fahrtwind, Rotor.' },
+	{ key: 'lautUmwelt', titel: 'Lautstärke Umgebung', standard: '100', werte: [['0', 'Aus'], ['25', '25 %'], ['50', '50 %'], ['75', '75 %'], ['100', '100 %']], hinweis: 'Vögel, Grillen, Wind, Stadtrauschen.' },
+	{ key: 'lautEffekt', titel: 'Lautstärke Effekte', standard: '100', werte: [['0', 'Aus'], ['25', '25 %'], ['50', '50 %'], ['75', '75 %'], ['100', '100 %']], hinweis: 'Schritte, Landungen, Hupe, Aufprall, Rennen-Töne.' },
 	{ key: 'kamEmpf', titel: 'Kamera-Empfindlichkeit', standard: 'normal', werte: [['niedrig', 'Niedrig'], ['normal', 'Normal'], ['hoch', 'Hoch'], ['sehr', 'Sehr hoch']], hinweis: 'Maus, Wischen am Handy und rechter Stick.' },
 	{ key: 'kamInvY', titel: 'Kamera oben/unten umkehren', standard: 'aus', werte: [['aus', 'Aus'], ['an', 'An']] },
 ];
@@ -53,6 +58,8 @@ if (Echt && !Echt.mitRegler) {
 	MitRegler.mitRegler = true;
 	window.AudioContext = MitRegler;
 }
+const GRUPPE = { lautMotor: 'motor', lautUmwelt: 'umwelt', lautEffekt: 'effekt' }; // Einstellung → Ton-Gruppe (ton.js)
+{ const w = ladeWerte(); for (const [k, g] of Object.entries(GRUPPE)) setzeGruppe(g, Number(w[k])); }
 const setzeLautstaerke = prozent => { ton.pegel = Math.max(0, Math.min(1, prozent / 100)); for (const g of ton.regler) g.gain.value = ton.pegel; };
 
 export function starteEinstellungen({ geraet, aendere, kontext }) {
@@ -70,6 +77,7 @@ export function starteEinstellungen({ geraet, aendere, kontext }) {
 	m.setze = (key, wert, speichern = true) => {
 		m.werte[key] = wert;
 		if (key === 'lautstaerke') setzeLautstaerke(Number(wert));
+		if (GRUPPE[key]) setzeGruppe(GRUPPE[key], Number(wert));
 		if (speichern) speichere();
 		aendere(key, wert);
 		if (m.offen) auffrischen();

@@ -377,7 +377,7 @@ export class Moto extends Auto {
 		const m = this.modell, F = this.fahr, L = m.radstand;
 		const gas = klemme(eingabe.gas || 0, 0, 1), brems = klemme(eingabe.brems || 0, 0, 1), hinten = eingabe.handbremse ? 1 : 0;
 		const zug = klemme(eingabe.zug || 0, 0, 1), druck = klemme(eingabe.druck || 0, 0, 1), lenk = klemme(eingabe.lenk || 0, -1, 1);
-		this.handbremse = !!hinten; this.hupt = !!eingabe.hupe;
+		this.handbremse = !!hinten; this.hupt = !!eingabe.hupe; this.gasTon = gas; // Ton: Gas fürs Motorgeräusch
 		this.fahrZeit = performance.now();
 		let u = this._u, v = this.quer, r = this.gier, psi = this.richtung, nx = this.pos.x, nz = this.pos.z, wh = this.wh, whv = this.whv;
 		const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n;

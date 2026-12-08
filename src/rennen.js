@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { STRECKEN_DATEN, STRECKEN_VERSION } from './rennen_strecken.js';
 import { SPORTWAGEN, SPORT_ART0 } from './fahrzeuge/sportwagen.js';
+import { rennenTon } from './ton.js'; // Ton
 
 const SPEICHER = 'osterwieck-spiel-rennen-v' + STRECKEN_VERSION; // neue Streckenführung = neuer Schlüssel; die alten Zeiten (…-v1) bleiben unberührt im Speicher, zählen aber nicht mehr
 const TORWEITE = 17;      // so nah (m, in der Draufsicht) muss das Auto an den Checkpoint heran
@@ -187,7 +188,7 @@ export function starteRennen(ctx) {
 		menue.hidden = true; abbruch.hidden = false; knopf.hidden = true;
 		setzeBogen(s.punkte[0]);
 	}
-	function beginneZaehlen(jetzt) { R.phase = 'zaehlt'; R.zaehlStart = jetzt; setzeTor(0, R.s.punkte[1], 1); setzeTor(1, R.s.punkte[Math.min(2, R.s.punkte.length - 1)], 2); }
+	function beginneZaehlen(jetzt) { R.phase = 'zaehlt'; R.zaehlStart = jetzt; R.zn = null; setzeTor(0, R.s.punkte[1], 1); setzeTor(1, R.s.punkte[Math.min(2, R.s.punkte.length - 1)], 2); }
 	function zurueckZumMarkt() {
 		const a = R.auto; setzeBogen(MARKT);
 		if (!a || ich.imAuto !== a.id || !R.s?.weg) return;
@@ -202,6 +203,7 @@ export function starteRennen(ctx) {
 		if (war) { kurzTipp(text, 2500); zurueckZumMarkt(); }
 	}
 	function ziel(jetzt) {
+		rennenTon('ziel'); // Ton
 		const gesamt = jetzt - R.t0, s = R.s, id = s.id;
 		const eintrag = { n: ich.name || 'Spieler', z: Math.round(gesamt), a: R.auto?.art ?? SPORT_ART0, d: Date.now() };
 		const vorher = meineBeste(id);
@@ -281,6 +283,7 @@ export function starteRennen(ctx) {
 			stelleAnLinie(a, P[0]); a.tempo = 0; // das Auto steht bis zum Start
 			const t = (jetzt - R.zaehlStart) / 1000, n = Math.ceil(ZAEHLEN - t - 0.2);
 			zahl.hidden = false; zahl.textContent = n > 0 ? String(n) : 'LOS!';
+			if (n !== R.zn) { R.zn = n; rennenTon(n > 0 ? 'zaehl' : 'los'); } // Ton: Countdown-Piep
 			if (t >= ZAEHLEN) { R.phase = 'lauf'; R.t0 = R.tRunde = jetzt; setzeTor(0, P[1], 1); setzeTor(1, P[Math.min(2, P.length - 1)], 2); setTimeout(() => { if (R.phase === 'lauf') zahl.hidden = true; }, 700); }
 			else zeigeBox(jetzt, 0);
 			return;
@@ -289,11 +292,11 @@ export function starteRennen(ctx) {
 		const ziel0 = R.cp >= P.length ? P[0] : P[R.cp];
 		const dx = a.pos.x - ziel0[0], dz = a.pos.z - ziel0[1];
 		if (Math.hypot(dx, dz) < TORWEITE) {
-			R.cp++;
+			R.cp++; if (R.cp <= P.length) rennenTon('cp'); // Ton: Checkpoint
 			if (R.cp > P.length) { // Start/Ziel erreicht: Runde zu Ende
 				R.runden.push(jetzt - R.tRunde); R.tRunde = jetzt; R.runde++;
 				if (R.runde >= R.s.runden) { ziel(jetzt); return; }
-				R.cp = 1; kurzTipp('Runde ' + R.runde + ': ' + zeitText(R.runden[R.runden.length - 1]), 2500);
+				R.cp = 1; rennenTon('runde'); kurzTipp('Runde ' + R.runde + ': ' + zeitText(R.runden[R.runden.length - 1]), 2500);
 			}
 		}
 		const aktuell = R.cp >= P.length ? P[0] : P[R.cp], danach = R.cp >= P.length ? null : (R.cp + 1 >= P.length ? P[0] : P[R.cp + 1]);

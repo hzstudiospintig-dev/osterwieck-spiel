@@ -16,6 +16,7 @@ import { Sport, SPORTWAGEN, SPORT_ART0, baueSportModell } from './fahrzeuge/spor
 import { starteRennen } from './rennen.js';
 import { starteKarte } from './karte.js';              // Karte (M)
 import { starteBedienung } from './bedienung.js';      // Schnellmenü + Funktionstabelle
+import { pflegeTon } from './ton.js'; // Ton
 import { starteEinstellungen, ladeWerte } from './einstellungen.js'; // Einstellungen: Qualität, Sichtweite, Schatten, Bewuchs, Bildrate, Hilfe, Ton, Kamera
 
 const el = id => document.getElementById(id);
@@ -23,6 +24,7 @@ const V3 = THREE.Vector3;
 
 // ---------- Grundgerüst: Bild, Szene, Kamera, Licht ----------
 const canvas = el('spiel');
+let himmel = null; // Himmel: Wolken, Sonnenglanz, Vögel (himmel.js)
 let welt = null, tageszeit = null, zeitVomGastgeber = null; // tageszeit: Sonne, Nacht, Laternen (tageszeit.js)
 const PARAM = new URLSearchParams(location.search);
 const HANDY = matchMedia('(pointer: coarse)').matches || PARAM.has('touch');
@@ -67,6 +69,7 @@ const einst = starteEinstellungen({
 		else if (key === 'bewuchs') bewuchsSchalten();
 		else if (key === 'fps') { MESSEN = PARAM.has('fps') || wert === 'an'; el('mess').hidden = !MESSEN; }
 		else if (key === 'hilfe') document.body.classList.toggle('ohneHilfe', wert === 'aus');
+		else if (key === 'himmelLeben') himmel?.setzeAn(wert === 'an'); // Himmel
 	},
 });
 document.body.classList.toggle('ohneHilfe', einst.werte.hilfe === 'aus');
@@ -483,6 +486,7 @@ async function starteWelt() {
 		const { Tageszeit } = await import('./tageszeit.js');
 		tageszeit = new Tageszeit({ scene, camera, param: PARAM, handy: HANDY, stufe: () => STUFEN[stufe].name });
 		tageszeit.uebernimm(zeitVomGastgeber);
+		{ const { Himmel } = await import('./himmel.js'); himmel = new Himmel({ scene, camera, tageszeit, welt, param: PARAM, stufe: () => STUFEN[stufe].name, an: einst.werte.himmelLeben !== 'aus' }); } // Himmel
 	}
 	for (let i = 0; i <= HELI_ART; i++) if (!FUHRPARK[i]?.entfallen) baueFahrzeug(i, i); // die festen Fahrzeuge: Kennung = Art (entfallene Autos, z. B. der rote Golf, bleiben weg; ihre Kennung bleibt frei)
 	platz = new Landeplatz(scene); platz.update(performance.now(), welt);
@@ -1488,6 +1492,7 @@ function bild(jetzt) {
 		for (const a of autos) a.zeichneSpuren?.(spuren, mitRauch);
 		spuren.update(dt);
 		pflegeHupen(autos, ich.pos);
+		pflegeTon(dt, { ich, autos, fz, grund, tageszeit, camera, andere }); // Ton
 		pflegeSpawns(jetzt);
 		platz.update(jetzt, welt);
 		setzeFigur(ich.figur, fz(ich.imAuto), ich.sitz);
@@ -1499,6 +1504,7 @@ function bild(jetzt) {
 	}
 	zeigeAn(jetzt);
 	tageszeit?.update(jetzt, zustand === 'spiel' ? ich.pos : null);
+	himmel?.update(jetzt, zustand === 'spiel' ? ich.pos : null); // Himmel / Vögel
 	welt.zaeune?.pflege(camera.position.x, camera.position.z); // Zäune
 	welt.update();
 	renderer.render(scene, camera);

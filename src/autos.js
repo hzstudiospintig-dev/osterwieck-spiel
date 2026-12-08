@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { baueKarosserie, setzeSpiegelung, tuneKarosserie, raeumeTuning } from './fahrzeuge/karosserie.js';
 import { MODELLE } from './fahrzeuge/modelle.js';
 import { pruefeTuning, tuningWerte, wirkung } from './fahrzeuge/tuning.js';
+import { holeKontext, ausgang } from './ton.js'; // Ton
 import { setzeUntergrund, startUntergrund, startSenkrecht, senkrecht, feder, rauheit } from './fahrzeuge/untergrund.js';
 
 // Die acht Autos im Spiel: Modell, Lackfarbe, Kennzeichen (HZ = Landkreis Harz). Die Reihenfolge ist bei allen
@@ -247,7 +248,7 @@ export class Auto {
 	fahre(dt, eingabe, welt) {
 		const m = this.modell, F = this.fahr, L = m.radstand, a = m.zVorn, b = -m.zHinten; // a, b = Abstand Mitte → Vorder-/Hinterachse
 		const gas = klemme(eingabe.gas || 0, 0, 1), brems = klemme(eingabe.brems || 0, 0, 1), hand = !!eingabe.handbremse;
-		this.handbremse = hand; this.hupt = !!eingabe.hupe;
+		this.handbremse = hand; this.hupt = !!eingabe.hupe; this.gasTon = gas; // Ton: Gas fürs Motorgeräusch
 		this.fahrZeit = performance.now();
 		let u = this._u, v = this.quer, r = this.gier, psi = this.richtung, nx = this.pos.x, nz = this.pos.z;
 		const tempo0 = Math.hypot(u, v);
@@ -596,11 +597,11 @@ let ton = null; const hupen = new Map();
 let rauschen = null;
 export function rumms(staerke) {
 	try {
-		ton ||= new (window.AudioContext || window.webkitAudioContext)(); if (ton.state === 'suspended') ton.resume();
+		ton ||= holeKontext(); if (!ton) return; if (ton.state === 'suspended') ton.resume();
 		if (!rauschen) { rauschen = ton.createBuffer(1, ton.sampleRate * 0.3, ton.sampleRate); const d = rauschen.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2; }
 		const q = ton.createBufferSource(), filter = ton.createBiquadFilter(), gain = ton.createGain();
 		q.buffer = rauschen; filter.type = 'lowpass'; filter.frequency.value = 500 + 900 * staerke; gain.gain.value = 0.1 + 0.3 * klemme(staerke, 0, 1);
-		q.connect(filter).connect(gain).connect(ton.destination); q.start();
+		q.connect(filter).connect(gain).connect(ausgang('effekt')); q.start();
 	} catch { /* kein Ton möglich: dann eben still */ }
 }
 export function pflegeHupen(autos, ohr) {
@@ -610,9 +611,9 @@ export function pflegeHupen(autos, ohr) {
 		const laut = 0.09 * klemme(1 - a.pos.distanceTo(ohr) / 140, 0, 1);
 		if (h) { h.laut.gain.setTargetAtTime(laut, ton.currentTime, 0.05); continue; }
 		try {
-			ton ||= new (window.AudioContext || window.webkitAudioContext)(); if (ton.state === 'suspended') ton.resume();
+			ton ||= holeKontext(); if (!ton) { a.hupt = false; continue; } if (ton.state === 'suspended') ton.resume();
 			const gain = ton.createGain(), filter = ton.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 2200;
-			gain.gain.value = 0; gain.gain.setTargetAtTime(laut, ton.currentTime, 0.02); filter.connect(gain).connect(ton.destination);
+			gain.gain.value = 0; gain.gain.setTargetAtTime(laut, ton.currentTime, 0.02); filter.connect(gain).connect(ausgang('effekt'));
 			const quellen = [415, 520].map(f => { const o = ton.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(filter); o.start(); return o; });
 			hupen.set(a, { laut: gain, quellen });
 		} catch { a.hupt = false; } // kein Ton möglich: dann eben still

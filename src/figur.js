@@ -208,12 +208,16 @@ export function baueFigur(lookRoh) {
 	innen.scale.setScalar(groesse / 1.8);
 	const gruppe = new THREE.Group(); gruppe.add(innen);
 
-	let phase = 0, ruhe = Math.random() * 6;
+	let phase = 0, ruhe = Math.random() * 6, schrittNr = -1; // schrittNr: zählt die Schritte (Fußaufsetzer) für den Ton
 	// Bewegt Arme und Beine. tempo = Geschwindigkeit in m/s (0 = stehen).
 	function bewege(dt, tempo) {
 		const laeuft = tempo > 0.15;
 		ruhe += dt;
-		if (laeuft) phase += dt * (3.2 + tempo * 1.35);
+		if (laeuft) {
+			phase += dt * (3.2 + tempo * 1.35);
+			const n = Math.floor((phase - Math.PI / 2) / Math.PI); // jedes Bein setzt einmal je Umlauf auf (Ton)
+			if (n !== schrittNr) { schrittNr = n; figur.beiSchritt?.(tempo); }
+		}
 		const kraft = laeuft ? Math.min(1, 0.45 + tempo / 7) : 0;
 		const ziel = (teil, achse, wert, flink = 14) => { teil.rotation[achse] += (wert - teil.rotation[achse]) * Math.min(1, dt * flink); };
 		ziel(ober, 'x', 0);
@@ -311,7 +315,8 @@ export function baueFigur(lookRoh) {
 		}
 	}
 
-	return { gruppe, bewege, klettere, sitze, sitzeMoto, sitzeAuf, groesse, look };
+	const figur = { gruppe, bewege, klettere, sitze, sitzeMoto, sitzeAuf, groesse, look, beiSchritt: null }; // beiSchritt(tempo): setzt ton.js
+	return figur;
 }
 
 // Namensschild über dem Kopf (für Mitspieler).

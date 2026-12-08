@@ -225,6 +225,7 @@ export class Heli {
 	// Flugverhalten für den Heli, den der eigene Spieler fliegt (bewusst einfach, kein Simulator).
 	// eingabe: { vor: -1..1, lenk: -1..1 (links positiv), hoch: -1..1 }
 	fahre(dt, eingabe, welt) {
+		this.hochTon = eingabe.hoch || 0; this.vorTon = eingabe.vor || 0; // Ton: Last fürs Rotorgeräusch
 		this.rotor = Math.min(1, this.rotor + dt / HOCHFAHREN);
 		const traegt = this.rotor > 0.95, fliegt = traegt && !this.amBoden;
 		// Drehen um die Hochachse
