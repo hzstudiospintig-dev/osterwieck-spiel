@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { B as BEL } from './fahrzeuge/untergrund.js';
 import { LANDEPLATZ } from './heli.js';
+import { natur, GRUEN } from './boden_detail.js'; // gedeckte Naturgrüns, Jahreszeit
 
 const nr = (i, j) => (i + 512) * 1024 + (j + 512); // wie in welt_amt.js
 // fester Zufallswert 0…1 aus zwei ganzen Zahlen und einer Nummer (wie in welt_amt.js)
@@ -228,9 +229,9 @@ export class Bewuchs {
 				const wert = tk.gras && sp >= 0 && ze >= 0 && sp < 125 && ze < 125 ? tk.gras[ze * 125 + sp] : 0;
 				if (!wert && art !== 1) return;
 				if (w.boden(x, z).b !== BEL.WIESE) return; // Wege und Straßen dazwischen auslassen
-				const hell = 0.85 + streu(ia, ib, 4) * 0.4, gr = ((wert >> 2) & 7) / 7;
-				if (wert) farbe.setRGB(((wert >> 5) / 7 * 0.68 + 0.115) * hell, (gr * 0.68 + 0.17) * hell, (Math.min((wert & 3) / 3, gr * 0.7) * 0.68 + 0.06) * hell, THREE.SRGBColorSpace);
-				else farbe.setRGB(0.3 * hell, 0.4 * hell, 0.12 * hell, THREE.SRGBColorSpace);
+				const hell = 0.85 + streu(ia, ib, 4) * 0.4;
+				if (wert) { const c = natur(((wert >> 5) + 0.5) / 8 * 1.05, (((wert >> 2) & 7) + 0.5) / 8 * 1.05, ((wert & 3) + 0.5) / 4); farbe.setRGB(c[0] * hell, c[1] * hell, c[2] * hell, THREE.SRGBColorSpace); } // Luftbild-Farbe, gedeckt (vorher aufgehellt und grüner gezogen)
+				else { const c = natur(0.27, 0.34, 0.14); farbe.setRGB(c[0] * hell, c[1] * hell, c[2] * hell, THREE.SRGBColorSpace); }
 				const hoeh = (0.11 + streu(ia, ib, 5) * 0.2) * klein * (art === 1 ? 1.2 : 1);
 				if (hoeh < 0.03) return;
 				const wi = 0.8 + streu(ia, ib, 6) * 0.6;
@@ -250,8 +251,8 @@ export class Bewuchs {
 			lege(a, nx, w.hoehe(nx, nz) - 0.03, nz, wi + (streu(ia, ib, 10) - 0.5) * 0.9, breite, hh, breite, farbe.r, farbe.g, farbe.b);
 		});
 		reihe(A.korn, 2, 0.45, 0.75, [[0.78, 0.7, 0.32], [0.7, 0.66, 0.3], [0.62, 0.64, 0.28], [0.82, 0.72, 0.38]], 1);
-		reihe(A.raps, 3, 0.45, 1.1, [[0.28, 0.5, 0.14], [0.32, 0.54, 0.14], [0.38, 0.55, 0.14], [0.44, 0.54, 0.1]], 1.5);
-		reihe(A.mais, 4, 0.9, 1.9, [[0.3, 0.5, 0.14], [0.36, 0.54, 0.16], [0.42, 0.56, 0.16]], 1.1);
+		reihe(A.raps, 3, 0.45, 1.1, [[0.24, 0.4, 0.14], [0.27, 0.43, 0.14], [0.31, 0.44, 0.14], [0.36, 0.43, 0.11]], 1.5);
+		reihe(A.mais, 4, 0.9, 1.9, [[0.25, 0.4, 0.15], [0.29, 0.43, 0.16], [0.34, 0.45, 0.16]], 1.1);
 		reihe(A.stoppel, 5, 0.45, 0.14, [[0.68, 0.58, 0.3], [0.6, 0.52, 0.26], [0.74, 0.64, 0.36]], 1);
 		// --- Steine: auf Schotter und Feldweg dicht, sonst auf Acker und unbefestigtem Rest vereinzelt ---
 		{
@@ -293,7 +294,7 @@ export class Bewuchs {
 			}
 		}
 		{
-			const a = A.busch, grun = [[0.18, 0.3, 0.1], [0.22, 0.34, 0.12], [0.26, 0.28, 0.1], [0.3, 0.36, 0.14], [0.2, 0.26, 0.12]];
+			const a = A.busch, grun = [[0.17, 0.26, 0.1], [0.2, 0.29, 0.11], [0.24, 0.26, 0.1], [0.26, 0.31, 0.13], [0.18, 0.23, 0.11]].map(c => natur(c[0], c[1], c[2]));
 			lauf(a, (tk, x, z, ia, ib, klein) => {
 				if (streu(ia, ib, 30) > 0.2) return;
 				const art = w.felder ? w.felder.artBei(tk, x, z) : 0; if (art > 1) return;

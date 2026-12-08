@@ -9,7 +9,7 @@ const G6 = [0.13, 0.24, 0.36, 0.5, 0.68, 1.18], G7 = [0.11, 0.19, 0.28, 0.38, 0.
 
 // Motorprofil aus dem Datenblatt des Fahrzeugs (spec.technik.motor)
 export function profilVon(a) {
-	if (a.istHeli) return { art: 'heli', pegel: 0.6, reichweite: 420 };
+	if (a.istHeli) return a.spec?.schnell ? { art: 'heli', pegel: 0.68, reichweite: 520, hell: 1.35, blatt: 1.18 } : { art: 'heli', pegel: 0.6, reichweite: 420, hell: 1, blatt: 1 }; // Falke FX: kräftiger, heller, schneller schlagende Blätter
 	if (a.istMoto) return { art: 'moto', pegel: 0.32, reichweite: 90 };
 	const T = a.spec?.technik || {}, text = T.motor || '', vmax = (T.vmax || 200) / 3.6;
 	if (a.istSport) {
@@ -129,12 +129,12 @@ class Rotor {
 		const c = this.ctx, t = c.currentTime, p = this.p, ro = klemme(z.rotor ?? 1, 0, 1), v = Math.abs(z.v);
 		const last = z.gas ?? 0.4, sp = weich(3, 60, v);
 		const tiefe = 0.5 + 0.35 * sp + 0.1 * last;                // je schneller, desto härter das Wummern
-		this.lfo.frequency.setTargetAtTime(Math.max(0.6, 13.2 * ro), t, 0.1);
+		this.lfo.frequency.setTargetAtTime(Math.max(0.6, 13.2 * (p.blatt || 1) * ro), t, 0.1);
 		this.lk.gain.setTargetAtTime(0.5 * tiefe, t, 0.1); this.lk2.gain.setTargetAtTime(0.5 * tiefe, t, 0.1);
-		this.lp.frequency.setTargetAtTime(210 + 200 * sp + 140 * last, t, 0.1);
+		this.lp.frequency.setTargetAtTime((210 + 200 * sp + 140 * last) * (p.hell || 1), t, 0.1);
 		this.gk.gain.setTargetAtTime(0.25 + 0.4 * sp, t, 0.1);
 		this.out.gain.setTargetAtTime(p.pegel * Math.pow(ro, 1.6) * (0.55 + 0.25 * last + 0.2 * sp), t, 0.1);
-		this.tu.frequency.setTargetAtTime(1500 + 1100 * ro, t, 0.1); this.tf.frequency.setTargetAtTime(1500 + 1100 * ro, t, 0.1);
+		this.tu.frequency.setTargetAtTime((1500 + 1100 * ro) * (p.hell || 1), t, 0.1); this.tf.frequency.setTargetAtTime((1500 + 1100 * ro) * (p.hell || 1), t, 0.1);
 		this.tg.gain.setTargetAtTime(0.05 * ro * ro, t, 0.1);
 		this.rg.gain.setTargetAtTime(0.12 * sp * ro, t, 0.1);
 	}

@@ -45,8 +45,10 @@ export class Zaeune {
 		this.gebaut = new Map();      // Kachel-Nummer → { meshes: [], nummern: Set(Zellen) }
 		this.zellen = new Map();      // "cx,cz" → [Segment]; Segment = { ax, az, bx, bz, top, art, r, kachel }
 		this.tex = null; this.mat = null; this.letzte = 0; this.stat = { dreiecke: 0, kacheln: 0, segmente: 0 };
-		this.bereit = fetch('daten/zaeune/zaeune.json').then(a => a.ok ? a.json() : Promise.reject(a.status)).then(d => {
-			for (const l of d.z) { const [art, , p] = l; const i = Math.floor(p[0] / K), j = Math.floor(p[1] / K), n = nr(i, j); (this.linien.get(n) || this.linien.set(n, []).get(n)).push(l); }
+		// zaeune.json (OSM, Fahrtbilder, Leitplanken) und zaeune_orte.json (08.12.2026: geschätzte Zäune/Mauern/Hecken der Orte, 4. Wert 1; werkzeug/orte_beleben.py)
+		const holen = (pfad, pflicht) => fetch(pfad).then(a => a.ok ? a.json() : Promise.reject(a.status)).catch(e => { if (pflicht) throw e; return { z: [] }; });
+		this.bereit = Promise.all([holen('daten/zaeune/zaeune.json', true), holen('daten/zaeune/zaeune_orte.json', false)]).then(ds => {
+			for (const d of ds) for (const l of d.z) { const [art, , p] = l; const i = Math.floor(p[0] / K), j = Math.floor(p[1] / K), n = nr(i, j); (this.linien.get(n) || this.linien.set(n, []).get(n)).push(l); }
 			return true;
 		}).catch(e => { console.warn('Zäune fehlen', e); return false; });
 	}

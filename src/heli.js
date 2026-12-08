@@ -12,25 +12,29 @@ export const LANDEPLATZ = { x: -868, z: -312, drehung: 1.08, halb: 11 };
 // Flugwerte nach einem leichten zweimotorigen Hubschrauber der Klasse EC135 / Airbus H135.
 // Quelle: allgemeines Wissen (Herstellerangaben aus dem Gedächtnis, nicht nachgeschlagen): Reiseflug ca. 230–250 km/h,
 // zulässige Höchstgeschwindigkeit (VNE) ca. 259 km/h = 140 Knoten, Steigrate ca. 1500 Fuß/min = 7,6 m/s.
-const V_VOR = 72;      // m/s vorwärts bei vollem Ausschlag ≈ 260 km/h (Höchstwert); ca. 90 % Ausschlag ≈ 230 km/h Reiseflug
-const V_RUECK = 9;     // m/s rückwärts
-const V_HOCH = 7.6, V_RUNTER = 6; // m/s steigen / sinken
-const A_VOR = 4.5;     // m/s² Beschleunigen: entspricht ca. 25° Nase runter (g · tan 25°); 0 auf 230 km/h in rund 16 s
-const A_BREMS = 7;     // m/s² Abbremsen (Nase hoch); aus 260 km/h rund 11 s und 400 m bis zum Schweben
-const DREH_SCHWEBE = 1.3; // rad/s Drehen im Schwebeflug; im Schnellflug weniger (siehe fahre), sonst wären es über 9 g
-const V_DREH = 30;     // m/s: Bei diesem Tempo ist die Drehrate halbiert (bei 260 km/h ca. 0,38 rad/s = Wende in 8 s)
-const HOCHFAHREN = 3.5; // Sekunden, bis der Rotor trägt
-const MAX_HOEHE = 250;  // Meter über Grund
+// Flugwerte als Satz, damit ein zweiter Hubschrauber (heli_schnell.js) eigene Werte mitbringen kann (Heli(id, scene, { flug })).
+export const FLUG_STANDARD = {
+	vVor: 72,      // m/s vorwärts bei vollem Ausschlag ≈ 260 km/h (Höchstwert); ca. 90 % Ausschlag ≈ 230 km/h Reiseflug
+	vRueck: 9,     // m/s rückwärts
+	vHoch: 7.6, vRunter: 6, // m/s steigen / sinken
+	aVor: 4.5,     // m/s² Beschleunigen: entspricht ca. 25° Nase runter (g · tan 25°); 0 auf 230 km/h in rund 16 s
+	aBrems: 7,     // m/s² Abbremsen (Nase hoch); aus 260 km/h rund 11 s und 400 m bis zum Schweben
+	drehSchwebe: 1.3, // rad/s Drehen im Schwebeflug; im Schnellflug weniger (siehe fahre), sonst wären es über 9 g
+	vDreh: 30,     // m/s: Bei diesem Tempo ist die Drehrate halbiert (bei 260 km/h ca. 0,38 rad/s = Wende in 8 s)
+	hochfahren: 3.5, // Sekunden, bis der Rotor trägt
+	maxHoehe: 250, // Meter über Grund
+	nase: 0.26,    // rad: Nase runter bei Höchsttempo
+};
 
 // ---- Details 07.12.2026: kleine Bauteile werden je Farbe zu EINEM Gitter verschmolzen (wenige Zeichenaufrufe, Handy-tauglich) ----
 const _ob = new THREE.Object3D();
-function stueck(liste, geo, x, y, z, rx = 0, ry = 0, rz = 0) {
+export function stueck(liste, geo, x, y, z, rx = 0, ry = 0, rz = 0) {
 	_ob.position.set(x, y, z); _ob.rotation.set(rx, ry, rz); _ob.updateMatrix();
 	geo.applyMatrix4(_ob.matrix); liste.push(geo);
 }
-const kasten = (a, b, c) => new THREE.BoxGeometry(a, b, c);
-const rohr = (r, l, n = 6) => new THREE.CylinderGeometry(r, r, l, n);
-function verschmelze(liste, stoff) {
+export const kasten = (a, b, c) => new THREE.BoxGeometry(a, b, c);
+export const rohr = (r, l, n = 6) => new THREE.CylinderGeometry(r, r, l, n);
+export function verschmelze(liste, stoff) {
 	if (!liste.length) return null;
 	const m = new THREE.Mesh(mergeGeometries(liste, false), stoff); liste.forEach(g => g.dispose()); return m;
 }
@@ -173,10 +177,12 @@ export function baueHeli() {
 
 // Ein Hubschrauber in der Welt. Platz 0 ist der Pilot.
 export class Heli {
-	constructor(id, scene) {
+	// opt (optional, zweiter Hubschrauber): { baue: Modellbauer, spec: { typ, name, … }, flug: Flugwerte, kasten, egoDecke, kamAbstand, schildHoehe }
+	constructor(id, scene, opt = {}) {
 		this.id = id; this.istHeli = true; // id = feste Kennung im Netz
-		this.spec = { typ: 'heli', name: 'Hubschrauber' };
-		this.modell = baueHeli();
+		this.spec = opt.spec || { typ: 'heli', name: 'Hubschrauber' };
+		this.flug = opt.flug || FLUG_STANDARD;
+		this.modell = (opt.baue || baueHeli)();
 		this.gruppe = this.modell.gruppe;
 		this.gruppe.rotation.order = 'YXZ';
 		this.gruppe.visible = false;
@@ -186,10 +192,11 @@ export class Heli {
 		this.vx = 0; this.vy = 0; this.vz = 0; this.drehrate = 0;
 		this.rotor = 0;          // 0 = steht, 1 = volle Drehzahl
 		this.amBoden = true;
-		this.kasten = { hl: 2.4, hb: 1.05, vz: -0.1 };   // Rumpf mit Kufen in der Draufsicht: Am Boden ist der Heli ein festes Hindernis (rammen.js)
-		this.sitze = this.modell.sitze; this.sitzY = 1.0;
+		this.kasten = opt.kasten || { hl: 2.4, hb: 1.05, vz: -0.1 };   // Rumpf mit Kufen in der Draufsicht: Am Boden ist der Heli ein festes Hindernis (rammen.js)
+		this.sitze = this.modell.sitze; this.sitzY = this.modell.sitzY ?? 1.0;
 		this.plaetze = this.sitze.map(() => null); // wer wo sitzt (Spieler-Kennung oder null)
-		this.ausstieg = 2.3; this.reichweite = 6; this.kamAbstand = 17; this.kamHoehe = 1.8; this.schildHoehe = 3.1;
+		this.ausstieg = 2.3; this.reichweite = 6; this.kamAbstand = opt.kamAbstand || 17; this.kamHoehe = 1.8; this.schildHoehe = opt.schildHoehe || 3.1;
+		this.egoDecke = opt.egoDecke ?? 1.9; // höchste Augenhöhe in der Ego-Sicht (Kanzeldach)
 		this.zielPos = null; this.zielQuat = new THREE.Quaternion();
 		this.licht = this.modell.licht;
 		registriereFahrzeug(this);
@@ -225,26 +232,27 @@ export class Heli {
 	// Flugverhalten für den Heli, den der eigene Spieler fliegt (bewusst einfach, kein Simulator).
 	// eingabe: { vor: -1..1, lenk: -1..1 (links positiv), hoch: -1..1 }
 	fahre(dt, eingabe, welt) {
+		const F = this.flug;
 		this.hochTon = eingabe.hoch || 0; this.vorTon = eingabe.vor || 0; // Ton: Last fürs Rotorgeräusch
-		this.rotor = Math.min(1, this.rotor + dt / HOCHFAHREN);
+		this.rotor = Math.min(1, this.rotor + dt / F.hochfahren);
 		const traegt = this.rotor > 0.95, fliegt = traegt && !this.amBoden;
 		// Drehen um die Hochachse
 		// Je schneller, desto weiter die Kurve: So bleibt der Heli auch bei 260 km/h ruhig steuerbar.
-		const drehMax = DREH_SCHWEBE / (1 + Math.hypot(this.vx, this.vz) / V_DREH);
+		const drehMax = F.drehSchwebe / (1 + Math.hypot(this.vx, this.vz) / F.vDreh);
 		this.drehrate += ((fliegt ? eingabe.lenk * drehMax : 0) - this.drehrate) * Math.min(1, dt * 5);
 		this.richtung += this.drehrate * dt;
 		const sin = Math.sin(this.richtung), cos = Math.cos(this.richtung);
 		// Vorwärts/rückwärts: Tempo gleitet zum Wunschtempo, seitliches Rutschen klingt ab
 		let v = this.vx * sin + this.vz * cos, quer = this.vx * cos - this.vz * sin;
-		const wunsch = fliegt ? eingabe.vor * (eingabe.vor > 0 ? V_VOR : V_RUECK) : 0;
-		// In der Luft ist die Beschleunigung begrenzt (Trägheit): schneller werden mit A_VOR, langsamer werden mit A_BREMS
+		const wunsch = fliegt ? eingabe.vor * (eingabe.vor > 0 ? F.vVor : F.vRueck) : 0;
+		// In der Luft ist die Beschleunigung begrenzt (Trägheit): schneller werden mit F.aVor, langsamer werden mit F.aBrems
 		let dv = (wunsch - v) * Math.min(1, dt * (fliegt ? 0.9 : 6));
-		if (fliegt) { const grenze = (Math.abs(wunsch) > Math.abs(v) && wunsch * v >= 0 ? A_VOR : A_BREMS) * dt; dv = THREE.MathUtils.clamp(dv, -grenze, grenze); }
+		if (fliegt) { const grenze = (Math.abs(wunsch) > Math.abs(v) && wunsch * v >= 0 ? F.aVor : F.aBrems) * dt; dv = THREE.MathUtils.clamp(dv, -grenze, grenze); }
 		v += dv;
 		quer -= quer * Math.min(1, dt * (fliegt ? 2.5 : 6));
 		this.vx = sin * v + cos * quer; this.vz = cos * v - sin * quer;
 		// Steigen und sinken; ohne Eingabe schwebt der Heli auf der Stelle
-		const wunschY = traegt ? eingabe.hoch * (eingabe.hoch > 0 ? V_HOCH : V_RUNTER) : (this.amBoden ? 0 : -5);
+		const wunschY = traegt ? eingabe.hoch * (eingabe.hoch > 0 ? F.vHoch : F.vRunter) : (this.amBoden ? 0 : -5);
 		this.vy += (wunschY - this.vy) * Math.min(1, dt * 3);
 
 		// Der Weg dieses Bildes in Teilstücken von höchstens 2 m prüfen: Bei 260 km/h sind es sonst bis 3,6 m am Stück (durch Bäume hindurch)
@@ -261,15 +269,15 @@ export class Heli {
 			}
 			nx = tx; nz = tz;
 		}
-		let ny = Math.min(this.pos.y + this.vy * dt, unten + MAX_HOEHE);
+		let ny = Math.min(this.pos.y + this.vy * dt, unten + F.maxHoehe);
 		if (ny <= unten) { ny = unten; if (this.vy <= 0) this.amBoden = true; this.vy = Math.max(0, this.vy); }
 		else if (ny > unten + 0.05) this.amBoden = false;
 		this.pos.set(nx, ny, nz);
 		this.tempo = Math.hypot(this.vx, this.vz);
 		// Schräglage: Nase runter beim Vorwärtsflug, in die Kurve legen
 		const k = Math.min(1, dt * 4);
-		this.neig += ((this.amBoden ? 0 : v / V_VOR * 0.26 + (wunsch - v) / V_VOR * 0.12) - this.neig) * k;
-		this.wank += ((this.amBoden ? 0 : -this.drehrate * (0.08 + 1.1 * Math.abs(v) / V_VOR)) - this.wank) * k;
+		this.neig += ((this.amBoden ? 0 : v / F.vVor * F.nase + (wunsch - v) / F.vVor * 0.12) - this.neig) * k;
+		this.wank += ((this.amBoden ? 0 : -this.drehrate * (0.08 + 1.1 * Math.abs(v) / F.vVor)) - this.wank) * k;
 		this.uebernimm();
 		this.dreheRotor(dt);
 	}
@@ -303,7 +311,7 @@ export class Heli {
 
 	dreheRotor(dt) {
 		const m = this.modell;
-		m.rotor.rotation.y += this.rotor * dt * 26;
+		m.rotor.rotation.y += this.rotor * dt * (m.rotorTempo || 26);
 		m.heck.rotation.x += this.rotor * dt * 55;
 		m.scheibe.material.opacity = this.rotor * 0.28;
 		// Antikollisionslichter blinken, solange der Motor läuft (Rot: kurzer Blitz alle 1,3 s; Weiß: Doppelblitz jede Sekunde)

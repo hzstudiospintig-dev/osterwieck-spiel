@@ -21,7 +21,7 @@ const HUT_DECKT = ['cap', 'caprueck', 'muetze', 'bucket'];
 const zyl = (rOben, rUnten, hoch, material, seiten = 12) => new THREE.Mesh(new THREE.CylinderGeometry(rOben, rUnten, hoch, seiten), material);
 const kiste = (x, y, z, material) => new THREE.Mesh(new THREE.BoxGeometry(x, y, z), material);
 
-// Baut eine Figur nach der Auswahl. Rückgabe: { gruppe, bewege(dt, tempo), sitze, sitzeMoto, sitzeAuf, groesse, look }
+// Baut eine Figur nach der Auswahl. Rückgabe: { gruppe, bewege(dt, tempo), sitze, sitzeMoto, sitzeAuf, kopfAus, augeLokal, groesse, look }
 export function baueFigur(lookRoh) {
 	const look = pruefeLook(lookRoh);
 	const st = STATUR[look.statur], dick = st.dick, breit = st.breit;
@@ -315,7 +315,19 @@ export function baueFigur(lookRoh) {
 		}
 	}
 
-	const figur = { gruppe, bewege, klettere, sitze, sitzeMoto, sitzeAuf, groesse, look, beiSchritt: null }; // beiSchritt(tempo): setzt ton.js
+	// Ego-Sicht (Block 08.12.2026): Kopf und Hals ausblenden, damit die Kamera im eigenen Kopf nichts verdeckt; Rumpf, Arme und Hände bleiben sichtbar.
+	function kopfAus(an) { kopf.visible = !an; hals.visible = !an; }
+	// Augenpunkt in Koordinaten der Figur-Gruppe (Füße = 0, Blick = +Z), aus der echten Haltung: Oberkörper-Neigung (Hocke, Motorrad), Körpergröße und Hüpfen
+	// kommen von selbst mit. vor = Meter nach vorn vom Gesichtspunkt (damit die Kamera vor Brust und Schultern liegt), runter = Meter tiefer (entspannt sitzen).
+	// Rückgabe: out. Die Matrizen werden hier aufgefrischt, weil die Figur ihre Gelenke erst beim Zeichnen nachrechnet.
+	function augeLokal(out, vor = 0.1, runter = 0) {
+		out.set(0, 0.012, 0.098 + vor / (groesse / 1.8));
+		for (let o = kopf; o && o !== gruppe; o = o.parent) { o.updateMatrix(); out.applyMatrix4(o.matrix); }
+		out.y -= runter;
+		return out;
+	}
+
+	const figur = { gruppe, bewege, klettere, sitze, sitzeMoto, sitzeAuf, kopfAus, augeLokal, groesse, look, beiSchritt: null }; // beiSchritt(tempo): setzt ton.js
 	return figur;
 }
 

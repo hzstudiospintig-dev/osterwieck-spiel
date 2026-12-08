@@ -1,0 +1,370 @@
+// Oberflächen der Gebäude (Putz, Fachwerk, Klinker, Bretter, Dachziegel, Fenster) – alles selbst gemalt, nichts geladen.
+// Jede Fläche hat ein Farbbild und (ab Stufe mittel) ein daraus gerechnetes Normalenbild, damit Fugen, Balken und
+// Ziegelreihen im Streiflicht echte Tiefe bekommen. Gemalt wird je Stufe hoch in doppelter Auflösung.
+// Zeichenfunktionen malen zweimal (Farbe, Höhe) mit demselben Zufall: hoch/hell = erhaben, dunkel = vertieft.
+import * as THREE from 'three';
+
+function zufall(text) {
+	let h = 1779033703;
+	for (let i = 0; i < text.length; i++) { h = Math.imul(h ^ text.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19); }
+	return () => { h = Math.imul(h ^ (h >>> 16), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
+}
+// Körnung über die ganze Leinwand (in Bildpunkten, unabhängig von der Skalierung des Malens)
+function korn(x, staerke, r) {
+	const c = x.canvas, w = c.width, h = c.height, bild = x.getImageData(0, 0, w, h), d = bild.data;
+	for (let i = 0; i < d.length; i += 4) { const k = (r() - 0.5) * staerke; d[i] += k; d[i + 1] += k; d[i + 2] += k; }
+	x.putImageData(bild, 0, 0);
+}
+const grau = g => { g = Math.max(0, Math.min(255, g | 0)); return `rgb(${g},${g},${g})`; };
+
+// Höhenbild (Graustufen) → Normalenbild; wrap = kachelbar. Vorher eine leichte Weichzeichnung, sonst sind harte Kanten Treppen.
+function normalAus(hc, staerke) {
+	const w = hc.width, h = hc.height, src = hc.getContext('2d').getImageData(0, 0, w, h).data;
+	let g = new Float32Array(w * h);
+	for (let i = 0; i < w * h; i++) g[i] = src[i * 4] / 255;
+	const b = new Float32Array(w * h);
+	for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+		const xl = (x + w - 1) % w, xr = (x + 1) % w, yo = ((y + h - 1) % h) * w, yu = ((y + 1) % h) * w, y0 = y * w;
+		b[y0 + x] = (g[y0 + x] * 4 + g[y0 + xl] + g[y0 + xr] + g[yo + x] + g[yu + x]) / 8;
+	}
+	g = b;
+	const c = document.createElement('canvas'); c.width = w; c.height = h;
+	const x2 = c.getContext('2d'), bild = x2.createImageData(w, h), d = bild.data;
+	for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+		const xl = (x + w - 1) % w, xr = (x + 1) % w, yo = ((y + h - 1) % h) * w, yu = ((y + 1) % h) * w, y0 = y * w;
+		const dx = (g[y0 + xr] - g[y0 + xl]) * staerke, dy = (g[yu + x] - g[yo + x]) * staerke; // Leinwand-y zeigt nach unten, die Textur-v nach oben
+		const l = 1 / Math.hypot(dx, dy, 1), o = (y0 + x) * 4;
+		d[o] = (-dx * l * 0.5 + 0.5) * 255; d[o + 1] = (dy * l * 0.5 + 0.5) * 255; d[o + 2] = (l * 0.5 + 0.5) * 255; d[o + 3] = 255;
+	}
+	x2.putImageData(bild, 0, 0);
+	return c;
+}
+
+// Malt Farbe und (wenn normal > 0) Höhe; zeichne(x, w, h, H, sk): H = true → Höhenbild, f(farbe, grau) wählt je nach Modus
+function paar(R, w, h, zeichne, { sk = 1, normal = 0, farbig = true } = {}) {
+	const macheLeinwand = H => {
+		const c = document.createElement('canvas'); c.width = w * sk; c.height = h * sk;
+		const x = c.getContext('2d'); x.scale(sk, sk); zeichne(x, w, h, H, sk); return c;
+	};
+	const tex = (c, f) => {
+		const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; if (f) t.colorSpace = THREE.SRGBColorSpace;
+		t.anisotropy = R.capabilities.getMaxAnisotropy(); t.userData.geteilt = true; return t;
+	};
+	const r = { farbe: tex(macheLeinwand(false), farbig), normal: null };
+	if (normal > 0) r.normal = tex(normalAus(macheLeinwand(true), normal), false);
+	return r;
+}
+// weich auslaufender Fleck, kachelbar (in alle 9 Nachbarkacheln gezeichnet, wenn er den Rand berührt)
+function fleck(x, w, h, px, py, r, rgb, a) {
+	for (const dx of [-w, 0, w]) for (const dy of [-h, 0, h]) {
+		const cx = px + dx, cy = py + dy;
+		if (cx + r < 0 || cx - r > w || cy + r < 0 || cy - r > h) continue;
+		const g = x.createRadialGradient(cx, cy, 0, cx, cy, r); g.addColorStop(0, `rgba(${rgb},${a})`); g.addColorStop(1, `rgba(${rgb},0)`);
+		x.fillStyle = g; x.fillRect(cx - r, cy - r, r * 2, r * 2);
+	}
+}
+
+export function baueHausTexturen(R, hoch) {
+	const sk = hoch ? 2 : 1, T = {};
+
+	// ---------- Putz: Rauputz mit Flecken und feinen Rissen ----------
+	{
+		const p = paar(R, 256, 256, (x, w, h, H, s) => {
+			const z = zufall('putz2'), f = (fa, g) => H ? grau(g) : fa;
+			x.fillStyle = f('#f3f2ee', 120); x.fillRect(0, 0, w, h);
+			for (let i = 0; i < 22; i++) { // große weiche Flecken: Alterung, Putzbahnen, Feuchte
+				const px = z() * w, py = z() * h, r = 24 + z() * 56, dunkel = z() < 0.65, a = 0.035 + z() * 0.07;
+				if (!H) fleck(x, w, h, px, py, r, dunkel ? '70,60,45' : '255,255,250', a);
+			}
+			for (let i = 0; i < 1500; i++) { // Rauputz-Körner
+				const px = z() * w, py = z() * h, r = 0.6 + z() * 1.2, hell = z() < 0.5, a = 0.2 + z() * 0.35;
+				x.fillStyle = H ? grau(hell ? 170 + z() * 70 : 30 + z() * 60) : (hell ? `rgba(255,255,252,${a})` : `rgba(90,80,66,${a * 0.4})`);
+				x.beginPath(); x.arc(px, py, r, 0, 7); x.fill();
+			}
+			for (let k = 0; k < 2; k++) { // Haarrisse
+				let px = 20 + z() * (w - 40), py = 20 + z() * (h - 40); x.strokeStyle = f('rgba(90,80,66,0.45)', 40); x.lineWidth = 0.7; x.beginPath(); x.moveTo(px, py);
+				for (let i = 0; i < 8; i++) { px += (z() - 0.5) * 14; py += z() * 9; x.lineTo(px, py); } x.stroke();
+			}
+			if (!H) korn(x, 9, z);
+		}, { sk, normal: 1.6 });
+		T.putz = p.farbe; T.putzN = p.normal;
+	}
+
+	// ---------- Fachwerk: dunkle Balken mit Maserung und Kanten, helles Gefach mit Schatten an den Balken ----------
+	{
+		const p = paar(R, 512, 320, (x, w, h, H, s) => {
+			const z = zufall('fw3'), f = (fa, g) => H ? grau(g) : fa;
+			x.fillStyle = f('#f6f3ea', 105); x.fillRect(0, 0, w, h);
+			for (let i = 0; i < 16; i++) { const px = z() * w, py = z() * h, r = 30 + z() * 60, a = 0.04 + z() * 0.06; if (!H) fleck(x, w, h, px, py, r, z() < 0.7 ? '80,66,46' : '255,255,250', a); else z(); }
+			for (let i = 0; i < 1200; i++) { const px = z() * w, py = z() * h, hell = z() < 0.5; x.fillStyle = H ? grau(hell ? 150 + z() * 70 : 40 + z() * 60) : (hell ? 'rgba(255,255,250,0.4)' : 'rgba(90,76,56,0.35)'); x.fillRect(px, py, 1.4, 1.4); }
+			const gb = w / 4;
+			// Schatten des Balkens auf dem Putz (nur Farbe)
+			const schatten = (x0, y0, bw, bh, senkrecht) => {
+				if (H) return;
+				const t = 9;
+				if (senkrecht) { for (const [a, b] of [[x0 - t, x0], [x0 + bw + t, x0 + bw]]) { const g = x.createLinearGradient(a, 0, b, 0); g.addColorStop(0, 'rgba(40,28,16,0)'); g.addColorStop(1, 'rgba(40,28,16,0.30)'); x.fillStyle = g; x.fillRect(Math.min(a, b), y0, t, bh); } }
+				else { const g = x.createLinearGradient(0, y0 + bh, 0, y0 + bh + t); g.addColorStop(0, 'rgba(40,28,16,0.34)'); g.addColorStop(1, 'rgba(40,28,16,0)'); x.fillStyle = g; x.fillRect(x0, y0 + bh, bw, t); }
+			};
+			const balken = (x0, y0, bw, bh, senkrecht) => {
+				const ton = z(), g0 = 52 + ton * 26;
+				schatten(x0, y0, bw, bh, senkrecht);
+				x.fillStyle = f(`rgb(${g0 + 10},${g0 - 4},${g0 - 20})`, 200); x.fillRect(x0, y0, bw, bh);
+				const n = senkrecht ? bw : bh; // Maserung: lange Striche entlang des Holzes
+				for (let i = 0; i < n * 0.8; i++) {
+					const o = z() * n, hell = z() < 0.4, len = (senkrecht ? bh : bw) * (0.3 + z() * 0.7), st = z() * ((senkrecht ? bh : bw) - len);
+					x.fillStyle = H ? grau(z() < 0.5 ? 175 : 215) : (hell ? 'rgba(170,140,100,0.16)' : 'rgba(0,0,0,0.20)');
+					senkrecht ? x.fillRect(x0 + o, y0 + st, 1, len) : x.fillRect(x0 + st, y0 + o, len, 1);
+				}
+				x.fillStyle = f('rgba(255,236,200,0.20)', 245); senkrecht ? x.fillRect(x0, y0, 2.2, bh) : x.fillRect(x0, y0, bw, 2.2);   // Licht-Fase
+				x.fillStyle = f('rgba(0,0,0,0.38)', 120); senkrecht ? x.fillRect(x0 + bw - 2.2, y0, 2.2, bh) : x.fillRect(x0, y0 + bh - 2.2, bw, 2.2); // Schatten-Fase
+			};
+			const strebe = (x1, y1, x2, y2) => {
+				if (!H) { x.strokeStyle = 'rgba(40,28,16,0.22)'; x.lineWidth = 25; x.beginPath(); x.moveTo(x1, y1); x.lineTo(x2, y2); x.stroke(); }
+				x.strokeStyle = f('#42301f', 200); x.lineWidth = 15; x.beginPath(); x.moveTo(x1, y1); x.lineTo(x2, y2); x.stroke();
+				x.strokeStyle = f('rgba(255,236,200,0.16)', 235); x.lineWidth = 2; x.beginPath(); x.moveTo(x1 - 4.5, y1); x.lineTo(x2 - 4.5, y2); x.stroke();
+				x.strokeStyle = f('rgba(0,0,0,0.3)', 120); x.beginPath(); x.moveTo(x1 + 5, y1); x.lineTo(x2 + 5, y2); x.stroke();
+			};
+			// Lage der Balken wie bisher (Fenster und Brüstung hängen daran): Rähm oben, Schwelle unten, Ständer, Brüstungsriegel, Streben
+			strebe(12, h - 26, gb - 12, 22); strebe(w - 12, h - 26, w - gb + 12, 22);
+			balken(0, h * 0.5, gb, 12, false); balken(w - gb, h * 0.5, gb, 12, false);
+			balken(gb, h * 0.58, gb * 2, 14, false);
+			for (let i = 0; i < 4; i++) balken(i * gb - 9, 0, 18, h, true);
+			balken(w - 9, 0, 9, h, true);
+			balken(0, 0, w, 22, false); balken(0, h - 26, w, 26, false);
+			if (!H) { x.fillStyle = 'rgba(0,0,0,0.20)'; x.fillRect(0, 22, w, 4); }
+			if (!H) korn(x, 7, z);
+		}, { sk, normal: 2.4 });
+		T.fach = p.farbe; T.fachN = p.normal;
+	}
+
+	// ---------- Klinker: Steine mit Brennunterschieden, helle Fugen, Kanten ----------
+	{
+		const p = paar(R, 256, 256, (x, w, h, H, s) => {
+			const z = zufall('k2'), f = (fa, g) => H ? grau(g) : fa;
+			x.fillStyle = f('#cfc8bd', 60); x.fillRect(0, 0, w, h);
+			const rh = h / 16, sb = w / 8;
+			for (let r = 0; r < 16; r++) for (let c = -1; c < 8; c++) {
+				const g = 200 + Math.floor(z() * 55), brand = z() < 0.12, rg = z(), bx = c * sb + (r % 2 ? sb / 2 : 0) + 1, by = r * rh + 1;
+				x.fillStyle = f(brand ? `rgb(${g - 55},${g - 66},${g - 72})` : `rgb(${g},${g - 6 - rg * 10},${g - 12 - rg * 16})`, 170 + z() * 30);
+				x.fillRect(bx, by, sb - 2, rh - 2);
+				x.fillStyle = f('rgba(255,255,255,0.20)', 235); x.fillRect(bx, by, sb - 2, 1);        // obere Kante hell
+				x.fillStyle = f('rgba(0,0,0,0.28)', 110); x.fillRect(bx, by + rh - 3, sb - 2, 1);      // untere Kante dunkel
+				if (c === 7) { /* Rand schließt über Wiederholung */ }
+			}
+			if (!H) korn(x, 10, z);
+		}, { sk, normal: 1.5 });
+		T.klinker = p.farbe; T.klinkerN = p.normal;
+	}
+
+	// ---------- Bretter: senkrechte Bahnen mit Maserung, Ästen und dunklen Fugen ----------
+	{
+		const p = paar(R, 256, 256, (x, w, h, H, s) => {
+			const z = zufall('b2'), f = (fa, g) => H ? grau(g) : fa;
+			x.fillStyle = f('#555', 30); x.fillRect(0, 0, w, h);
+			for (let c = 0; c < 8; c++) {
+				const g = 212 + Math.floor(z() * 40), x0 = c * 32 + 1;
+				x.fillStyle = f(`rgb(${g},${g},${g})`, 190); x.fillRect(x0, 0, 30, h);
+				for (let i = 0; i < 16; i++) { const ox = x0 + 2 + z() * 26, st = z() * h, len = 30 + z() * 120; x.fillStyle = H ? grau(z() < 0.5 ? 175 : 205) : (z() < 0.5 ? 'rgba(0,0,0,0.13)' : 'rgba(255,255,255,0.14)'); x.fillRect(ox, st, 1, len); if (st + len > h) x.fillRect(ox, st - h, 1, len); }
+				const ax = x0 + 6 + z() * 18, ay = z() * h, ar = 2 + z() * 2.5; // Ast
+				if (z() < 0.55) { x.fillStyle = f('rgba(40,28,16,0.45)', 90); x.beginPath(); x.ellipse(ax, ay, ar * 0.7, ar * 1.3, 0, 0, 7); x.fill(); }
+				x.fillStyle = f('rgba(255,255,255,0.22)', 235); x.fillRect(x0, 0, 2, h);
+				x.fillStyle = f('rgba(0,0,0,0.42)', 70); x.fillRect(x0 + 28, 0, 3, h);
+			}
+			if (!H) korn(x, 10, z);
+		}, { sk, normal: 1.4 });
+		T.bretter = p.farbe; T.brettN = p.normal;
+	}
+
+	// ---------- Dach: Tonpfanne (Doppelmulde, gerade Reihen) ----------
+	{
+		const p = paar(R, 256, 256, (x, w, h, H, s) => {
+			const z = zufall('pfanne'), f = (fa, g) => H ? grau(g) : fa;
+			const sp = 4, re = 4, sb = w / sp, rh = h / re;
+			x.fillStyle = f('#454545', 40); x.fillRect(0, 0, w, h);
+			for (let r = re - 1; r >= -1; r--) for (let c = 0; c < sp; c++) {
+				const ton = z(), moos = z(), x0 = c * sb, y0 = r * rh, g = 196 + ton * 54 - (moos < 0.1 ? 38 : 0);
+				if (!H) { const sg = x.createLinearGradient(0, y0 + rh, 0, y0 + rh + rh * 0.34); sg.addColorStop(0, 'rgba(0,0,0,0.62)'); sg.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = sg; x.fillRect(x0, y0 + rh, sb, rh * 0.34); }
+				const gr = x.createLinearGradient(x0, 0, x0 + sb, 0);
+				const q = H ? [150, 230, 190, 120, 200, 150] : [g * 0.86, g * 1.07, g * 0.98, g * 0.78, g * 1.04, g * 0.86];
+				[0, 0.2, 0.42, 0.62, 0.84, 1].forEach((st, i) => gr.addColorStop(st, H ? grau(q[i]) : `rgb(${q[i] | 0},${(q[i] * 0.97) | 0},${(q[i] * 0.95) | 0})`));
+				x.fillStyle = gr; x.beginPath(); x.roundRect(x0 + 0.6, y0 - rh * 0.4, sb - 1.2, rh * 1.4, [0, 0, 7, 7]); x.fill();
+				x.fillStyle = f('rgba(255,255,255,0.22)', 255); x.fillRect(x0 + 2, y0 + rh - 3.4, sb - 4, 1.6);   // helle Lippe
+				x.fillStyle = f('rgba(0,0,0,0.42)', 70); x.fillRect(x0 + 2, y0 + rh - 1.6, sb - 4, 1.6);           // dunkle Unterkante
+				if (moos < 0.1 && !H) fleck(x, w, h, x0 + sb * (0.3 + z() * 0.4), y0 + rh * 0.5, sb * 0.5, '70,86,40', 0.30); else z();
+			}
+			x.fillStyle = f('#d8d8d8', 120); x.fillRect(0, 0, 4, 4);   // glatte Ecke (Flachdach ohne Kies)
+			if (!H) korn(x, 12, z);
+		}, { sk, normal: 2.0 });
+		T.dach = p.farbe; T.dachN = p.normal;
+	}
+
+	// ---------- Dach: Biberschwanz (Rundschnitt, versetzte Reihen, kräftige Farbunterschiede) ----------
+	{
+		const p = paar(R, 256, 256, (x, w, h, H, s) => {
+			const z = zufall('biber'), f = (fa, g) => H ? grau(g) : fa;
+			const sp = 8, re = 8, sb = w / sp, rh = h / re, bw = sb - 1.4, R2 = bw / 2;
+			x.fillStyle = f('#383838', 30); x.fillRect(0, 0, w, h);
+			for (let r = re - 1; r >= -1; r--) for (let c = -1; c <= sp; c++) {
+				const ton = z(), dunkel = z() < 0.12, g = 178 + ton * 74 - (dunkel ? 46 : 0);
+				const x0 = c * sb + (((r % 2) + 2) % 2 ? sb / 2 : 0) + 0.7, y0 = r * rh;
+				x.save();
+				if (!H) { x.shadowColor = 'rgba(0,0,0,0.65)'; x.shadowBlur = 3.2; x.shadowOffsetY = 2.6; }
+				const gr = x.createLinearGradient(0, y0 - rh * 0.4, 0, y0 + rh);
+				gr.addColorStop(0, H ? grau(205) : `rgb(${(g * 1.07) | 0},${(g * 1.03) | 0},${(g * 0.98) | 0})`); gr.addColorStop(1, H ? grau(150) : `rgb(${(g * 0.82) | 0},${(g * 0.79) | 0},${(g * 0.75) | 0})`);
+				x.fillStyle = gr; x.beginPath(); x.moveTo(x0, y0 - rh * 1.3); x.lineTo(x0 + bw, y0 - rh * 1.3); x.lineTo(x0 + bw, y0 + rh - R2); x.arc(x0 + R2, y0 + rh - R2, R2, 0, Math.PI); x.closePath(); x.fill();
+				x.restore();
+				x.strokeStyle = f('rgba(255,255,255,0.22)', 240); x.lineWidth = 1; x.beginPath(); x.arc(x0 + R2, y0 + rh - R2 - 1.4, R2 - 1.6, 0.25, Math.PI - 0.25); x.stroke();
+			}
+			x.fillStyle = f('#d8d8d8', 120); x.fillRect(0, 0, 4, 4);
+			if (!H) korn(x, 12, z);
+		}, { sk, normal: 2.2 });
+		T.biber = p.farbe; T.biberN = p.normal;
+	}
+
+	// ---------- Dach: Schiefer (dunkle Platten in versetzten Reihen, unregelmäßig) ----------
+	{
+		const p = paar(R, 256, 256, (x, w, h, H, s) => {
+			const z = zufall('schiefer2'), f = (fa, g) => H ? grau(g) : fa;
+			const re = 14, sp = 10, rh = h / re, sb = w / sp;
+			x.fillStyle = f('#2a2a2a', 25); x.fillRect(0, 0, w, h);
+			for (let r = re - 1; r >= -1; r--) for (let c = -1; c <= sp; c++) {
+				const g = 200 + Math.floor(z() * 55), br = sb * (0.86 + z() * 0.12), off = (z() - 0.5) * 1.6, helle = z() < 0.08;
+				const x0 = c * sb + (((r % 2) + 2) % 2 ? sb / 2 : 0) + off, y0 = r * rh;
+				if (!H) { const sg = x.createLinearGradient(0, y0 + rh, 0, y0 + rh + 4); sg.addColorStop(0, 'rgba(0,0,0,0.55)'); sg.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = sg; x.fillRect(x0, y0 + rh, br, 4); }
+				x.fillStyle = f(`rgb(${helle ? g : g - 22},${helle ? g : g - 22},${helle ? g + 4 : g - 18})`, 150 + z() * 60); x.fillRect(x0, y0 - rh * 0.5, br, rh * 1.5);
+				x.fillStyle = f('rgba(255,255,255,0.16)', 240); x.fillRect(x0, y0 + rh - 2.6, br, 1.2);
+				x.fillStyle = f('rgba(0,0,0,0.4)', 70); x.fillRect(x0, y0 + rh - 1.2, br, 1.2);
+			}
+			x.fillStyle = f('#d8d8d8', 120); x.fillRect(0, 0, 4, 4);
+			if (!H) korn(x, 10, z);
+		}, { sk, normal: 1.8 });
+		T.schiefer = p.farbe; T.schieferN = p.normal;
+	}
+
+	// ---------- Flachdach: Kies und Bitumenbahnen (Bahnen alle 1,25 m, Naht an den Rändern) ----------
+	{
+		const p = paar(R, 128, 128, (x, w, h, H, s) => {
+			const z = zufall('flach'), f = (fa, g) => H ? grau(g) : fa;
+			x.fillStyle = f('#a5a29a', 110); x.fillRect(0, 0, w, h);
+			for (let i = 0; i < 12; i++) { const px = z() * w, py = z() * h, r = 14 + z() * 30; if (!H) fleck(x, w, h, px, py, r, z() < 0.5 ? '60,56,50' : '255,252,240', 0.10); else { z(); } }
+			for (let i = 0; i < 1500; i++) {
+				const px = z() * w, py = z() * h, r = 0.5 + z() * 1.1, g = 110 + z() * 120;
+				x.fillStyle = H ? grau(g) : `rgb(${g | 0},${(g - 4) | 0},${(g - 12) | 0})`; x.beginPath(); x.arc(px, py, r, 0, 7); x.fill();
+			}
+			x.fillStyle = f('rgba(40,40,42,0.5)', 40); x.fillRect(0, 0, 2.2, h); x.fillRect(0, 0, w, 2.2);   // Bahnnähte
+		}, { sk: sk * 2, normal: 1.2 });
+		T.flach = p.farbe; T.flachN = p.normal;
+	}
+
+	// ---------- Fenster und Türen: Atlas 4 × 2 Felder zu je 256 Punkten ----------
+	// Zeile 0: Fenster weiß · Fenster Fachwerk · Fenster mit Gardine · Fenster mit halbem Rollladen
+	// Zeile 1: Haustür Holz · Garagentor · Haustür weiß · Haustür dunkelgrau
+	// Glasfläche immer 22…234 × 22…218 (der Nachtschein in welt_amt.js rechnet damit).
+	{
+		const p = paar(R, 1024, 512, (x, w, h, H, s) => {
+			const z = zufall('oeff2'), f = (fa, g) => H ? grau(g) : fa;
+			const rahmenBevel = (ox, oy) => {
+				x.fillStyle = f('rgba(255,255,255,0.55)', 255); x.fillRect(ox, oy, 256, 2); x.fillRect(ox, oy, 2, 256);
+				x.fillStyle = f('rgba(0,0,0,0.22)', 60); x.fillRect(ox, oy + 254, 256, 2); x.fillRect(ox + 254, oy, 2, 256);
+			};
+			const fenster = (ox, oy, rahmen, variante) => {
+				x.fillStyle = f(rahmen, 190); x.fillRect(ox, oy, 256, 256);
+				// Glas: Himmel-Spiegelung oben hell, Zimmer darunter dunkel
+				const g = x.createLinearGradient(ox, oy, ox + 256, oy + 256);
+				if (H) { x.fillStyle = grau(60); } else { g.addColorStop(0, '#8fa9bd'); g.addColorStop(0.45, '#33475a'); g.addColorStop(1, '#1c2a38'); x.fillStyle = g; }
+				x.fillRect(ox + 22, oy + 22, 212, 196);
+				if (!H) {
+					x.fillStyle = 'rgba(255,255,255,0.16)'; x.beginPath(); x.moveTo(ox + 22, oy + 150); x.lineTo(ox + 150, oy + 22); x.lineTo(ox + 200, oy + 22); x.lineTo(ox + 22, oy + 200); x.fill();
+					x.fillStyle = 'rgba(10,14,20,0.3)'; x.fillRect(ox + 22, oy + 150, 212, 68);
+				}
+				if (variante === 2) { // Gardine: helle Bahnen mit Falten links und rechts
+					for (const [a, b] of [[22, 100], [156, 234]]) {
+						if (!H) { const cg = x.createLinearGradient(ox + a, 0, ox + b, 0); cg.addColorStop(0, 'rgba(236,230,214,0.85)'); cg.addColorStop(0.5, 'rgba(250,246,234,0.7)'); cg.addColorStop(1, 'rgba(226,220,204,0.84)'); x.fillStyle = cg; x.fillRect(ox + a, oy + 22, b - a, 150); }
+						for (let k = 0; k < 7; k++) { x.fillStyle = f('rgba(120,112,92,0.18)', 90); x.fillRect(ox + a + 6 + k * 11, oy + 22, 1.5, 150); }
+					}
+					x.fillStyle = f('rgba(220,214,198,0.9)', 160); x.fillRect(ox + 22, oy + 22, 212, 12);
+				} else if (variante === 3) { // Rollladen halb heruntergelassen
+					for (let k = 0; k < 8; k++) { x.fillStyle = f(k % 2 ? '#c9c4b4' : '#bdb8a8', 170); x.fillRect(ox + 22, oy + 22 + k * 11, 212, 10); x.fillStyle = f('rgba(0,0,0,0.3)', 80); x.fillRect(ox + 22, oy + 31 + k * 11, 212, 2); }
+				}
+				// Kreuz (Kämpfer und Pfosten) mit Fasen
+				x.fillStyle = f(rahmen, 205); x.fillRect(ox + 121, oy + 22, 14, 196); x.fillRect(ox + 22, oy + 84, 212, 10);
+				x.fillStyle = f('rgba(255,255,255,0.5)', 250); x.fillRect(ox + 121, oy + 22, 2, 196); x.fillRect(ox + 22, oy + 84, 212, 2);
+				x.fillStyle = f('rgba(0,0,0,0.25)', 110); x.fillRect(ox + 133, oy + 22, 2, 196); x.fillRect(ox + 22, oy + 92, 212, 2);
+				// Laibung: Schatten oben und links im Glasfeld, innere Fase des Rahmens
+				if (!H) {
+					let lg = x.createLinearGradient(0, oy + 22, 0, oy + 40); lg.addColorStop(0, 'rgba(0,0,0,0.5)'); lg.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = lg; x.fillRect(ox + 22, oy + 22, 212, 18);
+					lg = x.createLinearGradient(ox + 22, 0, ox + 34, 0); lg.addColorStop(0, 'rgba(0,0,0,0.4)'); lg.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = lg; x.fillRect(ox + 22, oy + 22, 12, 196);
+				}
+				x.strokeStyle = f('rgba(0,0,0,0.35)', 100); x.lineWidth = 1.6; x.strokeRect(ox + 22, oy + 22, 212, 196);
+				// Fensterbank (unten), Schatten darüber
+				x.fillStyle = f('#bdbab0', 215); x.fillRect(ox, oy + 226, 256, 30); x.fillStyle = f('rgba(0,0,0,0.28)', 70); x.fillRect(ox, oy + 222, 256, 5);
+				x.fillStyle = f('rgba(255,255,255,0.4)', 245); x.fillRect(ox, oy + 227, 256, 2);
+				rahmenBevel(ox, oy);
+			};
+			fenster(0, 0, '#f4f4f0', 0); fenster(256, 0, '#efe8d8', 0); fenster(512, 0, '#f1f0ea', 2); fenster(768, 0, '#ece9e0', 3);
+			const tuer = (ox, oy, rahmen, blatt, glasTon, griff, weiss) => {
+				x.fillStyle = f(rahmen, 150); x.fillRect(ox, oy, 256, 256);
+				x.fillStyle = f(blatt, 170); x.fillRect(ox + 20, oy + 16, 216, 240);
+				x.fillStyle = f('rgba(0,0,0,0.35)', 80); x.fillRect(ox + 20, oy + 16, 216, 3); x.fillRect(ox + 20, oy + 16, 3, 240);
+				const pan = (px, py, pw, ph) => {
+					x.fillStyle = f('rgba(0,0,0,0.22)', 90); x.fillRect(ox + px - 2, oy + py - 2, pw + 4, ph + 4);
+					x.fillStyle = f(weiss ? '#f2f1ec' : 'rgba(255,255,255,0.0)', 205); x.fillRect(ox + px, oy + py, pw, ph);
+					x.fillStyle = f('rgba(255,255,255,0.18)', 240); x.fillRect(ox + px, oy + py, pw, 2); x.fillRect(ox + px, oy + py, 2, ph);
+					x.fillStyle = f('rgba(0,0,0,0.3)', 100); x.fillRect(ox + px, oy + py + ph - 2, pw, 2); x.fillRect(ox + px + pw - 2, oy + py, 2, ph);
+				};
+				pan(44, 300 - 256 + 0, 76, 90); pan(136, 44, 76, 90); pan(44, 152, 168, 84);
+				x.fillStyle = f(glasTon, 40); x.fillRect(ox + 52, oy + 52, 60, 74); x.fillRect(ox + 144, oy + 52, 60, 74);
+				x.fillStyle = f('rgba(255,255,255,0.14)', 60); x.beginPath(); x.moveTo(ox + 52, oy + 110); x.lineTo(ox + 96, oy + 52); x.lineTo(ox + 112, oy + 52); x.lineTo(ox + 52, oy + 126); x.fill();
+				x.fillStyle = f(griff, 235); x.fillRect(ox + 204, oy + 132, 12, 28); x.fillRect(ox + 198, oy + 140, 8, 6);
+			};
+			tuer(0, 256, '#3c2a1e', '#6b4a30', '#243240', '#d7c27a', false);
+			tuer(512, 256, '#e4e2dc', '#f4f3ee', '#2a3a48', '#9aa0a6', true);
+			tuer(768, 256, '#3e4044', '#555961', '#202c38', '#cfd3d6', false);
+			// Garagentor: Sektionen mit Fasen, Fensterreihe, Griff
+			x.fillStyle = f('#d9d9d6', 190); x.fillRect(256, 256, 256, 256);
+			for (let i = 0; i < 6; i++) {
+				const y = 262 + i * 40; x.fillStyle = f('rgba(255,255,255,0.4)', 240); x.fillRect(262, y, 244, 2);
+				x.fillStyle = f('rgba(0,0,0,0.30)', 80); x.fillRect(262, y + 34, 244, 3);
+				x.fillStyle = f('rgba(0,0,0,0.10)', 140); x.fillRect(262, y + 6, 244, 26);
+			}
+			x.fillStyle = f('#222c36', 60); for (let k = 0; k < 4; k++) x.fillRect(272 + k * 58, 276, 50, 22);
+			x.fillStyle = f('#8c8c88', 230); x.fillRect(374, 450, 20, 8);
+			if (!H) korn(x, 5, z);
+		}, { sk, normal: 0 });
+		T.oeff = p.farbe;
+	}
+	return T;
+}
+
+// ---------- Schmutz und Schattierung an Wänden: Spritzwasser unten, Abdunklung bis 1,6 m, Fleckigkeit ----------
+// Jede Wandecke trägt in `aH` ihre Höhe über dem Wandfuß in Metern (Sammler in welt_amt.js); 99 = nichts.
+export function richteWandSchmutz(m) {
+	m.onBeforeCompile = sh => {
+		sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aH;\nvarying float vH;')
+			.replace('#include <begin_vertex>', '#include <begin_vertex>\nvH = aH;');
+		sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vH;\nfloat hashS(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }\nfloat rauschS(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hashS(i), hashS(i + vec2(1.0, 0.0)), f.x), mix(hashS(i + vec2(0.0, 1.0)), hashS(i + vec2(1.0, 1.0)), f.x), f.y); }')
+			.replace('#include <map_fragment>', `#include <map_fragment>
+				#ifdef USE_MAP
+				{
+					float n = rauschS(vMapUv * 6.0) * 0.6 + rauschS(vMapUv * 17.0) * 0.4;
+					float spritz = (1.0 - smoothstep(0.0, 0.65, vH)) * (0.55 + 0.45 * n);
+					float ao = 1.0 - smoothstep(0.0, 1.9, vH);
+					diffuseColor.rgb *= 1.0 - 0.20 * ao - 0.30 * spritz;
+					diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.78, 0.86, 0.6), 0.22 * spritz * step(0.55, n));
+				}
+				#endif`);
+	};
+	m.customProgramCacheKey = () => 'wand-schmutz';
+}
+
+// Normalenbilder an- oder abschalten (Stufe mittel und hoch: an); Wirkung sofort
+export function setzeHausMaterial(S, T, haus) {
+	const an = haus >= 1;
+	const liste = [[S.putz, T.putzN, 0.7], [S.fach, T.fachN, 1.0], [S.klinker, T.klinkerN, 0.9], [S.bretter, T.brettN, 0.8],
+		[S.dach, T.dachN, 1.1], [S.biber, T.biberN, 1.0], [S.schiefer, T.schieferN, 0.9], [S.flach, T.flachN, 0.7]];
+	for (const [m, n, s] of liste) {
+		if (!m || !n) continue;
+		if ((m.normalMap !== null) === an) continue;
+		m.normalMap = an ? n : null; m.normalScale.set(s, s); m.needsUpdate = true;
+	}
+}

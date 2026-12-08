@@ -12,6 +12,7 @@
 //   baueSchritt() case 0, vor baueBoden: this.details?.bereinige(t, d);          // ersetzte LoD2-Häuser ausblenden
 //   baueSchritt() default, nach sonder:  this.details?.baueKachel(t);
 import * as THREE from 'three';
+import { Pools } from './welt_pools.js';
 
 const GRAD = Math.PI / 180;
 // Sichtweite in Metern je Stufe: gross (Fermenter, Masten, Windräder, Solarfelder …) / klein (Schuppen, Tore, Spielgeräte); nie über die Sichtweite der Stufe
@@ -120,6 +121,7 @@ export class Details {
 	constructor(welt) { this.welt = welt; this.index = null; this.kacheln = new Set(); this.aus = new Set(); this.baumweg = []; this.liste = []; this.zeit = 0; this.stoff = null; this.an = true; }
 
 	async lade() {
+		this.pools = new Pools(this.welt); await this.pools.lade();     // Pools in Gärten (08.12.2026), eigene Daten daten/orte/
 		try {
 			const a = await fetch('daten/details/index.json');
 			if (!a.ok) return;
@@ -148,6 +150,7 @@ export class Details {
 	}
 
 	baueKachel(t) {
+		this.pools?.baueKachel(t);
 		if (!this.index || !this.kacheln.has(t.i + ',' + t.j)) return;
 		fetch(`daten/details/d_${t.i}_${t.j}.json`).then(a => a.ok ? a.json() : null).then(d => {
 			if (!d || t.weg || this.welt.kacheln.get(t.nr) !== t) return;

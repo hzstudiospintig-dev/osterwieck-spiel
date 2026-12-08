@@ -173,7 +173,7 @@ export class Felder {
 					fHell = mix(1.0, (0.55 + 0.7 * fSpitze * fSpitze + 0.5 * vFeld.x * vFeld.x) * (0.86 + 0.28 * h1.b), vNah); // unten dunkel (Schatten im Bestand), Spitzen hell
 				}
 				#endif`)
-				.replace('#include <map_fragment>', 'diffuseColor.rgb = diffuseColor.rgb * fLuft * fHell + max(fHell - 1.0, 0.0) * vec3(0.02, 0.034, 0.008);'); // Spitzen etwas frischer als das (auf Äckern sehr dunkle) Luftbild
+				.replace('#include <map_fragment>', 'diffuseColor.rgb = diffuseColor.rgb * fLuft * fHell + max(fHell - 1.0, 0.0) * vec3(0.02, 0.024, 0.011);'); // Spitzen etwas frischer als das (auf Äckern sehr dunkle) Luftbild
 		};
 		mat.customProgramCacheKey = () => 'feld-schichten';
 		return mat;

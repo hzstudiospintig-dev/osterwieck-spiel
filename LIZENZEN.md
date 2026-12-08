@@ -43,3 +43,4 @@ Figuren und Autos (auch die geparkten aus dem Luftbild, `src/welt_parkautos.js`)
 | Python-Paket `scipy` 1.18 (nur lokales Werkzeug: Bildzerlegung), Installation 05.12.2026 | BSD-3-Clause | https://scipy.org |
 
 Freie Fotos (Wikimedia Commons, Mapillary) wurden für die Details nicht benutzt.
+| OpenStreetMap, eigener Abruf `daten/roh/osm/gebaeude.json` (Gebäudeumrisse, Pools, Zäune/Hecken/Mauern, Orte), Abruf 08.12.2026 über Overpass, rund 10 MB; daraus fehlende Häuser, Pools und die Lage geschätzter Zäune (`werkzeug/orte_beleben.py`) | ODbL, Vermerk „© OpenStreetMap-Mitwirkende“ | https://www.openstreetmap.org/copyright |

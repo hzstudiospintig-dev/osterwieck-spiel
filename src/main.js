@@ -4,6 +4,7 @@ import { baueFigur, baueSchild, baueSchatten, pruefeLook } from './figur.js';
 import { Auto, FUHRPARK, setzeFahrzeugLicht, fahrzeugLichtAn, pflegeFahrzeugLicht, pflegeHupen, rumms } from './autos.js';
 import { Spuren } from './fahrzeuge/spuren.js';
 import { Heli, Landeplatz, LANDEPLATZ } from './heli.js';
+import { HELI_SCHNELL, baueHeliSchnell } from './heli_schnell.js';
 import { Moto, MOTOS, MOTO_ART0, baueMotoModell } from './moto.js';
 import { Netz, neuerCode, MAX_SPIELER } from './netz.js';
 import { starteMenue } from './menue.js';
@@ -107,7 +108,8 @@ const autos = [];                   // alle Fahrzeuge: erst die festen (8 Autos,
 const fzNachId = new Map();
 const fz = id => fzNachId.get(id) || null;
 const HELI_ART = FUHRPARK.length;   // „Art“ eines Fahrzeugs: 0 bis 7 = Auto aus FUHRPARK (5 = roter Golf, entfallen, Platz bleibt), 8 = Hubschrauber (immer die Nummer nach dem letzten Auto)
-const LETZTE_ART = SPORT_ART0 + SPORTWAGEN.length - 1; // Rennen: Sportwagen Art 11–13 hinter den Motorrädern
+const HELI2_ART = SPORT_ART0 + SPORTWAGEN.length; // zweiter, schneller Hubschrauber „Falke FX“: Art 14, hinter den Sportwagen (Ältere Spielstände/Clients kennen die Art nicht und ignorieren sie)
+const LETZTE_ART = HELI2_ART; // Rennen: Sportwagen Art 11–13 hinter den Motorrädern
 const MOTO_LETZTE = MOTO_ART0 + MOTOS.length - 1; // Motorräder (Stark Varg grau/weiß) hängen hinter dem Hubschrauber: Art 9 und 10, keine festen Fahrzeuge in der Welt
 const ERSTE_SPAWN_ID = 100;
 // Grenzen für geholte Fahrzeuge: je Spieler, insgesamt, und nach so vielen Millisekunden ohne Insassen verschwinden sie
@@ -917,6 +919,7 @@ function baueFahrzeug(id, art, besitzer) {
 	const geholt = besitzer !== undefined;
 	const kz = geholt ? 'HZ OW ' + (100 + id % 900) : undefined;
 	const a = art === HELI_ART ? new Heli(id, scene)
+		: art === HELI2_ART ? new Heli(id, scene, HELI_SCHNELL)
 		: art >= SPORT_ART0 ? new Sport(id, scene, { art, kz, glanz: STUFEN[stufe].name === 'hoch' }) // Rennen
 		: art > HELI_ART ? new Moto(id, scene, { art, kz })
 		: new Auto(id, scene, { art, glanz: STUFEN[stufe].name === 'hoch', kz: geholt ? 'HZ OW ' + (100 + id % 900) : undefined }); // Klarlack nur auf Stufe „hoch“
@@ -998,7 +1001,7 @@ function sucheSpawnplatz(heli) {
 // Aus dem Fahrzeug-Menü: Fahrzeug dieser Art holen. einsteigen = gleich auf den Fahrersitz (nur wer zu Fuß ist).
 function holeFahrzeug(art, einsteigen = true) {
 	if (zustand !== 'spiel' || !Number.isInteger(art) || art < 0 || art > LETZTE_ART || FUHRPARK[art]?.entfallen) return false;
-	const heli = art === HELI_ART, sport = art >= SPORT_ART0, moto = art > HELI_ART && !sport, name = heli ? 'Hubschrauber' : sport ? SPORTWAGEN[art - SPORT_ART0].name : moto ? MOTOS[art - MOTO_ART0].name : FUHRPARK[art].name; // Rennen: Sportwagen ohne Tuning-Vorlage (fair)
+	const heli = art === HELI_ART || art === HELI2_ART, sport = art >= SPORT_ART0 && art < HELI2_ART, moto = art > HELI_ART && art < SPORT_ART0, name = art === HELI2_ART ? HELI_SCHNELL.spec.name : heli ? 'Hubschrauber' : sport ? SPORTWAGEN[art - SPORT_ART0].name : moto ? MOTOS[art - MOTO_ART0].name : FUHRPARK[art].name; // Rennen: Sportwagen ohne Tuning-Vorlage (fair)
 	if (!macheFrei(ich.id, true)) { kurzTipp('Deine ' + SPAWN.jeSpieler + ' geholten Fahrzeuge sind besetzt. Erst muss eins leer sein.', 3500); return false; }
 	const ort = sucheSpawnplatz(heli);
 	if (!ort) { kurzTipp('Hier ist kein Platz für ' + (heli ? 'den Hubschrauber' : moto ? 'das Motorrad' : 'das Auto') + '. Geh auf eine freie Fläche.', 3500); return false; }
@@ -1020,7 +1023,8 @@ function holeFahrzeug(art, einsteigen = true) {
 let foto = null;
 function fahrzeugBild(art) {
 	let a = fz(art), temp = null;
-	if (!a && art >= SPORT_ART0) { temp = baueSportModell(SPORTWAGEN[art - SPORT_ART0]); a = { gruppe: temp.gruppe }; } // Rennen: Sportwagen-Modell nur fürs Bild
+	if (!a && art === HELI2_ART) { temp = baueHeliSchnell(); a = { gruppe: temp.gruppe, istHeli: true }; } // zweiter Hubschrauber: Modell nur fürs Bild
+	else if (!a && art >= SPORT_ART0) { temp = baueSportModell(SPORTWAGEN[art - SPORT_ART0]); a = { gruppe: temp.gruppe }; } // Rennen: Sportwagen-Modell nur fürs Bild
 	else if (!a && art >= MOTO_ART0) { temp = baueMotoModell(MOTOS[art - MOTO_ART0]); a = { gruppe: temp.gruppe, istMoto: true }; temp.gruppe.rotation.order = 'YXZ'; } // Motorräder stehen nicht fest in der Welt: Modell nur fürs Bild bauen
 	if (!a) return null;
 	const B = 480, H = 300;
@@ -1041,7 +1045,7 @@ function fahrzeugBild(art) {
 	renderer.readRenderTargetPixels(foto.ziel, 0, 0, B, H, foto.roh);
 	renderer.setRenderTarget(vorZiel); renderer.setClearColor(farbe, alpha);
 	if (eltern) { eltern.add(g); g.position.copy(pos); g.quaternion.copy(quat); g.visible = sichtbar; }
-	else { foto.szene.remove(g); for (const mt of [...temp.licht.vorn, ...temp.licht.hinten, temp.intern.kz]) { mt.map?.dispose(); mt.dispose(); } }
+	else { foto.szene.remove(g); for (const mt of [...temp.licht.vorn, ...temp.licht.hinten, temp.intern?.kz]) { mt?.map?.dispose(); mt?.dispose(); } if (art === HELI2_ART) g.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); }
 	for (const o of versteckt) o.visible = true;
 	// Bildpunkte auf eine Leinwand: oben/unten tauschen und von linearen Werten auf Bildschirm-Helligkeit umrechnen
 	const c = document.createElement('canvas'); c.width = B; c.height = H;
@@ -1058,7 +1062,7 @@ function fahrzeugBild(art) {
 const ANTRIEB_NAME = { front: 'Frontantrieb', heck: 'Heckantrieb', allrad: 'Allrad' };
 const auswahl = starteAuswahl({
 	// art = Nummer im Netz; entfallene Autos (roter Golf) stehen nicht im Menü, die übrigen behalten ihre Art
-	arten: [...FUHRPARK.map((f, art) => ({ art, f })).filter(e => !e.f.entfallen).map(({ art, f }) => ({ art, name: f.name, unter: ANTRIEB_NAME[f.antrieb] + ' · 5 Plätze' })), { art: HELI_ART, name: 'Hubschrauber', unter: 'fliegt · 4 Plätze' }, ...MOTOS.map((mo, i) => ({ art: MOTO_ART0 + i, name: mo.name, unter: 'Elektro-Motocross · 1 Platz' })), ...SPORTWAGEN.map((sw, i) => ({ art: SPORT_ART0 + i, name: sw.name, unter: sw.kurz + ' · Rennen' }))], // Rennen: 3 Sportwagen
+	arten: [...FUHRPARK.map((f, art) => ({ art, f })).filter(e => !e.f.entfallen).map(({ art, f }) => ({ art, name: f.name, unter: ANTRIEB_NAME[f.antrieb] + ' · 5 Plätze' })), { art: HELI_ART, name: 'Hubschrauber', unter: 'fliegt · 4 Plätze' }, ...MOTOS.map((mo, i) => ({ art: MOTO_ART0 + i, name: mo.name, unter: 'Elektro-Motocross · 1 Platz' })), ...SPORTWAGEN.map((sw, i) => ({ art: SPORT_ART0 + i, name: sw.name, unter: sw.kurz + ' · Rennen' })), { art: HELI2_ART, name: HELI_SCHNELL.spec.name, unter: 'fliegt schnell · 4 Plätze' }], // Rennen: 3 Sportwagen
 	bild: fahrzeugBild,
 	beiWahl: (art, einsteigen) => holeFahrzeug(art, einsteigen),
 	beiOeffnen: () => { // Maus freigeben (zum Anklicken), Stand der eigenen Fahrzeuge zeigen
@@ -1134,7 +1138,7 @@ function fuehreKamera(dt, jetzt) {
 		kam.gier += (taste('ArrowLeft') - taste('ArrowRight')) * dt * 1.8;
 		if (!(a?.istMoto && ich.sitz === 0)) kam.neig = THREE.MathUtils.clamp(kam.neig + (taste('ArrowUp') - taste('ArrowDown')) * dt, -0.12, 1.35); // auf dem Motorrad steuern Pfeil hoch/runter den Wheelie
 	}
-	if (kam.ego && ich.figur && !ich.bank) { egoKamera(a); return; }
+	if (kam.ego && ich.figur) { egoKamera(a, dt); return; }
 	zeigeIchFigur();
 	const cn = Math.cos(kam.neig);
 	kRicht.set(-Math.sin(kam.gier) * cn, Math.sin(kam.neig), -Math.cos(kam.gier) * cn);
@@ -1156,32 +1160,84 @@ function fuehreKamera(dt, jetzt) {
 	if (wackel > 0.003) { camera.position.x += (Math.random() - 0.5) * wackel; camera.position.y += (Math.random() - 0.5) * wackel; wackel *= Math.max(0, 1 - dt * 7); } // Rumms nach einem Zusammenstoß
 	camera.lookAt(kZiel);
 	if (a?.istMoto) camera.rotateZ(-a.wank * 0.12);
-	if (camera.near !== 0.4) { camera.near = 0.4; camera.updateProjectionMatrix(); }
+	objektiv(0.4, 60);
 }
 
-// Ego-Sicht: Kamera in Augenhöhe der eigenen Figur (zu Fuß) bzw. auf ihrem Sitz (Auto, Heli); die eigene Figur wird ausgeblendet.
-// Blickrichtung = Kamera-Gier (folgt im Auto der Fahrtrichtung, Maus/Stick schauen sich um), Neigung 0,3 = geradeaus.
-const egoAuge = new V3();
-function egoKamera(a) {
+// Ego-Sicht (überarbeitet 08.12.2026): Die Kamera sitzt am Auge der echten Haltung der Figur (Hüfte, Körpergröße, Oberkörper-Neigung), im Fahrzeug
+// auf dem jeweiligen Sitz (Fahrer, Beifahrer, Rücksitz, Pilot), auf der Bank sitzend am Kopf der sitzenden Figur. Nur Kopf und Hals werden
+// ausgeblendet: Rumpf, Arme und Hände bleiben im Bild (zu Fuß bleibt die ganze Figur aus). Die Kamera schaut in Fahrzeugrichtung plus
+// Umsehen (begrenzt: im Fahrzeug nicht durch den eigenen Rücken, auf der Bank nicht um mehr als ca. 130° zur Seite). Die Höhe über dem Fahrzeug wird
+// geglättet, damit Federung und Straßenrauheit die Sicht nicht zittern lassen. Blickrichtung = Kamera-Gier, Neigung 0,3 = geradeaus.
+const EGO = {
+	umsehen: 2.1,     // rad: so weit darf man sich im Auto vom Fahrzeug weg umsehen (ca. 120°, über die Schulter nach hinten)
+	umsehenHeli: 2.3, // Hubschrauber (große Kanzel)
+	umsehenBank: 2.3, // auf der Bank
+	glaetten: 9,      // 1/s: Tiefpass der Höhe über dem Fahrzeug (größer = starrer); Motorrad × 1,4
+	hoch: 0.55,       // rad: so weit nach oben schauen im Fahrzeug (Dach)
+	nah: 0.1, nahFuss: 0.15, fov: 68, fovFuss: 60,
+	entspannt: 0.1,   // m (bei 1,80 m): die Figur sitzt im Auto etwas zurückgelehnt, das Auge liegt tiefer als bei starr aufrechter Haltung
+	motoVor: -0.12, motoRunter: 0.2, // Motorrad: Auge etwas hinter und unter dem Kopfmittelpunkt (Kinn auf dem Tank), damit Lenker und Hände ins Bild kommen
+	decke: 0.13,      // m Abstand der Augen zum Dach (Kopffreiheit)
+	tiefSport: 0.18,  // dasselbe bei tief sitzenden Sportwagen (Lenkradoberkante liegt nur ca. 0,15 m unter dem Dach)
+	tief: 0.3,        // m: so weit unter dem Dach liegen die Augen mindestens (sonst blockieren Armaturenbrett und Lenkrad die Sicht)
+};
+const egoAuge = new V3(), egoGlatt = new V3();
+let egoMarke = '';
+const winkelDiff = (x, y) => Math.atan2(Math.sin(x - y), Math.cos(x - y));
+function objektiv(near, fov) {
+	if (camera.near === near && camera.fov === fov) return;
+	camera.near = near; camera.fov = fov; camera.updateProjectionMatrix();
+}
+function egoKamera(a, dt) {
+	const f = ich.figur, k = f.groesse / 1.8;
+	let roll = 0, near = EGO.nah, fov = EGO.fov;
 	if (a) {
-		const o = a.sitze[ich.sitz] || a.sitze[0];
-		if (a.egoPunkt) egoAuge.copy(a.egoPunkt); else egoAuge.set(o.x, a.sitzY + 0.43 * ich.figur.groesse, o.z); // Motorrad: über dem Lenker
-		a.gruppe.localToWorld(egoAuge);
-	} else egoAuge.set(ich.pos.x, ich.pos.y + ich.figur.groesse * 0.93, ich.pos.z);
-	ich.figur.gruppe.visible = false; kam.egoVersteckt = true; // jedes Bild, andere Stellen schalten sie sonst wieder an
-	const hoch = THREE.MathUtils.clamp(0.3 - kam.neig - (a?.istMoto ? 0.32 : 0), -1.2, 1.2), cn = Math.cos(hoch);
+		f.kopfAus(true); f.gruppe.visible = true; kam.egoVersteckt = true;
+		if (f.gruppe.parent === a.gruppe) f.augeLokal(egoAuge, a.istMoto ? EGO.motoVor : 0.1, (a.istMoto ? EGO.motoRunter : EGO.entspannt) * k).add(f.gruppe.position);
+		else { const o = a.sitze[ich.sitz] || a.sitze[0]; egoAuge.set(o.x, a.sitzY + 0.35 * f.groesse, o.z + 0.1); } // Figur noch nicht eingesetzt
+		const sitzHoehe = a.sitze[ich.sitz]?.y ?? a.sitzY;
+		if (!a.istMoto) { // Augenhöhe: nicht durchs Dach (Kopffreiheit), aber bei tief sitzenden Sportwagen hoch genug über Armaturenbrett und Lenkrad
+			const dach = a.egoDecke ?? ((a.modell?.hoehe || 1.6) - EGO.decke), tief = a.egoDecke ? sitzHoehe + 0.3 : Math.min(dach, (a.modell?.hoehe || 1.6) - (a.sitzY < 0.3 ? EGO.tiefSport : EGO.tief));
+			egoAuge.y = THREE.MathUtils.clamp(egoAuge.y, tief, Math.max(tief, dach));
+		}
+		a.gruppe.updateWorldMatrix(true, false); a.gruppe.localToWorld(egoAuge);
+		// Höhe über dem Fahrzeug glätten (Federung, Rauheit, Landungen); seitlich/vorn bleibt die Kamera starr am Sitz
+		const marke = a.id + ':' + ich.sitz, ry = egoAuge.y - a.pos.y;
+		if (marke !== egoMarke) { egoMarke = marke; egoGlatt.y = ry; }
+		else egoGlatt.y += (ry - egoGlatt.y) * (1 - Math.exp(-dt * EGO.glaetten * (a.istMoto ? 1.4 : 1)));
+		egoAuge.y = a.pos.y + egoGlatt.y;
+		// Umsehen: Abweichung von der Fahrzeugrichtung begrenzen; die Kamera klebt am Fahrzeug (keine Nachlaufverzögerung)
+		const grenze = a.istHeli ? EGO.umsehenHeli : EGO.umsehen;
+		kam.versatz = THREE.MathUtils.clamp(winkelDiff(kam.versatz, 0), -grenze, grenze);
+		kam.gier = a.richtung + kam.versatz;
+		if (a.istMoto) roll = -a.wank * 0.3; // Kamera kippt nur zu einem Teil mit der Schräglage
+		else if (a.istHeli) roll = -a.wank * 0.35;
+	} else if (ich.bank) {
+		// Auf der Bank (Picknicktisch, Haltestelle): Auge der sitzenden Figur; beim Hinsetzen dreht der Blick mit der Figur zur Sitzrichtung
+		f.kopfAus(true); f.gruppe.visible = true; kam.egoVersteckt = true;
+		f.gruppe.updateWorldMatrix(true, false);
+		f.augeLokal(egoAuge, 0.1, 0.03 * k); f.gruppe.localToWorld(egoAuge);
+		if (ich.bank.ziel && ich.bank.g < 1) kam.gier = zumWinkel(kam.gier, ich.blick, Math.min(1, dt * 5));
+		kam.gier = ich.blick + THREE.MathUtils.clamp(winkelDiff(kam.gier, ich.blick), -EGO.umsehenBank, EGO.umsehenBank);
+		egoMarke = '';
+	} else {
+		egoAuge.set(ich.pos.x, ich.pos.y + f.groesse * 0.93, ich.pos.z);
+		f.gruppe.visible = false; kam.egoVersteckt = true; // jedes Bild, andere Stellen schalten sie sonst wieder an
+		near = EGO.nahFuss; fov = EGO.fovFuss; egoMarke = '';
+	}
+	const hoch = THREE.MathUtils.clamp(0.3 - kam.neig - (a?.istMoto ? 0.3 : 0), -1.2, a || ich.bank ? EGO.hoch : 1.2), cn = Math.cos(hoch);
 	camera.position.copy(egoAuge);
 	if (wackel > 0.003) { camera.position.y += (Math.random() - 0.5) * wackel * 0.3; wackel *= 0.9; }
 	kZiel.set(egoAuge.x + Math.sin(kam.gier) * cn, egoAuge.y + Math.sin(hoch), egoAuge.z + Math.cos(kam.gier) * cn);
 	camera.lookAt(kZiel);
-	if (a?.istMoto) camera.rotateZ(-a.wank * 0.3); // Kamera kippt nur zu einem Teil mit der Schräglage
-	if (camera.near !== 0.15) { camera.near = 0.15; camera.updateProjectionMatrix(); } // nah genug für Lenkrad und Armaturen
+	if (roll) camera.rotateZ(roll);
+	objektiv(near, fov);
 }
-// Eigene Figur wieder zeigen, wenn die Ego-Sicht sie versteckt hatte.
+// Eigene Figur wieder ganz zeigen, wenn die Ego-Sicht sie (oder den Kopf) versteckt hatte.
 function zeigeIchFigur() {
 	if (!kam.egoVersteckt) return;
 	kam.egoVersteckt = false;
-	if (ich.figur) ich.figur.gruppe.visible = true;
+	if (ich.figur) { ich.figur.kopfAus(false); ich.figur.gruppe.visible = true; }
 }
 
 // ---------- Mitspieler ----------
