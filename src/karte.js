@@ -113,7 +113,9 @@ export function starteKarte({ ich, fz, andere, rennen, kurzTipp }) {
 		if (r) {
 			const aktiv = r.state?.phase && r.state.phase !== 'aus' ? r.state.s?.id : null;
 			for (const s of r.STRECKEN) {
-				g.beginPath(); s.punkte.forEach((p, n) => n ? g.lineTo(aufX(p[0]), aufY(p[1])) : g.moveTo(aufX(p[0]), aufY(p[1])));
+				g.beginPath(); const L = s.linie; // Straßenlinie der Strecke (x,z,x,z,…); ohne sie die Checkpoints verbinden
+				if (L) for (let i = 0; i < L.length; i += 2) i ? g.lineTo(aufX(L[i]), aufY(L[i + 1])) : g.moveTo(aufX(L[i]), aufY(L[i + 1]));
+				else s.punkte.forEach((p, n) => n ? g.lineTo(aufX(p[0]), aufY(p[1])) : g.moveTo(aufX(p[0]), aufY(p[1])));
 				g.closePath(); g.lineJoin = 'round';
 				g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = aktiv === s.id ? 8 : 5; g.stroke();
 				g.strokeStyle = FARBEN[s.id] || '#fff'; g.lineWidth = aktiv === s.id ? 5 : 2.5; g.globalAlpha = aktiv && aktiv !== s.id ? 0.35 : 0.95; g.stroke(); g.globalAlpha = 1;

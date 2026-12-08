@@ -3,10 +3,10 @@
 // anderen Spieler der Runde, kein Server). Gefahren wird nur mit den drei Sportwagen (fahrzeuge/sportwagen.js), ohne Leistungs-Tuning (fair).
 // Bedienung: am Startbogen G oder Knopf „Rennen starten“ → Strecke wählen (Taste 1–3 oder antippen) · im Rennen G oder „Abbrechen“.
 import * as THREE from 'three';
-import { STRECKEN_DATEN } from './rennen_strecken.js';
+import { STRECKEN_DATEN, STRECKEN_VERSION } from './rennen_strecken.js';
 import { SPORTWAGEN, SPORT_ART0 } from './fahrzeuge/sportwagen.js';
 
-const SPEICHER = 'osterwieck-spiel-rennen-v1';
+const SPEICHER = 'osterwieck-spiel-rennen-v' + STRECKEN_VERSION; // neue Streckenführung = neuer Schlüssel; die alten Zeiten (…-v1) bleiben unberührt im Speicher, zählen aber nicht mehr
 const TORWEITE = 17;      // so nah (m, in der Draufsicht) muss das Auto an den Checkpoint heran
 const STARTWEITE = 28;    // so nah am Startbogen erscheint „Rennen starten“
 const ZAEHLEN = 3.2;      // Sekunden Countdown (3 – 2 – 1 – LOS)
@@ -52,14 +52,14 @@ export function starteRennen(ctx) {
 		}
 		return neu;
 	}
-	const alsNachricht = () => ({ t: 'rz', l: { a: bestenListe('a').slice(0, 8), b: bestenListe('b').slice(0, 8), c: bestenListe('c').slice(0, 8) } });
-	const sendeMeine = () => ({ t: 'rz', l: { a: (lokal.a || []).slice(0, 5), b: (lokal.b || []).slice(0, 5), c: (lokal.c || []).slice(0, 5) } });
+	const alsNachricht = () => ({ t: 'rz', v: STRECKEN_VERSION, l: { a: bestenListe('a').slice(0, 8), b: bestenListe('b').slice(0, 8), c: bestenListe('c').slice(0, 8) } });
+	const sendeMeine = () => ({ t: 'rz', v: STRECKEN_VERSION, l: { a: (lokal.a || []).slice(0, 5), b: (lokal.b || []).slice(0, 5), c: (lokal.c || []).slice(0, 5) } });
 	let letzteAnzahl = -1, gesendet = false;
 	// Nachricht „rz“: Gastgeber gibt Neues an alle weiter, Mitspieler übernehmen nur
-	function empfange(m) { if (mischeEin(m?.l) && netz.istGastgeber && netz.aktiv) netz.rundruf(alsNachricht()); if (R.phase === 'wahl') zeichneMenue(); }
+	function empfange(m) { if (m?.v !== STRECKEN_VERSION) return; /* Zeiten von alten Strecken (ohne/andere Version) zählen nicht */ if (mischeEin(m?.l) && netz.istGastgeber && netz.aktiv) netz.rundruf(alsNachricht()); if (R.phase === 'wahl') zeichneMenue(); }
 	function teile(eintrag, id) {
 		if (!netz.aktiv || (!netz.istGastgeber && !netz.zumGastgeber)) return;
-		if (netz.istGastgeber) netz.rundruf(alsNachricht()); else netz.sende({ t: 'rz', l: { [id]: [eintrag] } });
+		if (netz.istGastgeber) netz.rundruf(alsNachricht()); else netz.sende({ t: 'rz', v: STRECKEN_VERSION, l: { [id]: [eintrag] } });
 	}
 
 	// ---------- Welt: Startbogen, Tor, Pfeil ----------
