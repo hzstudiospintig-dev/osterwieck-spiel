@@ -5,8 +5,9 @@ const el = id => document.getElementById(id);
 const RADIUS = 56;      // so weit lässt sich der Knauf auslenken (Pixel)
 const TOTZONE = 0.18;   // kleine Auslenkungen zählen nicht, damit die Figur nicht von allein losläuft
 
-export function starteTouch({ einAus, zumStart, platzWechsel, fahrzeuge }) {
-	const t = { aktiv: false, x: 0, y: 0, rennen: false, bremse: false, hand: false, hoch: false, runter: false, finger: null };
+export function starteTouch({ einAus, zumStart, platzWechsel, fahrzeuge, karte, menue }) {
+	const t = { aktiv: false, x: 0, y: 0, rennen: false, bremse: false, hand: false, hoch: false, runter: false, hupe: false, finger: null };
+	t.hupen = ms => { t.hupe = true; setTimeout(() => { t.hupe = false; }, ms); }; // Menü-Eintrag „Hupe“: kurz hupen
 	const basis = el('knueppel'), knauf = el('knauf');
 	let mitteX = 0, mitteY = 0;
 
@@ -55,12 +56,14 @@ export function starteTouch({ einAus, zumStart, platzWechsel, fahrzeuge }) {
 	knopf('tStart', zumStart);
 	knopf('tSpring', () => window.dispatchEvent(new CustomEvent('spring'))); // Klettern: Springen/Klettern zu Fuß (main.js hört auf 'spring')
 	knopf('tFahrer', platzWechsel);
+	knopf('tKarte', karte);                                                                               // Karte auf/zu
+	knopf('tMenue', menue);                                                                               // Schnellmenü mit allen Funktionen
 	knopf('tFz', fahrzeuge);                                                                              // Fahrzeug-Menü auf/zu
 	const halte = (id, name) => knopf(id, b => { t[name] = true; b.classList.add('an'); }, b => { t[name] = false; b.classList.remove('an'); });
 	halte('tBremse', 'bremse'); halte('tHand', 'hand'); // Auto: Fußbremse (alle Räder) und Handbremse (Hinterräder, zum Driften)
 	halte('tHoch', 'hoch'); halte('tRunter', 'runter'); // Hubschrauber: halten = steigen / sinken
 
-	// Welche Knöpfe gerade passen: zu Fuß „Rennen“, am Steuer „Bremse“ und „Handbremse“, im Heli „Steigen/Sinken“,
+	// Welche Knöpfe gerade passen: zu Fuß „Sprint“, am Steuer „Bremse“ und „Handbremse“, im Heli „Steigen/Sinken“,
 	// als Mitfahrer „Fahrer“ (wenn der Fahrersitz frei ist).
 	// lage: { drin: im Fahrzeug, nah: Fahrzeug in Reichweite, lenkt: am Steuer, heli, fahrerFrei,
 	//         sitz: 'sitzt' = sitzt auf einer Bank, 'frei' = freier Sitzplatz in Reichweite, '' = nichts }

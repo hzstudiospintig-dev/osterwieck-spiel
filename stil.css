@@ -243,3 +243,44 @@ body.pad #touch { display: none; }
 body.pad #hilfe { display: none; }
 body.pad #hilfePad { display: block; }
 body.touch #hilfePad { display: none; }
+
+/* ---------- Karte (src/karte.js) ---------- */
+#karte { position: fixed; inset: 0; z-index: 14; background: #101820; touch-action: none; }
+#karte canvas { display: block; touch-action: none; cursor: grab; }
+#karte .kaLeiste { position: absolute; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); display: flex; gap: 6px; }
+#karte .kaLeiste button, #sMenue button { font: inherit; font-size: 14px; font-weight: 600; color: var(--text); background: rgba(18, 22, 28, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 10px; padding: 9px 13px; min-width: 44px; min-height: 44px; touch-action: manipulation; }
+#karte .kaHinweis { position: absolute; left: max(8px, env(safe-area-inset-left)); top: max(8px, env(safe-area-inset-top)); background: var(--flaeche); border-radius: 8px; padding: 5px 10px; font-size: 12px; color: var(--text); max-width: 46vw; }
+#karte .kaLegende { position: absolute; left: max(8px, env(safe-area-inset-left)); bottom: 40px; display: flex; flex-wrap: wrap; gap: 4px 12px; max-width: 70vw; background: var(--flaeche); border-radius: 8px; padding: 6px 10px; font-size: 12px; color: var(--text); }
+#karte .kaLegende i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+#karte .kaLegende i.li { width: 16px; height: 4px; border-radius: 2px; vertical-align: 2px; }
+#karte .kaLegende small { flex: 1 1 100%; color: var(--leise); }
+body.touch #karte .kaMaus { display: none; }
+body.pad #karte .kaMaus { display: none; }
+body.touch #karte .kaLegende { bottom: 28px; font-size: 11px; max-width: 60vw; }
+body.touch #karte .kaHinweis { display: none; }
+@media (max-height: 520px) { #karte .kaLegende { display: none; } }
+
+/* ---------- Handy: Karte und Menü-Knopf (unter dem Auto-Knopf) ---------- */
+#touch #tKarte, #touch #tMenue { width: 48px; height: 48px; right: calc(8px + env(safe-area-inset-right)); display: grid; place-items: center; font-size: 22px; }
+#touch #tKarte { top: calc(max(8px, env(safe-area-inset-top)) + 108px); }
+#touch #tMenue { top: calc(max(8px, env(safe-area-inset-top)) + 162px); }
+
+/* ---------- Schnellmenü (src/bedienung.js) ---------- */
+#sMenue { position: fixed; inset: 0; z-index: 16; display: grid; place-items: center; background: rgba(8, 12, 16, 0.55); }
+#sMenue[hidden] { display: none; }
+.sFenster { width: min(640px, 96vw); max-height: 92vh; overflow: auto; background: #1b1d22; color: var(--text); border-radius: 14px; padding: 12px 14px; border: 1px solid rgba(255, 255, 255, 0.18); }
+.sKopf { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 18px; }
+.sGitter { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.sEintrag { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; text-align: left; min-height: 56px; }
+.sEintrag i { font-style: normal; font-size: 11px; color: var(--leise); font-weight: 500; }
+.sEintrag small { font-size: 11px; color: #ffb74d; font-weight: 500; }
+.sEintrag.matt span { opacity: 0.6; }
+#sMenue button.an { outline: 3px solid var(--akzent); outline-offset: 1px; }
+.sFuss { margin-top: 10px; display: flex; justify-content: flex-end; }
+.sTabelle { display: grid; grid-template-columns: 1fr 1.3fr; gap: 4px 12px; font-size: 13px; }
+.sTabelle b { color: var(--akzent); font-weight: 600; }
+.sZurueck { margin-top: 10px; }
+@media (max-width: 560px) { .sGitter { grid-template-columns: repeat(2, 1fr); } }
+@media (max-height: 520px) { .sGitter { grid-template-columns: repeat(4, 1fr); } .sEintrag { min-height: 44px; padding: 6px 8px !important; } .sFenster { padding: 8px 10px; } .sTabelle { font-size: 12px; } }
+body.karteAuf .rnKnopf, body.karteAuf .rnAbbruch, body.karteAuf .rnBox, body.karteAuf .rnPfeil, body.karteAuf .rnZahl { display: none; }

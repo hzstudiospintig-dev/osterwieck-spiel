@@ -24,6 +24,7 @@ function speichereLokal(d) { try { localStorage.setItem(SPEICHER, JSON.stringify
 
 export function starteRennen(ctx) {
 	const { scene, camera, ich, fz, grund, netz, allein, kurzTipp, tasten } = ctx;
+	let wahlNr = 0; // Controller/Tastatur: markierte Strecke im Menü
 	const R = { phase: 'aus', s: null, auto: null, cp: 1, runde: 0, t0: 0, tRunde: 0, runden: [], zaehlStart: 0, ort: null };
 	const lokal = ladeLokal();                    // { a: [{n,z,a,d}], b: [], c: [] } – nur meine Zeiten
 	const fremd = { a: [], b: [], c: [] };        // Zeiten der anderen (nur in dieser Runde, kommen übers Netz)
@@ -121,6 +122,7 @@ export function starteRennen(ctx) {
 .rnStr{border:1px solid #444;border-radius:10px;padding:8px 10px;margin:8px 0;background:#262930}
 .rnStr button{float:right;margin-left:8px;padding:8px 14px;border-radius:16px;border:0;background:#d8232a;color:#fff;font:700 14px system-ui,sans-serif;touch-action:manipulation}
 .rnStr button:disabled{background:#555;color:#999}
+.rnStr.sel{outline:3px solid #ffb02e;background:#33363e}
 .rnStr ol{margin:4px 0 0;padding-left:22px;font-size:13px;color:#ddd}.rnStr small{color:#aaa}
 .rnZu{margin-top:6px;padding:8px 16px;border-radius:16px;border:1px solid #777;background:#333;color:#fff;font:600 14px system-ui,sans-serif}
 .rnWarn{color:#ffb74d;font-size:13px;margin:4px 0}`;
@@ -140,7 +142,7 @@ export function starteRennen(ctx) {
 	// Darf dieses Fahrzeug fahren? → null = ja, sonst der Grund
 	function pruefeAuto() {
 		const a = fz(ich.imAuto);
-		if (!a || ich.sitz !== 0) return 'Setz dich in einen Sportwagen (Fahrzeug-Menü V: Vektor GT, Zephyr S oder Orca RS).';
+		if (!a || ich.sitz !== 0) return 'Setz dich in einen Sportwagen (Fahrzeug-Menü V: Fornace 8, Taurino Mantis oder Pfeiler RS).';
 		if (!a.istSport) return 'Nur die drei Sportwagen sind im Rennen erlaubt (Fahrzeug-Menü V).';
 		if (a.tw.grip !== 1 || a.tw.brems !== 1 || a.fahr.leistung !== a.fahrSerie.leistung || a.fahr.anfahr !== a.fahrSerie.anfahr || a.fahr.vEnde !== a.fahrSerie.vEnde) return 'Leistungs-Tuning ist im Rennen nicht erlaubt (Motor, Bremsen, Fahrwerk, Tieferlegung auf Serie).';
 		return null;
@@ -157,7 +159,7 @@ export function starteRennen(ctx) {
 		k.append(el('h2', '', 'Rennen: Zeitfahren'), el('p', '', 'Nur Sportwagen, ohne Leistungs-Tuning. Checkpoints der Reihe nach durchfahren, die Zeit läuft nach dem Countdown. Strecke wählen (1, 2, 3) · Esc schließt.'));
 		const grund1 = pruefeAuto(); if (grund1) k.appendChild(el('div', 'rnWarn', grund1));
 		STRECKEN.forEach((s, i) => {
-			const b = el('div', 'rnStr'), t = el('button', '', 'Start ' + (i + 1)); t.type = 'button'; t.disabled = !!grund1;
+			const b = el('div', 'rnStr' + (i === wahlNr ? ' sel' : '')), t = el('button', '', 'Start ' + (i + 1)); t.type = 'button'; t.disabled = !!grund1;
 			t.addEventListener('click', () => starte(i));
 			const lang = (s.laenge / 1000).toFixed(1).replace('.', ',') + ' km';
 			b.append(t, el('b', '', s.name), el('br'), el('small', '', s.text + ' · ' + s.runden + (s.runden > 1 ? ' Runden' : ' Runde') + ' · ' + lang + ' je Runde' + (s.weg ? ' · du wirst hingesetzt und danach zurück an den Markt' : '')));
@@ -168,6 +170,7 @@ export function starteRennen(ctx) {
 			k.appendChild(b);
 		});
 		const zu = el('button', 'rnZu', 'Schließen'); zu.type = 'button'; zu.addEventListener('click', schliesseMenue); k.appendChild(zu);
+		k.appendChild(el('p', 'rnPadTipp', ctx.padAktiv() ? 'Steuerkreuz hoch/runter wählen · A starten · B schließen' : ''));
 	}
 
 	// ---------- Ablauf ----------
@@ -211,14 +214,31 @@ export function starteRennen(ctx) {
 		k.append(el('h2', '', 'Ziel: ' + zeitText(gesamt)), el('p', '', s.name + (gesamt < vorher ? ' · NEUE BESTZEIT' : ' · Bestzeit ' + zeitText(vorher)) + (platz ? ' · Platz ' + platz + ' der Liste' : '')));
 		R.runden.forEach((r, n) => k.appendChild(el('div', '', 'Runde ' + (n + 1) + ': ' + zeitText(r))));
 		const o = el('ol'); for (const e of bestenListe(id).slice(0, 5)) o.appendChild(el('li', '', zeitText(e.z) + '  ' + e.n)); k.appendChild(o);
-		const nochmal = el('button', 'rnZu', 'Nochmal'); nochmal.type = 'button'; nochmal.addEventListener('click', () => { R.phase = 'aus'; menue.hidden = true; zurueckZumMarkt(); oeffne(); });
+		const nochmal = el('button', 'rnZu', 'Nochmal'); nochmal.type = 'button'; nochmal.addEventListener('click', nochmalFahren);
 		const zu = el('button', 'rnZu', 'Schließen'); zu.type = 'button'; zu.addEventListener('click', () => { R.phase = 'aus'; menue.hidden = true; zurueckZumMarkt(); });
 		k.append(nochmal, document.createTextNode(' '), zu);
 	}
 
+	function nochmalFahren() { R.phase = 'aus'; menue.hidden = true; zurueckZumMarkt(); oeffne(); }
+	// Controller: Steuerkreuz hoch/runter wählt die Strecke, A startet (bzw. „Nochmal“ nach dem Ziel), B schließt
+	function padBewege(dy) { if (R.phase !== 'wahl') return; wahlNr = (wahlNr + dy + STRECKEN.length) % STRECKEN.length; zeichneMenue(); }
+	function padOk() { if (R.phase === 'wahl') starte(wahlNr); else if (R.phase === 'fertig') nochmalFahren(); }
+	function padZu() { schliesseMenue(); }
+	// X im Sportwagen am Startbogen: Menü auf. Im Rennen nur anzeigen, dass man halten muss (Abbrechen: padAbbruch). true = X gehörte dem Rennen.
+	function padKnopf() {
+		if (R.phase === 'aus' && nahAmStart()) { oeffne(); return true; }
+		if (R.phase === 'sucht' || R.phase === 'zaehlt' || R.phase === 'lauf') { kurzTipp('X halten: Rennen abbrechen', 1500); return true; }
+		return false;
+	}
+	function padAbbruch() { if (R.phase === 'sucht' || R.phase === 'zaehlt' || R.phase === 'lauf') beende('Rennen abgebrochen.'); }
+	// Menü-Eintrag „Rennen“ (Handy, Controller): wie Taste G
+	function umschalte() {
+		if (R.phase === 'aus' && !nahAmStart()) { kurzTipp('Erst zum Startbogen am Markt fahren (auf der Karte markiert).', 3000); return false; }
+		return taste('KeyG');
+	}
 	function taste(code) { // von main.js bei jedem Tastendruck: true = Taste gehörte dem Rennen
 		if (code === 'KeyG') {
-			if (R.phase === 'aus') { if (nahAmStart()) oeffne(); return nahAmStart(); }
+			if (R.phase === 'aus') { const nah = nahAmStart(); if (nah) oeffne(); return nah; } // (vorher: nach oeffne() war nahAmStart() falsch → main.js schloss das Menü sofort wieder)
 			if (R.phase === 'wahl' || R.phase === 'fertig') { schliesseMenue(); return true; }
 			beende('Rennen abgebrochen.'); return true;
 		}
@@ -244,12 +264,12 @@ export function starteRennen(ctx) {
 			if (bogen.userData.y === false && nah < 600) setzeBogen(MARKT); // Kachel kam erst später: Höhe nachholen
 			bogen.visible = nah < 700 || R.phase !== 'aus';
 			knopf.hidden = !(R.phase === 'aus' && nah < STARTWEITE);
-			if (!knopf.hidden) knopf.textContent = (ich.imAuto >= 0 && fz(ich.imAuto)?.istSport ? 'Rennen starten' : 'Rennen (Sportwagen nötig)') + (ctx.handy() ? '' : ' (G)');
+			if (!knopf.hidden) knopf.textContent = (ich.imAuto >= 0 && fz(ich.imAuto)?.istSport ? 'Rennen starten' : 'Rennen (Sportwagen nötig)') + ctx.tasteText();
 			return;
 		}
 		const a = R.auto;
 		if (!a || ich.imAuto !== a.id || ich.sitz !== 0) { beende('Rennen abgebrochen (du bist ausgestiegen).'); return; }
-		knopf.hidden = true; abbruch.hidden = false; bogen.visible = true;
+		knopf.hidden = true; abbruch.hidden = false; abbruch.textContent = 'Abbrechen' + ctx.abbruchText(); bogen.visible = true;
 		const P = R.s.punkte;
 		if (R.phase === 'sucht') { // zum Start setzen und warten, bis die Straße dort geladen ist
 			const p0 = P[0]; stelleAnLinie(a, p0); a.tempo = 0;
@@ -296,5 +316,5 @@ export function starteRennen(ctx) {
 	}
 	const andereAnzahl = () => ctx.andereAnzahl();
 
-	return { update, taste, empfange, get aktiv() { return R.phase !== 'aus'; }, get menueOffen() { return R.phase === 'wahl' || R.phase === 'fertig'; }, oeffne, beende, state: R, STRECKEN, bestenListe, lokal, MARKT };
+	return { update, taste, padBewege, padOk, padZu, padKnopf, padAbbruch, umschalte, nahAmStart: () => nahAmStart(), get laeuft() { return R.phase === 'sucht' || R.phase === 'zaehlt' || R.phase === 'lauf'; }, empfange, get aktiv() { return R.phase !== 'aus'; }, get menueOffen() { return R.phase === 'wahl' || R.phase === 'fertig'; }, oeffne, beende, state: R, STRECKEN, bestenListe, lokal, MARKT };
 }

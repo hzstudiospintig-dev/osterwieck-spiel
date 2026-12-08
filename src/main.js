@@ -14,6 +14,8 @@ import { Garage, starteTuning, ladeVorlage, merkeVorlage } from './fahrzeuge/tun
 // Rennen: Sportwagen (Art 11–13) und Rennmodus
 import { Sport, SPORTWAGEN, SPORT_ART0, baueSportModell } from './fahrzeuge/sportwagen.js';
 import { starteRennen } from './rennen.js';
+import { starteKarte } from './karte.js';              // Karte (M)
+import { starteBedienung } from './bedienung.js';      // Schnellmenü + Funktionstabelle
 
 const el = id => document.getElementById(id);
 const V3 = THREE.Vector3;
@@ -124,6 +126,13 @@ addEventListener('keydown', e => {
 	// Tuning-Menü: auf der Tuning-Stelle in der Halle öffnet T; offen gehören Pfeile, Eingabe und Esc dem Menü.
 	if (tuning.offen && tuning.taste(e.code, e.shiftKey)) { e.preventDefault(); return; }
 	if (e.code === 'KeyT' && !e.repeat && aufTuning()) { pad.ruhe(); oeffneTuning(); return; }
+	// Karte und Schnellmenü (Bedienung): offen gehören ihnen alle Tasten; M öffnet die Karte, Tab das Schnellmenü
+	if (zustand === 'spiel' && (karte.offen || schnell.offen)) { (karte.offen ? karte : schnell).taste(e.code); e.preventDefault(); return; }
+	if (zustand === 'spiel' && !e.repeat && !auswahl.offen && !tuning.offen && !rennen?.menueOffen) {
+		if (e.code === 'KeyM') { pad.ruhe(); karte.oeffne(); e.preventDefault(); return; }
+		if (e.code === 'Tab') { pad.ruhe(); schnell.oeffne(); e.preventDefault(); return; }
+	}
+	if (e.code === 'Tab') e.preventDefault();
 	if (!tasten.has(e.code) && e.code === 'KeyE') einAus();
 	if (!tasten.has(e.code) && e.code === 'KeyG' && rennen && zustand === 'spiel' && rennen.taste('KeyG')) { e.preventDefault(); return; } // Rennen: Start/Abbruch
 	if (rennen?.menueOffen && rennen.taste(e.code)) { e.preventDefault(); return; }
@@ -140,12 +149,33 @@ addEventListener('keyup', e => tasten.delete(e.code));
 addEventListener('blur', () => tasten.clear());
 // Handy: Steuerknüppel und Knöpfe (touch.js). Maus und Finger laufen über dieselben Zeiger-Ereignisse:
 // ein Zeiger = umsehen, zwei Finger = Zoom, ein Finger links unten = Steuerknüppel.
-const touch = starteTouch({ einAus: () => einAus(), platzWechsel: () => platzWechsel(), zumStart: () => { if (zustand === 'spiel' && ich.imAuto < 0) setzeAuf(ich.start); }, fahrzeuge: () => { if (zustand !== 'spiel') return; if (tuning.offen) tuning.schliesse(); else if (aufTuning()) oeffneTuning(); else auswahl.schalte(); } }); // auf der Tuning-Fläche öffnet der Auto-Knopf das Tuning
+const touch = starteTouch({ einAus: () => einAus(), platzWechsel: () => platzWechsel(), zumStart: () => { if (zustand === 'spiel' && ich.imAuto < 0) setzeAuf(ich.start); }, karte: () => { if (zustand === 'spiel' && !auswahl.offen && !tuning.offen && !rennen?.menueOffen) karte.schalte(); }, menue: () => { if (zustand === 'spiel' && !auswahl.offen && !tuning.offen && !rennen?.menueOffen) schnell.schalte(); }, fahrzeuge: () => { if (zustand !== 'spiel') return; if (tuning.offen) tuning.schliesse(); else if (aufTuning()) oeffneTuning(); else auswahl.schalte(); } }); // auf der Tuning-Fläche öffnet der Auto-Knopf das Tuning
 // Controller (Xbox/PlayStation, Gamepad API): wird einmal pro Bild gelesen, siehe bedieneController().
 const pad = starteController({
 	beiVerbunden: () => kurzTipp('Controller verbunden', 3000),
 	beiGetrennt: () => kurzTipp('Controller getrennt', 3000),
 });
+// Karte (src/karte.js) und Schnellmenü mit allen Funktionen (src/bedienung.js)
+const geraet = () => pad.aktiv ? 'pad' : touch.aktiv ? 'handy' : 'pc';
+const karte = starteKarte({ ich, fz, andere, rennen: () => rennen, kurzTipp });
+const schnell = starteBedienung({ geraet, eintraege: () => {
+	const drin = fz(ich.imAuto), fahrer = !!drin && ich.sitz === 0, zuFuss = ich.imAuto < 0;
+	return [
+		{ text: () => 'Karte', tasten: { pc: 'M', pad: 'LB' }, tue: () => karte.oeffne() },
+		{ text: () => rennen?.laeuft ? 'Rennen abbrechen' : 'Rennen starten', tasten: { pc: 'G', pad: 'X (im Sportwagen)' },
+			grund: () => rennen && (rennen.laeuft || rennen.menueOffen || rennen.nahAmStart()) ? '' : 'nur am Startbogen', beiGrund: () => rennen?.umschalte(), tue: () => rennen?.umschalte() },
+		{ text: () => 'Licht ' + (fahrzeugLichtAn() ? 'aus' : 'an'), tasten: { pc: 'L', pad: 'Steuerkreuz hoch' }, tue: () => setzeFahrzeugLicht(!fahrzeugLichtAn()) },
+		{ text: () => 'Hupe', tasten: { pc: 'H', pad: 'L3' }, grund: () => fahrer ? '' : 'nur am Steuer', beiGrund: () => kurzTipp('Hupe geht nur am Steuer.'), tue: () => touch.hupen(900) },
+		{ text: () => 'Kamera-Stufe', tasten: { pc: 'C', pad: 'Ansicht' }, tue: () => naechsteKamStufe() },
+		{ text: () => drin ? 'Aussteigen' : ich.bank ? 'Aufstehen' : 'Einsteigen / Hinsetzen', tasten: { pc: 'E', pad: 'Y' }, tue: () => einAus() },
+		{ text: () => 'Auf den Fahrersitz wechseln', tasten: { pc: 'F', pad: 'X' }, grund: () => drin && ich.sitz > 0 ? '' : 'nur als Mitfahrer', beiGrund: () => kurzTipp('Nur als Mitfahrer möglich.'), tue: () => platzWechsel() },
+		{ text: () => 'Fahrzeug holen', tasten: { pc: 'V', pad: 'Steuerkreuz runter' }, tue: () => auswahl.oeffne() },
+		{ text: () => 'Tuning', tasten: { pc: 'T', pad: 'Steuerkreuz runter' }, grund: () => aufTuning() ? '' : 'auf der Tuning-Stelle', beiGrund: () => kurzTipp('Tuning: mit dem Auto in die Halle am Autohaus auf die blaue Stelle fahren.', 3500), tue: () => oeffneTuning() },
+		{ text: () => 'Zurück zum Start', tasten: { pc: 'R', pad: 'Ansicht 1 s' }, grund: () => zuFuss ? '' : 'nur zu Fuß', beiGrund: () => kurzTipp('Zurück zum Start geht nur zu Fuß.'), tue: () => setzeAuf(ich.start) },
+		{ text: () => 'Springen / Klettern', tasten: { pc: 'Leertaste', pad: 'A' }, grund: () => zuFuss ? '' : 'nur zu Fuß', beiGrund: () => kurzTipp('Springen geht nur zu Fuß.'), tue: () => springe() },
+		{ text: () => 'Einladungslink', grund: () => el('raum').querySelector('button') ? '' : 'kein Mehrspieler', beiGrund: () => kurzTipp('Kein Mehrspieler-Code vorhanden.'), tue: () => el('raum').querySelector('button')?.click() },
+	];
+} });
 const blicke = new Map();           // Zeiger-Nummer → letzte Stelle
 let kneif = 0;                      // letzter Abstand der zwei Zoom-Finger
 canvas.addEventListener('pointerdown', e => {
@@ -200,7 +230,7 @@ const taste = (...codes) => codes.some(c => tasten.has(c)) ? 1 : 0;
 const begrenze = v => Math.max(-1, Math.min(1, v));
 const RUHE = { vor: 0, quer: 0, rennen: false, gas: 0, brems: 0, stopp: false, handbremse: false, hupe: false, hoch: 0 };
 const HALT = { ...RUHE, handbremse: true }; // Tuning-Menü offen: Das Auto bleibt stehen
-const steuer = () => auswahl.offen ? RUHE : tuning.offen ? HALT : ({ // Fahrzeug-Menü offen: Figur und Fahrzeug bekommen keine Eingaben
+const steuer = () => (auswahl.offen || karte.offen || schnell.offen || rennen?.menueOffen) ? RUHE : tuning.offen ? HALT : ({ // Fahrzeug-Menü offen: Figur und Fahrzeug bekommen keine Eingaben
 	vor: begrenze(taste('KeyW') - taste('KeyS') - touch.y - pad.ly),
 	quer: begrenze(taste('KeyA') - taste('KeyD') - touch.x - pad.lx),
 	rennen: !!taste('ShiftLeft', 'ShiftRight') || touch.rennen || padRennen,
@@ -208,7 +238,7 @@ const steuer = () => auswahl.offen ? RUHE : tuning.offen ? HALT : ({ // Fahrzeug
 	brems: Math.min(1, taste('KeyS') + Math.max(0, touch.y) * 1.25 + pad.lt),
 	stopp: touch.bremse,                // Touch-Knopf „Bremse“: nur bremsen, nicht rückwärts
 	handbremse: !!taste('Space') || touch.hand || pad.haelt(KNOPF.A) || pad.haelt(KNOPF.RB),
-	hupe: !!taste('KeyH') || pad.haelt(KNOPF.L3),
+	hupe: !!taste('KeyH') || pad.haelt(KNOPF.L3) || touch.hupe,
 	hoch: begrenze(taste('Space') - taste('ShiftLeft', 'ShiftRight') + (touch.hoch ? 1 : 0) - (touch.runter ? 1 : 0) + pad.rt - pad.lt), // Hubschrauber
 });
 
@@ -235,6 +265,38 @@ function bedieneController(dt, jetzt) {
 		if (pad.rx || pad.ry) tuning.drehe(-pad.rx * dt * 2.6, pad.ry * dt * 1.6); // rechter Stick dreht die Vorschau
 		return;
 	}
+	// Karte: linker Stick verschiebt, RT/LT oder Steuerkreuz hoch/runter zoomen, A = auf mich, Y = ganze Karte, B/LB/Menü = zu
+	if (karte.offen) {
+		if (pad.lx || pad.ly) karte.verschiebe(pad.lx * dt * 700, pad.ly * dt * 700);
+		const z = pad.rt - pad.lt + (pad.haelt(KNOPF.HOCH) ? 1 : 0) - (pad.haelt(KNOPF.RUNTER) ? 1 : 0); if (z) karte.zoomen(Math.pow(2.2, z * dt));
+		if (pad.gedrueckt(KNOPF.A)) karte.mitte();
+		if (pad.gedrueckt(KNOPF.Y)) karte.ganz();
+		if (pad.gedrueckt(KNOPF.B) || pad.gedrueckt(KNOPF.LB) || pad.gedrueckt(KNOPF.MENUE)) karte.schliesse();
+		return;
+	}
+	// Schnellmenü: Steuerkreuz/linker Stick wählt, A löst aus, B zurück/zu, Menü/Options schließt
+	if (schnell.offen) {
+		const sx = Math.abs(pad.lx) > 0.6 ? Math.sign(pad.lx) : 0, sy = Math.abs(pad.ly) > 0.6 ? Math.sign(pad.ly) : 0;
+		if ((sx || sy) && jetzt - stickZeit > 260) { stickZeit = jetzt; schnell.bewege(sx, sx ? 0 : sy); } else if (!sx && !sy) stickZeit = 0;
+		if (pad.gedrueckt(KNOPF.LINKS)) schnell.bewege(-1, 0);
+		if (pad.gedrueckt(KNOPF.RECHTS)) schnell.bewege(1, 0);
+		if (pad.gedrueckt(KNOPF.HOCH)) schnell.bewege(0, -1);
+		if (pad.gedrueckt(KNOPF.RUNTER)) schnell.bewege(0, 1);
+		if (pad.gedrueckt(KNOPF.A)) schnell.tue();
+		else if (pad.gedrueckt(KNOPF.B)) schnell.zurueck();
+		else if (pad.gedrueckt(KNOPF.MENUE)) schnell.schliesse();
+		return;
+	}
+	// Renn-Menü (Startbogen): Steuerkreuz/linker Stick wählt die Strecke, A startet, B schließt
+	if (rennen?.menueOffen) {
+		const sy = Math.abs(pad.ly) > 0.6 ? Math.sign(pad.ly) : 0;
+		if (sy && jetzt - stickZeit > 260) { stickZeit = jetzt; rennen.padBewege(sy); } else if (!sy) stickZeit = 0;
+		if (pad.gedrueckt(KNOPF.HOCH)) rennen.padBewege(-1);
+		if (pad.gedrueckt(KNOPF.RUNTER)) rennen.padBewege(1);
+		if (pad.gedrueckt(KNOPF.A)) rennen.padOk();
+		else if (pad.gedrueckt(KNOPF.B) || pad.gedrueckt(KNOPF.MENUE)) rennen.padZu();
+		return;
+	}
 	if (auswahl.offen) {
 		const sx = Math.abs(pad.lx) > 0.6 ? Math.sign(pad.lx) : 0, sy = Math.abs(pad.ly) > 0.6 ? Math.sign(pad.ly) : 0;
 		if ((sx || sy) && jetzt - stickZeit > 260) { stickZeit = jetzt; auswahl.bewege(sx, sx ? 0 : sy); } else if (!sx && !sy) stickZeit = 0;
@@ -254,9 +316,14 @@ function bedieneController(dt, jetzt) {
 		kam.mausZeit = jetzt;
 	}
 	const drin = ich.imAuto >= 0;
+	// Karte (LB) und Schnellmenü (Menü/Options)
+	if (pad.gedrueckt(KNOPF.LB)) { karte.oeffne(); return; }
+	if (pad.gedrueckt(KNOPF.MENUE)) { schnell.oeffne(); return; }
 	if (pad.gedrueckt(KNOPF.Y)) einAus();
-	if (pad.gedrueckt(KNOPF.X)) { if (drin) platzWechsel(); else springe(); }
-	if (!drin && pad.gedrueckt(KNOPF.A) && jetzt - auswahl.zuZeit > 400) springe();   // A = springen
+	// X: zu Fuß springen · als Fahrer am Startbogen (Sportwagen) Rennen starten, im Rennen halten = abbrechen · als Mitfahrer Sitz wechseln
+	if (pad.gedrueckt(KNOPF.X)) { if (drin) { if (!(ich.sitz === 0 && rennen?.padKnopf())) platzWechsel(); } else springe(); }
+	if (pad.haelt(KNOPF.X) && pad.haltZeit(KNOPF.X) > 900 && rennen?.laeuft) rennen.padAbbruch();
+	if (!drin && pad.gedrueckt(KNOPF.A) && jetzt - Math.max(auswahl.zuZeit, schnell.zuZeit, karte.zuZeit) > 400) springe();   // A = springen
 	// L3 (linken Stick drücken) = sprinten wie in GTA/CoD: bleibt an, bis der Stick losgelassen wird
 	if (!drin && pad.gedrueckt(KNOPF.L3)) padRennen = true;
 	if (drin || Math.hypot(pad.lx, pad.ly) < 0.25) padRennen = false;
@@ -362,7 +429,9 @@ async function starteWelt() {
 	if (!GOOGLE) garage = new Garage(welt.sonder?.daten); // Tuning-Stelle in der Halle am Autohaus (Lage aus sonderbauten.json)
 	spuren = new Spuren(scene);
 	// Rennen: Startbogen, Tore, Anzeige (rennen.js)
-	rennen = starteRennen({ scene, camera, ich, fz, grund, netz, allein, kurzTipp, tasten, handy: () => touch.aktiv, bereit: (x, z) => welt.bereit(x, z, performance.now()), andereAnzahl: () => andere.size });
+	rennen = starteRennen({ scene, camera, ich, fz, grund, netz, allein, kurzTipp, tasten, handy: () => touch.aktiv, padAktiv: () => pad.aktiv,
+		tasteText: () => pad.aktiv ? ' (X)' : touch.aktiv ? '' : ' (G)', abbruchText: () => pad.aktiv ? ' (X halten)' : touch.aktiv ? '' : ' (G)',
+		bereit: (x, z) => welt.bereit(x, z, performance.now()), andereAnzahl: () => andere.size });
 	ich.figur = baueFigur(ich.look);
 	ich.figur.gruppe.add(baueSchatten(0.95, 0.95));
 	ich.figur.gruppe.visible = false;
@@ -451,6 +520,7 @@ function setzeMichAb() {
 	el('lade').hidden = true; el('hud').hidden = false;
 	navigator.wakeLock?.request('screen').catch(() => {}); // Bildschirm bleibt an, auch wenn man nur lenkt
 	if (pad.verbunden) kurzTipp('Controller verbunden', 3000);
+	else if (touch.aktiv) kurzTipp('Oben rechts: Karte und Menü (alle Funktionen)', 5000); // Bedienung: Handy-Hinweis
 }
 
 function setzeAuf(p) {
@@ -1372,6 +1442,6 @@ function bild(jetzt) {
 requestAnimationFrame(bild);
 
 // Zum Prüfen in der Browser-Konsole: window.spiel
-window.spiel = { renderer, Moto, ramm, tuning, oeffneTuning, aufTuning, get garage() { return garage; }, get stolper() { return stolper; }, ich, autos, fz, SPAWN, auswahl, holeFahrzeug, andere, netz, kam, tasten, touch, pad, steuer, get spuren() { return spuren; }, camera, scene, platzWechsel, setzeFahrzeugLicht, get platz() { return platz; }, get stufe() { return STUFEN[stufe].name; }, get welt() { return welt; }, get tageszeit() { return tageszeit; }, get zustand() { return zustand; }, get sitzplaetze() { return sitzplaetze; }, SITZ, get fps() { return fps; }, get rechenMs() { return rechenMs; }, einAus };
+window.spiel = { karte, schnell, pad, touch, renderer, Moto, ramm, tuning, oeffneTuning, aufTuning, get garage() { return garage; }, get stolper() { return stolper; }, ich, autos, fz, SPAWN, auswahl, holeFahrzeug, andere, netz, kam, tasten, touch, pad, steuer, get spuren() { return spuren; }, camera, scene, platzWechsel, setzeFahrzeugLicht, get platz() { return platz; }, get stufe() { return STUFEN[stufe].name; }, get welt() { return welt; }, get tageszeit() { return tageszeit; }, get zustand() { return zustand; }, get sitzplaetze() { return sitzplaetze; }, SITZ, get fps() { return fps; }, get rechenMs() { return rechenMs; }, einAus };
 
 Object.defineProperty(window.spiel, "rennen", { get: () => rennen }); // Rennen: zum Prüfen in der Konsole

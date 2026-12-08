@@ -7,6 +7,9 @@
 //   bmw   : Plakette in vier Teilen, schwarz/silber statt blau/weiß, um 45° gedreht, ohne Schriftring
 //   seat  : eckiges „S“ aus drei versetzten Balken, ohne Rahmen
 //   skoda : Ring mit Pfeil nach oben rechts und einem abgesetzten Flügelstrich
+//   fornace : (Sportwagen rot) gelbes Wappen, nur ein roter Schrägbalken statt Pferd, unten abgerundet, oben gerade
+//   taurino : (Sportwagen gelbgrün) schwarzes Fünfeck, innen zwei goldene Winkel statt Stier
+//   pfeiler : (Sportwagen silber) runde goldene Plakette, schwarze Mitte mit Mittelstrich und zwei Schrägstrichen statt Wappentier
 //   varg  : (Motorrad) Raute mit Querbalken – siehe moto.js, nur die Maße stehen hier nicht
 // Die Bauteile werden in einer Ebene gezeichnet (a = nach rechts vom Betrachter aus, b = nach oben, h = Höhe über der Hülle)
 // und dann auf den Treffer der Hülle gelegt (Ort + Normale).
@@ -105,6 +108,29 @@ const EMBLEME = {
 		w.vieleck('chrom', SILBER, [dr(-0.026, -0.0035), dr(0.006, -0.0035), dr(0.006, 0.0035), dr(-0.026, 0.0035)], 0.004);
 		w.vieleck('chrom', SILBER, [dr(0.004, -0.0125), dr(0.03, 0), dr(0.004, 0.0125)], 0.004);
 		w.strich('chrom', SILBER, [[-0.026, -0.018], [0.004, -0.012], [0.02, -0.003]], 0.005, 0.004);
+	},
+	fornace(w) {
+		// Wappen: oben gerade, unten rund; gelber Grund, roter Schrägbalken (kein Pferd, keine Schrift)
+		const pts = [[-0.03, 0.04], [0.03, 0.04]]; for (let i = 0; i <= 8; i++) { const t = i / 8 * W; pts.push([0.03 * Math.cos(t), -0.01 - 0.05 * Math.sin(t)]); }
+		w.vieleck('trim', SCHWARZ, pts.map(([a, b]) => [a * 1.12, b * 1.12 - 0.002]), 0.001);
+		w.vieleck('chrom', 0xe3b91c, pts, 0.003);
+		w.strich('trim', 0xb3141a, [[-0.02, -0.032], [0.02, 0.026]], 0.011, 0.005);
+	},
+	taurino(w) {
+		// Fünfeck mit Spitze unten; zwei goldene Winkel (nicht der Stier)
+		const f = [[-0.034, 0.036], [0.034, 0.036], [0.034, -0.008], [0, -0.05], [-0.034, -0.008]];
+		w.vieleck('chrom', 0xcaa23a, f.map(([a, b]) => [a * 1.1, b * 1.1 - 0.002]), 0.001);
+		w.vieleck('trim', SCHWARZ, f, 0.003);
+		w.strich('chrom', 0xd9b24a, [[-0.022, 0.012], [0, 0.028], [0.022, 0.012]], 0.007, 0.005);
+		w.strich('chrom', 0xd9b24a, [[-0.022, -0.012], [0, 0.004], [0.022, -0.012]], 0.007, 0.005);
+	},
+	pfeiler(w) {
+		// Runde Plakette: goldener Ring, dunkle Mitte, senkrechter Strich und zwei Schrägen (kein Pferd, keine Geweihe)
+		w.bogen('chrom', 0xcfa63b, 0, 0, 0.003, 0.038, 0.0055);
+		w.scheibe('trim', SCHWARZ, 0, 0, 0.001, 0.037);
+		w.strich('chrom', 0xcfa63b, [[0, -0.022], [0, 0.024]], 0.006, 0.004);
+		w.strich('chrom', 0xcfa63b, [[-0.022, 0.018], [-0.008, -0.012]], 0.006, 0.004);
+		w.strich('chrom', 0xcfa63b, [[0.022, 0.018], [0.008, -0.012]], 0.006, 0.004);
 	},
 };
 // Höhe der Fläche über der Hülle: so weit nach außen, dass das Emblem über Grill und Heckklappe liegt
