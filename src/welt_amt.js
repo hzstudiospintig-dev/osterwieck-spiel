@@ -16,6 +16,7 @@ import { Felder } from './welt_felder.js';
 import { Bewuchs } from './welt_bewuchs.js'; // Nahbewuchs nur Stufe hoch (Block Bewuchs 07.12.2026)
 import { Sonderbauten } from './welt_sonderbauten.js';
 import { Details } from './welt_details.js';
+import { sperrt } from './talwiese/sperre.js'; // Talwiese: dort fallen Bäume/Büsche der Welt weg
 import { baueHausTexturen, richteWandSchmutz, setzeHausMaterial } from './gebaeude_material.js'; // Putz, Fachwerk, Dachziegel, Fenster (Gebäude-Oberflächen)
 import { fensterTeile, tuerTeile, band, dachTeile, schornstein, fallrohr } from './gebaeude_detail.js';  // Feinteile der Häuser als Geometrie (nur Stufe mittel/hoch)
 import { B as BEL } from './fahrzeuge/untergrund.js';
@@ -1680,6 +1681,7 @@ export class Welt {
 		for (let n = 0; n < anzahl; n++) {
 			const x = neu ? x0 + roh[n * 5] / 10 : roh[n][0], z = neu ? z0 + roh[n * 5 + 1] / 10 : roh[n][1];
 			const zf = k => streu(Math.round(x * 10), Math.round(z * 10), k);
+			if (sperrt(x, z)) { B.set([x, -1e4, z, 0.001, 0.001, 0, 0, 0, 0, 0], n * 10); m.makeScale(0, 0, 0); bild.setMatrixAt(n, m); bild.setColorAt(n, farbe.setRGB(0, 0, 0)); feld[n] = 0; continue; } // Talwiese-Bauten
 			const hoch = neu ? roh[n * 5 + 2] / 10 : 5 + zf(1) * 6, radius = neu ? roh[n * 5 + 3] / 10 : 2.2 + zf(2) * 1.8, nadel = neu ? roh[n * 5 + 4] === 1 : false;
 			const wahl = nadel ? this.nadelArten : (this.birken.length && hoch < 17 && zf(3) < 0.1 ? this.birken : this.laubArten);
 			const v = wahl[Math.floor(zf(4) * wahl.length) % wahl.length], a = this.baumArten[v];
@@ -1704,7 +1706,7 @@ export class Welt {
 		const bu = d.buesche || [], nb = bu.length / 3, st = [], raster = new Map();
 		for (let n = 0; n < nb; n++) {
 			const x = x0 + bu[n * 3] / 10, z = z0 + bu[n * 3 + 1] / 10, k = Math.floor(x / 4) + ',' + Math.floor(z / 4);
-			st.push([x, z, bu[n * 3 + 2] / 10, 0, 0]); if (!raster.has(k)) raster.set(k, []); raster.get(k).push(n);
+			st.push([x, z, sperrt(x, z) ? 0.01 : bu[n * 3 + 2] / 10, 0, 0]); if (!raster.has(k)) raster.set(k, []); raster.get(k).push(n);
 		}
 		for (const s of st) { // Stehen die Nachbarn (bis 3,3 m) in einer Reihe, ist es eine Hecke und das Stück liegt längs der Reihe
 			let zahl = 1, mx = 0, mz = 0, xx = 0, zz = 0, xz = 0; const nachbarn = [[0, 0]];

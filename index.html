@@ -9,9 +9,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#101820">
 <title>Osterwieck-Spiel</title>
-<link rel="stylesheet" href="stil.css?v=202612081433">
+<link rel="stylesheet" href="stil.css?v=202612120012">
 <!-- Bibliotheken kommen direkt aus dem Netz (kein Installieren nötig). Versionen sind fest. -->
-<script>window.STAND="202612081433";(function(){var v='v='+window.STAND,neu=function(u){return typeof u==='string'&&/^(\.\/)?daten\//.test(u)&&u.indexOf('?')<0?u+'?'+v:u},f=window.fetch;window.fetch=function(u,o){return f.call(this,neu(u),o)};var d=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src');Object.defineProperty(HTMLImageElement.prototype,'src',{get:d.get,set:function(u){d.set.call(this,neu(u))},configurable:true})})();</script>
+<script>window.STAND="202612120012";(function(){var v='v='+window.STAND,neu=function(u){return typeof u==='string'&&/^(\.\/)?daten\//.test(u)&&u.indexOf('?')<0?u+'?'+v:u},f=window.fetch;window.fetch=function(u,o){return f.call(this,neu(u),o)};var d=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src');Object.defineProperty(HTMLImageElement.prototype,'src',{get:d.get,set:function(u){d.set.call(this,neu(u))},configurable:true})})();</script>
 <script type="importmap">
 {
   "imports": {
@@ -19,51 +19,63 @@
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
     "3d-tiles-renderer": "https://cdn.jsdelivr.net/npm/3d-tiles-renderer@0.5.4/build/index.js",
     "3d-tiles-renderer/plugins": "https://cdn.jsdelivr.net/npm/3d-tiles-renderer@0.5.4/build/index.plugins.js",
-    "./src/autos.js": "./src/autos.js?v=202612081433",
-    "./src/bedienung.js": "./src/bedienung.js?v=202612081433",
-    "./src/boden_detail.js": "./src/boden_detail.js?v=202612081433",
-    "./src/einstellungen.js": "./src/einstellungen.js?v=202612081433",
-    "./src/figur.js": "./src/figur.js?v=202612081433",
-    "./src/figur_optionen.js": "./src/figur_optionen.js?v=202612081433",
-    "./src/figur_teile.js": "./src/figur_teile.js?v=202612081433",
-    "./src/gebaeude_detail.js": "./src/gebaeude_detail.js?v=202612081433",
-    "./src/gebaeude_material.js": "./src/gebaeude_material.js?v=202612081433",
-    "./src/heli.js": "./src/heli.js?v=202612081433",
-    "./src/heli_schnell.js": "./src/heli_schnell.js?v=202612081433",
-    "./src/himmel.js": "./src/himmel.js?v=202612081433",
-    "./src/karte.js": "./src/karte.js?v=202612081433",
-    "./src/main.js": "./src/main.js?v=202612081433",
-    "./src/menue.js": "./src/menue.js?v=202612081433",
-    "./src/moto.js": "./src/moto.js?v=202612081433",
-    "./src/netz.js": "./src/netz.js?v=202612081433",
-    "./src/rennen.js": "./src/rennen.js?v=202612081433",
-    "./src/rennen_strecken.js": "./src/rennen_strecken.js?v=202612081433",
-    "./src/tageszeit.js": "./src/tageszeit.js?v=202612081433",
-    "./src/ton.js": "./src/ton.js?v=202612081433",
-    "./src/ton_basis.js": "./src/ton_basis.js?v=202612081433",
-    "./src/ton_effekte.js": "./src/ton_effekte.js?v=202612081433",
-    "./src/ton_fahrzeug.js": "./src/ton_fahrzeug.js?v=202612081433",
-    "./src/ton_umwelt.js": "./src/ton_umwelt.js?v=202612081433",
-    "./src/touch.js": "./src/touch.js?v=202612081433",
-    "./src/voegel.js": "./src/voegel.js?v=202612081433",
-    "./src/welt_amt.js": "./src/welt_amt.js?v=202612081433",
-    "./src/welt_bewuchs.js": "./src/welt_bewuchs.js?v=202612081433",
-    "./src/welt_details.js": "./src/welt_details.js?v=202612081433",
-    "./src/welt_felder.js": "./src/welt_felder.js?v=202612081433",
-    "./src/welt_google.js": "./src/welt_google.js?v=202612081433",
-    "./src/welt_parkautos.js": "./src/welt_parkautos.js?v=202612081433",
-    "./src/welt_pools.js": "./src/welt_pools.js?v=202612081433",
-    "./src/welt_sonderbauten.js": "./src/welt_sonderbauten.js?v=202612081433",
-    "./src/welt_zaeune.js": "./src/welt_zaeune.js?v=202612081433",
-    "./src/fahrzeuge/auswahl.js": "./src/fahrzeuge/auswahl.js?v=202612081433",
-    "./src/fahrzeuge/embleme.js": "./src/fahrzeuge/embleme.js?v=202612081433",
-    "./src/fahrzeuge/karosserie.js": "./src/fahrzeuge/karosserie.js?v=202612081433",
-    "./src/fahrzeuge/modelle.js": "./src/fahrzeuge/modelle.js?v=202612081433",
-    "./src/fahrzeuge/rammen.js": "./src/fahrzeuge/rammen.js?v=202612081433",
-    "./src/fahrzeuge/sportwagen.js": "./src/fahrzeuge/sportwagen.js?v=202612081433",
-    "./src/fahrzeuge/spuren.js": "./src/fahrzeuge/spuren.js?v=202612081433",
-    "./src/fahrzeuge/tuning.js": "./src/fahrzeuge/tuning.js?v=202612081433",
-    "./src/fahrzeuge/untergrund.js": "./src/fahrzeuge/untergrund.js?v=202612081433"
+    "./src/autos.js": "./src/autos.js?v=202612120012",
+    "./src/bedienung.js": "./src/bedienung.js?v=202612120012",
+    "./src/boden_detail.js": "./src/boden_detail.js?v=202612120012",
+    "./src/einstellungen.js": "./src/einstellungen.js?v=202612120012",
+    "./src/figur.js": "./src/figur.js?v=202612120012",
+    "./src/figur_optionen.js": "./src/figur_optionen.js?v=202612120012",
+    "./src/figur_teile.js": "./src/figur_teile.js?v=202612120012",
+    "./src/gebaeude_detail.js": "./src/gebaeude_detail.js?v=202612120012",
+    "./src/gebaeude_material.js": "./src/gebaeude_material.js?v=202612120012",
+    "./src/heli.js": "./src/heli.js?v=202612120012",
+    "./src/heli_schnell.js": "./src/heli_schnell.js?v=202612120012",
+    "./src/himmel.js": "./src/himmel.js?v=202612120012",
+    "./src/karte.js": "./src/karte.js?v=202612120012",
+    "./src/main.js": "./src/main.js?v=202612120012",
+    "./src/menue.js": "./src/menue.js?v=202612120012",
+    "./src/moto.js": "./src/moto.js?v=202612120012",
+    "./src/netz.js": "./src/netz.js?v=202612120012",
+    "./src/rennen.js": "./src/rennen.js?v=202612120012",
+    "./src/rennen_strecken.js": "./src/rennen_strecken.js?v=202612120012",
+    "./src/tageszeit.js": "./src/tageszeit.js?v=202612120012",
+    "./src/ton.js": "./src/ton.js?v=202612120012",
+    "./src/ton_basis.js": "./src/ton_basis.js?v=202612120012",
+    "./src/ton_effekte.js": "./src/ton_effekte.js?v=202612120012",
+    "./src/ton_fahrzeug.js": "./src/ton_fahrzeug.js?v=202612120012",
+    "./src/ton_umwelt.js": "./src/ton_umwelt.js?v=202612120012",
+    "./src/touch.js": "./src/touch.js?v=202612120012",
+    "./src/voegel.js": "./src/voegel.js?v=202612120012",
+    "./src/welt_amt.js": "./src/welt_amt.js?v=202612120012",
+    "./src/welt_bewuchs.js": "./src/welt_bewuchs.js?v=202612120012",
+    "./src/welt_details.js": "./src/welt_details.js?v=202612120012",
+    "./src/welt_felder.js": "./src/welt_felder.js?v=202612120012",
+    "./src/welt_google.js": "./src/welt_google.js?v=202612120012",
+    "./src/welt_parkautos.js": "./src/welt_parkautos.js?v=202612120012",
+    "./src/welt_pools.js": "./src/welt_pools.js?v=202612120012",
+    "./src/welt_sonderbauten.js": "./src/welt_sonderbauten.js?v=202612120012",
+    "./src/welt_zaeune.js": "./src/welt_zaeune.js?v=202612120012",
+    "./src/fahrzeuge/auswahl.js": "./src/fahrzeuge/auswahl.js?v=202612120012",
+    "./src/fahrzeuge/embleme.js": "./src/fahrzeuge/embleme.js?v=202612120012",
+    "./src/fahrzeuge/karosserie.js": "./src/fahrzeuge/karosserie.js?v=202612120012",
+    "./src/fahrzeuge/modelle.js": "./src/fahrzeuge/modelle.js?v=202612120012",
+    "./src/fahrzeuge/rammen.js": "./src/fahrzeuge/rammen.js?v=202612120012",
+    "./src/fahrzeuge/sportwagen.js": "./src/fahrzeuge/sportwagen.js?v=202612120012",
+    "./src/fahrzeuge/spuren.js": "./src/fahrzeuge/spuren.js?v=202612120012",
+    "./src/fahrzeuge/tuning.js": "./src/fahrzeuge/tuning.js?v=202612120012",
+    "./src/fahrzeuge/untergrund.js": "./src/fahrzeuge/untergrund.js?v=202612120012",
+    "./src/talwiese/boot.js": "./src/talwiese/boot.js?v=202612120012",
+    "./src/talwiese/halle.js": "./src/talwiese/halle.js?v=202612120012",
+    "./src/talwiese/modelle.js": "./src/talwiese/modelle.js?v=202612120012",
+    "./src/talwiese/natur.js": "./src/talwiese/natur.js?v=202612120012",
+    "./src/talwiese/pose.js": "./src/talwiese/pose.js?v=202612120012",
+    "./src/talwiese/sitzecke.js": "./src/talwiese/sitzecke.js?v=202612120012",
+    "./src/talwiese/sperre.js": "./src/talwiese/sperre.js?v=202612120012",
+    "./src/talwiese/spiele.js": "./src/talwiese/spiele.js?v=202612120012",
+    "./src/talwiese/talwiese.js": "./src/talwiese/talwiese.js?v=202612120012",
+    "./src/talwiese/ton.js": "./src/talwiese/ton.js?v=202612120012",
+    "./src/talwiese/unterwelt.js": "./src/talwiese/unterwelt.js?v=202612120012",
+    "./src/talwiese/wald.js": "./src/talwiese/wald.js?v=202612120012"
   }
 }
 </script>
@@ -166,6 +178,6 @@
 <!-- Pflichtangabe der Datenquellen -->
 <div id="quellen"><b hidden>Google Maps</b> <span id="quellenText"></span></div>
 
-<script type="module" src="src/main.js?v=202612081433"></script>
+<script type="module" src="src/main.js?v=202612120012"></script>
 </body>
 </html>

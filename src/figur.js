@@ -327,7 +327,7 @@ export function baueFigur(lookRoh) {
 		return out;
 	}
 
-	const figur = { gruppe, bewege, klettere, sitze, sitzeMoto, sitzeAuf, kopfAus, augeLokal, groesse, look, beiSchritt: null }; // beiSchritt(tempo): setzt ton.js
+	const figur = { gruppe, bewege, klettere, sitze, sitzeMoto, sitzeAuf, kopfAus, augeLokal, groesse, look, beiSchritt: null, gelenke: { beine, arme, ober, innen } }; // gelenke: Talwiese (Liegen, Rudern, Rauchen) // beiSchritt(tempo): setzt ton.js
 	return figur;
 }
 
