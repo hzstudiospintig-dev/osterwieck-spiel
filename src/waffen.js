@@ -8,14 +8,18 @@ import * as THREE from 'three';
 import * as P from './talwiese/pose.js';
 
 const V3 = THREE.Vector3;
-// art: 0 Hände (weggesteckt) · 1 Pistole · 2 Markierer (Dauerfeuer) · 3 Schrotflinte (6 Kugeln) · 4 Farbbeutel (Wurf, großer Klecks)
+// art: 0 Hände (weggesteckt) · 1 Pistole · 2 Markierer (Dauerfeuer) · 3 Schrotflinte (6 Kugeln) · 4 Farbbeutel (Wurf, großer Klecks) · 5 Taschenlampe
 export const WAFFEN = [
 	{ name: 'Hände', zeichen: '✋' },
 	{ name: 'Paintball-Pistole', zeichen: '🔫', takt: 0.26, tempo: 40, streu: 0.006, kugeln: 1, klecks: 0.45 },
 	{ name: 'Markierer', zeichen: '🎯', takt: 0.11, tempo: 48, streu: 0.014, kugeln: 1, auto: true, klecks: 0.5 },
 	{ name: 'Farb-Schrotflinte', zeichen: '💥', takt: 0.85, tempo: 36, streu: 0.055, kugeln: 6, klecks: 0.38 },
 	{ name: 'Farbbeutel', zeichen: '🎨', takt: 0.95, tempo: 17, streu: 0, kugeln: 1, wurf: true, klecks: 1.6, flaeche: 2.2 },
+	{ name: 'Taschenlampe', zeichen: '🔦', lampe: true }, // 12.12.2026 (Ole): fürs Dunkle, Wald bei Nacht; Feuer-Taste schaltet an/aus
 ];
+// Taschenlampe: Stärke (Candela), Reichweite (m), halber Öffnungswinkel (Bogenmaß). Ein einziges echtes Licht, nur für mich;
+// bei Mitspielern leuchten nur Glas und ein schwacher Lichtkegel (kostet nichts).
+export const LAMPE = { staerke: 520, weit: 55, winkel: 0.36 };
 const FARBEN = [0xff2d6f, 0x2dd4ff, 0xa6ff2d, 0xffb52d, 0xb36bff, 0xff6b2d];
 export function farbeVon(id) { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return FARBEN[h % FARBEN.length]; }
 const r2 = v => Math.round(v * 100) / 100;
@@ -38,6 +42,16 @@ function baueModell(art) {
 	else if (art === 2) { m(B(0.05, 0.08, 0.2), 0x2a6bff, 0, -0.01, 0.03); m(Z(0.02, 0.34), 0x2a2d31, 0, 0, 0.27, Math.PI / 2); m(new THREE.SphereGeometry(0.06, 12, 8), 0xffffff, 0, 0.08, 0.02).material.transparent = true; m(B(0.03, 0.1, 0.04), 0x2a2d31, 0, -0.08, 0); m(B(0.04, 0.05, 0.16), 0x2a2d31, 0, -0.01, -0.13); }
 	else if (art === 3) { m(B(0.05, 0.07, 0.26), 0x3d2a1e, 0, 0, -0.05); m(Z(0.022, 0.5), 0x2a2d31, 0, 0.015, 0.3, Math.PI / 2); m(Z(0.03, 0.14), 0xffd21a, 0, -0.025, 0.28, Math.PI / 2); m(B(0.03, 0.09, 0.04), 0x2a2d31, 0, -0.07, 0.0); }
 	else if (art === 4) { const k = m(new THREE.SphereGeometry(0.075, 12, 9), 0xff2d6f, 0, 0, 0.05); k.scale.set(1, 0.85, 1.1); m(Z(0.02, 0.05), 0xffffff, 0, 0.07, 0.05); }
+	else if (art === 5) { // Taschenlampe: schwarzer Griff, dickerer Kopf, Glas vorn (glüht, wenn an), Lichtkegel als Hülle
+		m(Z(0.019, 0.17), 0x2a2d31, 0, 0, 0.03, Math.PI / 2);
+		m(new THREE.CylinderGeometry(0.032, 0.021, 0.07, 12), 0x2a2d31, 0, 0, 0.145, Math.PI / 2);
+		m(B(0.012, 0.012, 0.03), 0xff7a1a, 0, 0.02, 0.02);
+		const glas = new THREE.Mesh(new THREE.CircleGeometry(0.029, 14), new THREE.MeshBasicMaterial({ color: 0x555555 })); glas.position.z = 0.181; g.add(glas);
+		const L = 7, kegel = new THREE.Mesh(new THREE.CylinderGeometry(0.03, Math.tan(LAMPE.winkel) * L * 0.8, L, 20, 1, true),
+			new THREE.MeshBasicMaterial({ color: 0xfff2d6, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+		kegel.rotation.x = Math.PI / 2; kegel.position.z = 0.18 + L / 2; kegel.visible = false; g.add(kegel);
+		g.userData.lampe = { glas, kegel };
+	}
 	return g;
 }
 
@@ -53,6 +67,9 @@ export class Waffen {
 		this.treffer = 0; this.getroffen = 0; this.takt = 0; this.feuer = false; this.warFeuer = false;
 		this.modell = null; this.fremdeModelle = new Map(); // Figur → { art, g }
 		this.ray = new THREE.Raycaster();
+		// Taschenlampe: von Anfang an in der Szene (Stärke 0 = aus), damit beim Einschalten nichts neu übersetzt werden muss
+		this.lampeAn = true; this.licht = new THREE.SpotLight(0xfff2d6, 0, LAMPE.weit, LAMPE.winkel, 0.55, 1.4); this.licht.castShadow = false;
+		api.scene.add(this.licht, this.licht.target);
 		this.baueAnzeige(); this.eingaben();
 	}
 
@@ -123,7 +140,9 @@ export class Waffen {
 		this.art = art; this.figurVon = f;
 		if (art && f) { this.modell = baueModell(art); P.rechteHand(f).add(this.modell); this.modell.position.set(0, -0.31, 0.02); this.modell.rotation.set(-Math.PI / 2, 0, 0); }
 		if (!art && f) P.waffe(f, 0);
-		this.api.kurzTipp(art ? WAFFEN[art].name + ' · ' + (this.api.touch?.aktiv ? 'Feuer-Knopf' : 'Linksklick/RT') + ' schießt · Q: Rad' : 'Waffe weggesteckt', 2000);
+		if (WAFFEN[art]?.lampe) this.lampeAn = true;
+		const taste = this.api.touch?.aktiv ? 'Feuer-Knopf' : this.api.pad?.aktiv ? 'RT' : 'Linksklick';
+		this.api.kurzTipp(!art ? 'Waffe weggesteckt' : WAFFEN[art].lampe ? 'Taschenlampe · ' + taste + ': an/aus' : WAFFEN[art].name + ' · ' + taste + ' schießt · Q: Rad', 2000);
 	}
 	// neue Figur (Look geändert): Modell neu anhängen
 	figurNeu() { const a = this.art; this.art = 0; if (this.modell) { this.modell.removeFromParent(); this.modell = null; } if (a) this.waehle(a); }
@@ -232,6 +251,7 @@ export class Waffen {
 	// ---------- Mehrspieler ----------
 	stand(s) {
 		if (this.art) s.wa = this.art;
+		if (WAFFEN[this.art]?.lampe && this.lampeAn) s.wl = 1;
 		if (this.meineWs.length) s.ws = this.meineWs;
 		if (this.meineWt.length) s.wt = this.meineWt;
 	}
@@ -265,7 +285,36 @@ export class Waffen {
 				else { this.fremdeModelle.delete(f); P.waffe(f, 0); }
 			}
 			if (soll && !(tw.hm !== undefined || tw.bo || tw.bm || tw.hb)) P.waffe(f, 1);
+			if (soll === 5) { const g = this.fremdeModelle.get(f)?.g; if (g) this.lampeZeigen(g, tw.wl === 1); }
 		}
+	}
+
+	// ---------- Taschenlampe ----------
+	// Glas glüht, Lichtkegel als Hülle (nur bei Dunkelheit sichtbar, tags sähe man ihn nicht)
+	lampeZeigen(g, an) {
+		const l = g.userData.lampe; if (!l) return;
+		l.glas.material.color.setHex(an ? 0xfffbe8 : 0x555555);
+		const dunkel = this.dunkelheit();
+		l.kegel.visible = an && dunkel > 0.05; l.kegel.material.opacity = 0.035 * dunkel;
+	}
+	// 0 = heller Tag … 1 = Nacht (aus der Helligkeit des Himmelslichts)
+	dunkelheit() {
+		if (!this.himmel) this.himmel = this.api.scene.children.find(o => o.isHemisphereLight) || null;
+		if (this.api.camera.position.y < -4) return 1; // unter Tage
+		const h = this.himmel; if (!h) return 0;
+		const c = h.color, hell = (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) * h.intensity;
+		return THREE.MathUtils.clamp(1 - (hell - 0.12) / 0.5, 0, 1);
+	}
+	// mein Licht: kommt aus der Lampe in der Hand und zeigt dahin, wohin die Kamera blickt
+	pflegeLampe(an) {
+		const L = this.licht;
+		if (this.modell?.userData.lampe) { this.lampeZeigen(this.modell, !!an); this.modell.userData.lampe.kegel.visible = false; } // eigener Kegel: das echte Licht reicht (die Hülle wirkte von hinten wie eine Scheibe)
+		if (!an) { L.intensity = 0; return; }
+		const kam = this.api.camera, vorn = new V3(0, 0, -1).applyQuaternion(kam.quaternion);
+		const start = this.modell.getWorldPosition(new V3());
+		L.position.copy(start); L.target.position.copy(kam.position).addScaledVector(vorn, 30);
+		L.target.updateMatrixWorld();
+		L.intensity = LAMPE.staerke;
 	}
 
 	// ---------- jedes Bild (nach den Mitspielern) ----------
@@ -289,18 +338,22 @@ export class Waffen {
 		const bereit = this.art > 0 && darf && !this.radOffen;
 		if (this.modell) this.modell.visible = bereit || (this.art > 0 && ich.imAuto < 0 && a.frei());
 		if (this.art && ich.figur && ich.figur !== this.figurVon) this.figurNeu(); // Figur wurde ersetzt (neuer Look)
+		const lampe = !!WAFFEN[this.art]?.lampe;
 		if (bereit) {
 			P.waffe(ich.figur, 1);
 			const w = WAFFEN[this.art], feuer = this.feuer || this.feuerTouch || (pad?.aktiv && pad.rt > 0.6);
 			this.takt -= dt;
-			if (feuer && this.takt <= 0 && (w.auto || !this.warFeuer)) { this.takt = w.takt; this.schiesse(); }
+			if (lampe) { if (feuer && !this.warFeuer) { this.lampeAn = !this.lampeAn; a.ton?.klick?.(); } } // Lampe: Feuer-Taste schaltet
+			else if (feuer && this.takt <= 0 && (w.auto || !this.warFeuer)) { this.takt = w.takt; this.schiesse(); }
 			this.warFeuer = feuer;
 		} else this.warFeuer = false;
-		this.kreuz.style.display = bereit ? 'block' : 'none';
-		const zt = bereit ? `${WAFFEN[this.art].name} · Treffer ${this.treffer} · Getroffen ${this.getroffen}` : '';
+		this.pflegeLampe(lampe && this.modell?.visible && this.lampeAn);
+		this.kreuz.style.display = bereit && !lampe ? 'block' : 'none';
+		const zt = bereit && !lampe ? `${WAFFEN[this.art].name} · Treffer ${this.treffer} · Getroffen ${this.getroffen}` : '';
 		if (zt) { this.zaehler.style.display = 'block'; if (this.zaehler.textContent !== zt) this.zaehler.textContent = zt; } else this.zaehler.style.display = 'none';
 		const handy = !!a.touch?.aktiv && a.zustand() === 'spiel' && ich.imAuto < 0 && a.frei();
 		this.knoepfe.style.display = handy ? 'flex' : 'none'; this.knopfFeuer.style.display = this.art ? 'block' : 'none';
+		const kt = lampe ? 'An/Aus' : 'Feuer'; if (this.knopfFeuer.textContent !== kt) this.knopfFeuer.textContent = kt;
 		this.fremde(dt);
 		if (this.kugeln.length) this.bewegeKugeln(dt);
 		if (this.rotT > 0) { this.rotT -= dt; this.rot.style.opacity = String(Math.max(0, this.rotT / 0.6)); } else if (this.rot.style.opacity !== '0') this.rot.style.opacity = '0';

@@ -20,6 +20,7 @@ import { starteBedienung } from './bedienung.js';      // Schnellmenü + Funktio
 import { pflegeTon } from './ton.js'; // Ton
 import { starteEinstellungen, ladeWerte } from './einstellungen.js'; // Einstellungen: Qualität, Sichtweite, Schatten, Bewuchs, Bildrate, Hilfe, Ton, Kamera
 import { Waffen } from './waffen.js'; // Waffenrad (Q halten) und Paintball überall (12.12.2026)
+import { Wild } from './wild.js'; // Rehe und Füchse, selten und scheu (12.12.2026)
 import { starteTalwiese, ladeTalwieseDaten } from './talwiese/talwiese.js'; // Talwiese: Sitzecke, Boot, Hängematten, Schleuse, Untergrund-Halle
 
 const el = id => document.getElementById(id);
@@ -129,7 +130,7 @@ let wackel = 0;                     // Kamerawackeln nach einem Zusammenstoß (M
 // imAuto = Kennung des Fahrzeugs, in dem ich sitze (-1 = zu Fuß) · sitz = mein Platz darin (0 = Fahrer/Pilot)
 // bank = Sitzen auf einer Bank (null = nicht), siehe „Hinsetzen“
 const ich = { id: 'gastgeber', name: 'Spieler', look: null, figur: null, pos: new V3(), blick: 0, tempo: 0, vy: 0, imAuto: -1, sitz: -1, start: new V3(), amBoden: true, bank: null };
-let talwiese = null, waffen = null;                // Talwiese am Teich (src/talwiese/): übernimmt Boot, Hängematte, Waffen, Hoverbike, Fahrten
+let talwiese = null, waffen = null, wild = null;                // Talwiese am Teich (src/talwiese/): übernimmt Boot, Hängematte, Waffen, Hoverbike, Fahrten
 let sitzplaetze = null;             // Funktion der Welt: Sitzplätze im Umkreis (nur die Welt aus Amtsdaten hat welche)
 const andere = new Map();           // Kennung → Mitspieler
 let starts = [];                    // freie Startplätze (nur beim Gastgeber)
@@ -571,6 +572,8 @@ async function starteWelt() {
 			extraBoden: p => p.y < -4 ? (talwiese?.unterwelt?.boden(p.x, p.z, p.y + 0.6)?.y ?? null) : undefined });
 		if (talwiese) talwiese.api.waffen = waffen;
 	} catch (e) { console.warn('Waffen nicht geladen:', e); waffen = null; }
+	try { wild = new Wild({ scene, welt, ich, camera, lampe: () => waffen?.licht?.intensity > 0 ? waffen.licht : null, dunkel: () => waffen?.dunkelheit() ?? 0 }); } // Wildtiere (src/wild.js)
+	catch (e) { console.warn('Wildtiere nicht geladen:', e); wild = null; }
 	for (let i = 0; i <= HELI_ART; i++) if (!FUHRPARK[i]?.entfallen) baueFahrzeug(i, i); // die festen Fahrzeuge: Kennung = Art (entfallene Autos, z. B. der rote Golf, bleiben weg; ihre Kennung bleibt frei)
 	platz = new Landeplatz(scene); platz.update(performance.now(), welt);
 	if (!GOOGLE) garage = new Garage(welt.sonder?.daten); // Tuning-Stelle in der Halle am Autohaus (Lage aus sonderbauten.json)
@@ -1658,7 +1661,8 @@ function bild(jetzt) {
 		if (ich.imAuto < 0) ich.figur.gruppe.visible = true;
 		bewegeAndere(dt);
 		talwiese?.update(dt, jetzt); // Talwiese (nach den Mitspielern: setzt ihre Haltung in Boot/Hängematte)
-		waffen?.update(dt); // Waffenrad, Farbkugeln, Treffer, Waffen der Mitspieler
+		waffen?.update(dt); // Waffenrad, Farbkugeln, Treffer, Waffen der Mitspieler, Taschenlampe
+		try { wild?.update(dt, jetzt); } catch (e) { console.warn('Wildtiere:', e); wild = null; } // Rehe und Füchse
 		// Echter Lichtkegel nur am eigenen Fahrzeug, zu Fuß am nächsten besetzten in der Nähe
 		pflegeFahrzeugLicht(fz(ich.imAuto) || (fahrzeugLichtAn() ? autos.filter(a => a.fahrer && a.pos.distanceTo(ich.pos) < 80).sort((a, b) => a.pos.distanceTo(ich.pos) - b.pos.distanceTo(ich.pos))[0] : null));
 		fuehreKamera(dt, jetzt);
@@ -1675,6 +1679,6 @@ function bild(jetzt) {
 requestAnimationFrame(bild);
 
 // Zum Prüfen in der Browser-Konsole: window.spiel
-window.spiel = { karte, schnell, pad, touch, renderer, Moto, ramm, tuning, oeffneTuning, aufTuning, get garage() { return garage; }, get stolper() { return stolper; }, ich, autos, fz, SPAWN, auswahl, holeFahrzeug, andere, netz, kam, tasten, touch, pad, steuer, get spuren() { return spuren; }, camera, scene, platzWechsel, setzeFahrzeugLicht, get platz() { return platz; }, get stufe() { return STUFEN[stufe].name; }, get welt() { return welt; }, get tageszeit() { return tageszeit; }, get zustand() { return zustand; }, get sitzplaetze() { return sitzplaetze; }, SITZ,get fps() { return fps; }, get talwiese() { return talwiese; }, get rechenMs() { return rechenMs; }, einAus };
+window.spiel = { karte, schnell, pad, touch, renderer, Moto, ramm, tuning, oeffneTuning, aufTuning, get garage() { return garage; }, get stolper() { return stolper; }, ich, autos, fz, SPAWN, auswahl, holeFahrzeug, andere, netz, kam, tasten, touch, pad, steuer, get spuren() { return spuren; }, camera, scene, platzWechsel, setzeFahrzeugLicht, get platz() { return platz; }, get stufe() { return STUFEN[stufe].name; }, get welt() { return welt; }, get tageszeit() { return tageszeit; }, get zustand() { return zustand; }, get sitzplaetze() { return sitzplaetze; }, SITZ,get fps() { return fps; }, get talwiese() { return talwiese; }, get wild() { return wild; }, get waffen() { return waffen; }, get rechenMs() { return rechenMs; }, einAus };
 
 Object.defineProperty(window.spiel, "rennen", { get: () => rennen }); // Rennen: zum Prüfen in der Konsole

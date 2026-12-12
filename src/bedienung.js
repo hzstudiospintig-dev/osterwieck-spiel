@@ -17,6 +17,8 @@ export const FUNKTIONEN = [
 	['Handbremse / Driften', 'Leertaste', 'Knopf Handbremse', 'A oder RB'],
 	['Hupe', 'H', 'Menü → Hupe', 'L3 (im Fahrzeug)'],
 	['Fahrzeuglicht', 'L', 'Menü → Licht', 'Steuerkreuz hoch'],
+	['Waffenrad (auch Taschenlampe)', 'Q halten', 'Knopf Waffe halten', 'Steuerkreuz links halten + rechter Stick'],
+	['Schießen / Taschenlampe an/aus', 'Linksklick', 'Knopf Feuer / An/Aus', 'RT'],
 	['Hubschrauber steigen / sinken', 'Leertaste / Shift', 'Knöpfe Steigen / Sinken', 'RT / LT'],
 	['Motorrad: Wheelie', 'Pfeil runter oder S + Gas', 'Knopf Wheelie (halten)', 'Linker Stick zurück + Gas'],
 	['Zurück zum Startpunkt', 'R', 'Knopf ↺ oben rechts', 'Ansicht / Share 1 s halten'],

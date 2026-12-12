@@ -116,6 +116,10 @@ export class TwTon {
 		for (let i = 0; i < 3; i++, t += zufall(0.22, 0.32)) { stoss(c, z, t, { f: 700, q: 0.7, d: 0.16, a: 0.13, art: 'rosa' }); bumms(c, z, t, { f0: 220, f1: 110, d: 0.1, a: 0.08 }); }
 	}
 	wurf() { if (!bereit()) return; const c = TON.ctx, t = c.currentTime + 0.01; stoss(c, ausgang('effekt'), t, { f: 1200, q: 0.4, d: 0.35, a: 0.05, typ: 'bandpass' }); }
+	klick() { // Schalter der Taschenlampe
+		if (!bereit()) return; const c = TON.ctx, z = ausgang('effekt'), t = c.currentTime + 0.005;
+		stoss(c, z, t, { f: 3200, q: 2.5, d: 0.012, a: 0.09 }); stoss(c, z, t + 0.05, { f: 2400, q: 2, d: 0.01, a: 0.05 });
+	}
 	fang(gut = true) {
 		if (!bereit()) return; const c = TON.ctx, z = ausgang('effekt'), t = c.currentTime + 0.01;
 		const o = c.createOscillator(), g = pegel(c, 0); o.type = 'sine';
