@@ -5,7 +5,7 @@
 // Bedienung: Ziehen/Finger = verschieben · Mausrad/zwei Finger/+ − = zoomen · M/Esc = zu · Controller: linker Stick verschieben,
 // RT/LT oder Steuerkreuz hoch/runter zoomen, A = auf mich, Y = ganze Karte, B/LB = zu (siehe bedieneController in main.js).
 const el = id => document.getElementById(id);
-const FARBEN = { a: '#35ff9a', b: '#ffc83a', c: '#5ab0ff' };
+const FARBEN = { a: '#35ff9a', b: '#ffc83a', c: '#5ab0ff', d: '#ff5ad1', e: '#ff8a3a', f: '#b98aff' }; // d–f: Driftstrecken
 const DETAIL_AB = 0.3;        // ab so vielen Bildpunkten je Meter kommen die Nah-Kacheln dazu
 const MAX_MASS = 1.8;         // stärkster Zoom (Bildpunkte je Meter); die Nah-Kacheln haben ca. 2,05
 const PARALLEL = 6;           // so viele Kacheln gleichzeitig laden
@@ -32,7 +32,7 @@ export function starteKarte({ ich, fz, andere, rennen, kurzTipp }) {
 	wurzel.append(leiste, hinweis, legende);
 	document.body.appendChild(wurzel);
 	legende.innerHTML = '<span><i style="background:#ff4d3d"></i>du</span><span><i style="background:#4da3ff"></i>Mitspieler</span><span><i style="background:#fff;border:2px solid #d8232a"></i>Startbogen (Rennen)</span>'
-		+ '<span><i class="li" style="background:' + FARBEN.a + '"></i>Strecke a</span><span><i class="li" style="background:' + FARBEN.b + '"></i>b</span><span><i class="li" style="background:' + FARBEN.c + '"></i>c</span><small class="kaMaus">Ziehen: verschieben · Rad: zoomen · M/Esc: zu</small>';
+		+ '<span><i class="li" style="background:' + FARBEN.a + '"></i>Strecke a</span><span><i class="li" style="background:' + FARBEN.b + '"></i>b</span><span><i class="li" style="background:' + FARBEN.c + '"></i>c</span><span><i class="li" style="background:' + FARBEN.d + '"></i>Drift d, e, f</span><small class="kaMaus">Ziehen: verschieben · Rad: zoomen · M/Esc: zu</small>';
 	wurzel.addEventListener('contextmenu', e => e.preventDefault());
 
 	// ---------- Daten laden ----------

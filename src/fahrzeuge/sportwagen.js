@@ -23,7 +23,7 @@ function koerper(P) {
 	return { oben, schulter, unten, breite };
 }
 
-function modell(P) {
+export function modell(P) { // auch für die Driftwagen (driftwagen.js)
 	const { L, W } = P, k = koerper(P);
 	return {
 		name: P.name, tueren: 2, L, B: W * 2, H: P.H, radstand: P.radstand, vorn: P.vorn, radR: P.radR, spur: W - 0.15, einzug: 0.4, reifenBreite: P.reifen, felge: P.felge,
@@ -52,6 +52,7 @@ function modell(P) {
 				m.kasten('trim', 0x0c0d0f, [W * (P.fluegelB ?? 1.5), 0.028, 0.3], [0, y, s], { spiegeln: false });
 				m.kasten('trim', 0x0c0d0f, [0.03, y - P.deck + 0.02, 0.16], [(P.fluegelB ?? 1.5) * W * 0.28, (y + P.deck) / 2, s], { spiegeln: true });
 			}
+			if (P.vinyl) P.vinyl(m, P); // Folierung (Driftwagen)
 		},
 	};
 }

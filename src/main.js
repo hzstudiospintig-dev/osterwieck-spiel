@@ -14,6 +14,7 @@ import { starteRammen, rechteck, kreisTreffer } from './fahrzeuge/rammen.js';
 import { Garage, starteTuning, ladeVorlage, merkeVorlage } from './fahrzeuge/tuning.js';
 // Rennen: Sportwagen (Art 11–13) und Rennmodus
 import { Sport, SPORTWAGEN, SPORT_ART0, baueSportModell } from './fahrzeuge/sportwagen.js';
+import { Drift, DRIFTWAGEN, DRIFT_ART0, baueDriftModell } from './fahrzeuge/driftwagen.js'; // Driftwagen Art 15–17 (12.12.2026)
 import { starteRennen } from './rennen.js';
 import { starteKarte } from './karte.js';              // Karte (M)
 import { starteBedienung } from './bedienung.js';      // Schnellmenü + Funktionstabelle
@@ -115,7 +116,7 @@ const fzNachId = new Map();
 const fz = id => fzNachId.get(id) || null;
 const HELI_ART = FUHRPARK.length;   // „Art“ eines Fahrzeugs: 0 bis 7 = Auto aus FUHRPARK (5 = roter Golf, entfallen, Platz bleibt), 8 = Hubschrauber (immer die Nummer nach dem letzten Auto)
 const HELI2_ART = SPORT_ART0 + SPORTWAGEN.length; // zweiter, schneller Hubschrauber „Falke FX“: Art 14, hinter den Sportwagen (Ältere Spielstände/Clients kennen die Art nicht und ignorieren sie)
-const LETZTE_ART = HELI2_ART; // Rennen: Sportwagen Art 11–13 hinter den Motorrädern
+const LETZTE_ART = DRIFT_ART0 + DRIFTWAGEN.length - 1; // Driftwagen hinter dem schnellen Hubschrauber (vorher HELI2_ART); // Rennen: Sportwagen Art 11–13 hinter den Motorrädern
 const MOTO_LETZTE = MOTO_ART0 + MOTOS.length - 1; // Motorräder (Stark Varg grau/weiß) hängen hinter dem Hubschrauber: Art 9 und 10, keine festen Fahrzeuge in der Welt
 const ERSTE_SPAWN_ID = 100;
 // Grenzen für geholte Fahrzeuge: je Spieler, insgesamt, und nach so vielen Millisekunden ohne Insassen verschwinden sie
@@ -189,6 +190,7 @@ addEventListener('keydown', e => {
 	if (!tasten.has(e.code) && e.code === 'KeyE') einAus();
 	if (!tasten.has(e.code) && e.code === 'KeyG' && rennen && zustand === 'spiel' && rennen.taste('KeyG')) { e.preventDefault(); return; } // Rennen: Start/Abbruch
 	if (rennen?.menueOffen && rennen.taste(e.code)) { e.preventDefault(); return; }
+	if (rennen && zustand === 'spiel' && !e.repeat && (rennen.einladung || rennen.lobbyOffen) && (e.code === 'KeyJ' || e.code === 'Escape') && rennen.taste(e.code)) { e.preventDefault(); return; } // Einladung annehmen (J), Lobby verlassen (Esc)
 	if (!tasten.has(e.code) && e.code === 'KeyF') platzWechsel();
 	if (!tasten.has(e.code) && e.code === 'KeyL' && zustand === 'spiel') setzeFahrzeugLicht(!fahrzeugLichtAn());
 	if (!tasten.has(e.code) && e.code === 'KeyC') naechsteKamStufe(); // Kamera-Stufe: nah, mittel, weit …
@@ -420,10 +422,16 @@ function bedieneController(dt, jetzt) {
 		if (sy && jetzt - stickZeit > 260) { stickZeit = jetzt; rennen.padBewege(sy); } else if (!sy) stickZeit = 0;
 		if (pad.gedrueckt(KNOPF.HOCH)) rennen.padBewege(-1);
 		if (pad.gedrueckt(KNOPF.RUNTER)) rennen.padBewege(1);
+		if (pad.gedrueckt(KNOPF.LINKS) || pad.gedrueckt(KNOPF.LB)) rennen.padSeite(-1);  // Art: Zeitfahren / Rennen / Drift
+		if (pad.gedrueckt(KNOPF.RECHTS) || pad.gedrueckt(KNOPF.RB)) rennen.padSeite(1);
 		if (pad.gedrueckt(KNOPF.A)) rennen.padOk();
+		else if (pad.gedrueckt(KNOPF.Y)) rennen.padY();                                    // allein starten
 		else if (pad.gedrueckt(KNOPF.B) || pad.gedrueckt(KNOPF.MENUE)) rennen.padZu();
 		return;
 	}
+	// Rennen: Einladung eines Mitspielers annehmen (Y) · in der Lobby als Gast: B = raus
+	if (rennen?.einladung && pad.gedrueckt(KNOPF.Y)) { rennen.padY(); return; }
+	if (rennen?.lobbyOffen && pad.gedrueckt(KNOPF.B)) { rennen.padZu(); return; }
 	if (auswahl.offen) {
 		const sx = Math.abs(pad.lx) > 0.6 ? Math.sign(pad.lx) : 0, sy = Math.abs(pad.ly) > 0.6 ? Math.sign(pad.ly) : 0;
 		if ((sx || sy) && jetzt - stickZeit > 260) { stickZeit = jetzt; auswahl.bewege(sx, sx ? 0 : sy); } else if (!sx && !sy) stickZeit = 0;
@@ -449,7 +457,7 @@ function bedieneController(dt, jetzt) {
 	if (pad.gedrueckt(KNOPF.MENUE)) { schnell.oeffne(); return; }
 	if (pad.gedrueckt(KNOPF.Y)) einAus();
 	// X: zu Fuß springen · als Fahrer am Startbogen (Sportwagen) Rennen starten, im Rennen halten = abbrechen · als Mitfahrer Sitz wechseln
-	if (pad.gedrueckt(KNOPF.X)) { if (drin) { if (!(ich.sitz === 0 && rennen?.padKnopf())) platzWechsel(); } else springe(); }
+	if (pad.gedrueckt(KNOPF.X)) { if (drin) { if (!(ich.sitz === 0 && rennen?.padKnopf())) platzWechsel(); } else if (!rennen?.padKnopf()) springe(); } // zu Fuß am Startbogen: X öffnet das Renn-Menü
 	if (pad.haelt(KNOPF.X) && pad.haltZeit(KNOPF.X) > 900 && rennen?.laeuft) rennen.padAbbruch();
 	if (!drin && pad.gedrueckt(KNOPF.A) && jetzt - Math.max(auswahl.zuZeit, schnell.zuZeit, karte.zuZeit, einst.zuZeit) > 400) springe();   // A = springen
 	// L3 (linken Stick drücken) = sprinten wie in GTA/CoD: bleibt an, bis der Stick losgelassen wird
@@ -581,7 +589,8 @@ async function starteWelt() {
 	// Rennen: Startbogen, Tore, Anzeige (rennen.js)
 	rennen = starteRennen({ scene, camera, ich, fz, grund, netz, allein, kurzTipp, tasten, handy: () => touch.aktiv, padAktiv: () => pad.aktiv,
 		tasteText: () => pad.aktiv ? ' (X)' : touch.aktiv ? '' : ' (G)', abbruchText: () => pad.aktiv ? ' (X halten)' : touch.aktiv ? '' : ' (G)',
-		bereit: (x, z) => welt.bereit(x, z, performance.now()), andereAnzahl: () => andere.size });
+		bereit: (x, z) => welt.bereit(x, z, performance.now()), andereAnzahl: () => andere.size,
+		steigeAus: () => steigeAus(true), setzeAuf: p => setzeAuf(p), holeAuto: art => holeFahrzeug(art, true) }); // Rennen: passendes Auto am Start (12.12.2026)
 	ich.figur = baueFigur(ich.look);
 	ich.figur.gruppe.add(baueSchatten(0.95, 0.95));
 	ich.figur.gruppe.visible = false;
@@ -988,7 +997,7 @@ function setzeFigur(figur, a, s) {
 function pflegeMotoEreignis(a) {
 	const e = a.ereignis; a.ereignis = null;
 	if (e.art === 'landung') { wackel = Math.min(0.3, wackel + 0.12 * e.staerke); rumms(0.25 + 0.4 * e.staerke); return; }
-	if (e.art === 'wand') { wackel = Math.min(0.3, wackel + 0.1 * e.staerke); rumms(0.15 + 0.45 * e.staerke); return; } // steil an die Wand (fahrzeuge/wand.js)
+	if (e.art === 'wand') { wackel = Math.min(0.3, wackel + 0.1 * e.staerke); rumms(0.15 + 0.45 * e.staerke); if (a.id === ich.imAuto) rennen?.stoss(e.staerke); return; } // Drift: Wand kostet die Kette // steil an die Wand (fahrzeuge/wand.js)
 	const s = Math.sin(a.richtung), c = Math.cos(a.richtung), v = Math.min(8, Math.max(2.5, e.staerke));
 	steigeAus(false);
 	stolper = { t: STOLPER_ZEIT * 1.4, vx: s * v * 0.6, vz: c * v * 0.6 };
@@ -1008,6 +1017,7 @@ function baueFahrzeug(id, art, besitzer) {
 	const geholt = besitzer !== undefined;
 	const kz = geholt ? 'HZ OW ' + (100 + id % 900) : undefined;
 	const a = art === HELI_ART ? new Heli(id, scene)
+		: art >= DRIFT_ART0 ? new Drift(id, scene, { art, kz, glanz: alsHoch(STUFEN[stufe].name) === 'hoch' }) // Driftwagen, ab Werk getunt
 		: art === HELI2_ART ? new Heli(id, scene, HELI_SCHNELL)
 		: art >= SPORT_ART0 ? new Sport(id, scene, { art, kz, glanz: alsHoch(STUFEN[stufe].name) === 'hoch' }) // Rennen
 		: art > HELI_ART ? new Moto(id, scene, { art, kz })
@@ -1090,7 +1100,7 @@ function sucheSpawnplatz(heli) {
 // Aus dem Fahrzeug-Menü: Fahrzeug dieser Art holen. einsteigen = gleich auf den Fahrersitz (nur wer zu Fuß ist).
 function holeFahrzeug(art, einsteigen = true) {
 	if (zustand !== 'spiel' || !Number.isInteger(art) || art < 0 || art > LETZTE_ART || FUHRPARK[art]?.entfallen) return false;
-	const heli = art === HELI_ART || art === HELI2_ART, sport = art >= SPORT_ART0 && art < HELI2_ART, moto = art > HELI_ART && art < SPORT_ART0, name = art === HELI2_ART ? HELI_SCHNELL.spec.name : heli ? 'Hubschrauber' : sport ? SPORTWAGEN[art - SPORT_ART0].name : moto ? MOTOS[art - MOTO_ART0].name : FUHRPARK[art].name; // Rennen: Sportwagen ohne Tuning-Vorlage (fair)
+	const drift = art >= DRIFT_ART0, heli = art === HELI_ART || art === HELI2_ART, sport = (art >= SPORT_ART0 && art < HELI2_ART) || drift, moto = art > HELI_ART && art < SPORT_ART0, name = drift ? DRIFTWAGEN[art - DRIFT_ART0].name : art === HELI2_ART ? HELI_SCHNELL.spec.name : heli ? 'Hubschrauber' : sport ? SPORTWAGEN[art - SPORT_ART0].name : moto ? MOTOS[art - MOTO_ART0].name : FUHRPARK[art].name; // Rennen: Sportwagen ohne Tuning-Vorlage (fair)
 	if (!macheFrei(ich.id, true)) { kurzTipp('Deine ' + SPAWN.jeSpieler + ' geholten Fahrzeuge sind besetzt. Erst muss eins leer sein.', 3500); return false; }
 	const ort = sucheSpawnplatz(heli);
 	if (!ort) { kurzTipp('Hier ist kein Platz für ' + (heli ? 'den Hubschrauber' : moto ? 'das Motorrad' : 'das Auto') + '. Geh auf eine freie Fläche.', 3500); return false; }
@@ -1112,7 +1122,8 @@ function holeFahrzeug(art, einsteigen = true) {
 let foto = null;
 function fahrzeugBild(art) {
 	let a = fz(art), temp = null;
-	if (!a && art === HELI2_ART) { temp = baueHeliSchnell(); a = { gruppe: temp.gruppe, istHeli: true }; } // zweiter Hubschrauber: Modell nur fürs Bild
+	if (!a && art >= DRIFT_ART0) { temp = baueDriftModell(DRIFTWAGEN[art - DRIFT_ART0]); a = { gruppe: temp.gruppe }; } // Driftwagen: Modell nur fürs Bild
+	else if (!a && art === HELI2_ART) { temp = baueHeliSchnell(); a = { gruppe: temp.gruppe, istHeli: true }; } // zweiter Hubschrauber: Modell nur fürs Bild
 	else if (!a && art >= SPORT_ART0) { temp = baueSportModell(SPORTWAGEN[art - SPORT_ART0]); a = { gruppe: temp.gruppe }; } // Rennen: Sportwagen-Modell nur fürs Bild
 	else if (!a && art >= MOTO_ART0) { temp = baueMotoModell(MOTOS[art - MOTO_ART0]); a = { gruppe: temp.gruppe, istMoto: true }; temp.gruppe.rotation.order = 'YXZ'; } // Motorräder stehen nicht fest in der Welt: Modell nur fürs Bild bauen
 	if (!a) return null;
@@ -1151,7 +1162,7 @@ function fahrzeugBild(art) {
 const ANTRIEB_NAME = { front: 'Frontantrieb', heck: 'Heckantrieb', allrad: 'Allrad' };
 const auswahl = starteAuswahl({
 	// art = Nummer im Netz; entfallene Autos (roter Golf) stehen nicht im Menü, die übrigen behalten ihre Art
-	arten: [...FUHRPARK.map((f, art) => ({ art, f })).filter(e => !e.f.entfallen).map(({ art, f }) => ({ art, name: f.name, unter: ANTRIEB_NAME[f.antrieb] + ' · 5 Plätze' })), { art: HELI_ART, name: 'Hubschrauber', unter: 'fliegt · 4 Plätze' }, ...MOTOS.map((mo, i) => ({ art: MOTO_ART0 + i, name: mo.name, unter: 'Elektro-Motocross · 1 Platz' })), ...SPORTWAGEN.map((sw, i) => ({ art: SPORT_ART0 + i, name: sw.name, unter: sw.kurz + ' · Rennen' })), { art: HELI2_ART, name: HELI_SCHNELL.spec.name, unter: 'fliegt schnell · 4 Plätze' }], // Rennen: 3 Sportwagen
+	arten: [...FUHRPARK.map((f, art) => ({ art, f })).filter(e => !e.f.entfallen).map(({ art, f }) => ({ art, name: f.name, unter: ANTRIEB_NAME[f.antrieb] + ' · 5 Plätze' })), { art: HELI_ART, name: 'Hubschrauber', unter: 'fliegt · 4 Plätze' }, ...MOTOS.map((mo, i) => ({ art: MOTO_ART0 + i, name: mo.name, unter: 'Elektro-Motocross · 1 Platz' })), ...SPORTWAGEN.map((sw, i) => ({ art: SPORT_ART0 + i, name: sw.name, unter: sw.kurz + ' · Rennen' })), { art: HELI2_ART, name: HELI_SCHNELL.spec.name, unter: 'fliegt schnell · 4 Plätze' }, ...DRIFTWAGEN.map((d, i) => ({ art: DRIFT_ART0 + i, name: d.name, unter: d.kurz + ' · getunt' }))], // Rennen: 3 Sportwagen · Drift: 3 Driftwagen
 	bild: fahrzeugBild,
 	beiWahl: (art, einsteigen) => holeFahrzeug(art, einsteigen),
 	beiOeffnen: () => { // Maus freigeben (zum Anklicken), Stand der eigenen Fahrzeuge zeigen
@@ -1406,6 +1417,7 @@ function bewegeAndere(dt) {
 function vomMitspieler(id, m) {
 	if (!m || typeof m !== 'object') return;
 	if (m.t === 'rz') { rennen?.empfange(m); return; } // Rennen: Bestzeiten der anderen
+	if (m.t === 'rg') { rennen?.netzGruppe(m, true); return; } // Rennen/Drift mit mehreren: an alle weiter
 	if (m.t === 'hallo') { if (zustand === 'spiel') begruesse(id, m); else wartende.push({ id, m }); return; }
 	const s = andere.get(id); if (!s) return;
 	s.zuletzt = performance.now();
@@ -1448,6 +1460,7 @@ function begruesse(id, m) {
 let letztesW = 0, getrennt = false;
 function vomGastgeber(m) {
 	if (m?.t === 'rz') { rennen?.empfange(m); return; } // Rennen
+	if (m?.t === 'rg') { rennen?.netzGruppe(m, false); return; } // Rennen/Drift mit mehreren
 	if (m?.t === 'st') { empfangeStoss(m); return; } // Stoß beim Rammen für mein Auto
 	if (!m || m.t !== 'w' || !autos.length) return;
 	letztesW = performance.now();
