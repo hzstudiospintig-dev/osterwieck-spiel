@@ -31,7 +31,7 @@ export class Boot {
 	// Wasser an (x, z)? Auf dem Teich mit etwas Rand (das Boot darf mit dem Bug aufs Ufer), unter Tage im Hafenbecken
 	wasser(x, z) {
 		if (this.ort === 'halle') return this.T.unterwelt.wasserUnten(x, z); // Schacht unten, Tunnel, Hafenbecken
-		return this.T.imTeich(x, z) || this.T.uferAbstand(x, z) < 1.15;
+		return this.T.imTeich(x, z) || this.T.uferAbstand(x, z) < 1.15 || !!this.T.unterwelt?.durchfahrt(x, z); // offener Durchlass zählt als Wasser
 	}
 	wasserY() { return this.ort === 'halle' ? this.T.unterwelt.beckenY : this.T.W; }
 	setze() {

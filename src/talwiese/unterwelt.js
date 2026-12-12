@@ -194,7 +194,7 @@ export class Unterwelt {
 		const bug = new V3(boot.pos.x + Math.sin(boot.r) * boot.halbe, 0, boot.pos.z + Math.cos(boot.r) * boot.halbe);
 		if (boot.ort === 'teich') { // erst ganz nah: Gitter hebt sich; Auslösen erst, wenn der Bug im Durchlass steckt
 			const [lx, lz] = zurueckY(this.r, bug.x - this.D0.x, bug.z - this.D0.z), hinein = Math.cos(winkelDiff(boot.r, this.r + Math.PI));
-			this.gitterZiel = Math.abs(lx) < 2 && lz < 3.2 && lz > -2 && hinein > 0.5 ? 1 : 0;
+			this.gitterZiel = (Math.abs(lx) < 2 && lz < 3.2 && lz > -2 && hinein > 0.5) || (Math.abs(lx) < 1.3 && lz < 0.6) ? 1 : 0; // steckt der Bug schon im Durchlass, bleibt das Gitter oben (sonst klemmt das Boot)
 			if (this.gitterZiel && this.gitter > 0.85 && lz < -0.6 && Math.abs(lx) < 0.9 && hinein > 0.6 && boot.v > 0.1) this.starteRunter(boot);
 		} else if (boot.ort === 'halle') { // im Schacht stillhalten: das Wasser steigt
 			if (!this.imSchachtUnten(boot.pos.x, boot.pos.z)) boot.warDraussen = true; // erst nach einem Ausflug in den Tunnel wieder nach oben
@@ -202,6 +202,12 @@ export class Unterwelt {
 			boot.schachtZeit = drin ? (boot.schachtZeit || 0) + dt : 0;
 			if (boot.schachtZeit > 1.6) { boot.schachtZeit = 0; boot.warDraussen = false; this.starteRauf(boot); }
 		}
+	}
+	// Fahrrinne im Durchlass (12.12. abends): Teich-Wasser endet vor der Betonfront; bei offenem Gitter darf das Boot 3 m hinein, damit der Bug die Schleuse auslöst
+	durchfahrt(x, z) {
+		if (this.gitter < 0.5) return false;
+		const [lx, lz] = zurueckY(this.r, x - this.D0.x, z - this.D0.z);
+		return Math.abs(lx) < 1.1 && lz > -3 && lz < 2.5;
 	}
 	bootHinweis(boot) {
 		if (boot.ort === 'teich') { const [lx, lz] = zurueckY(this.r, boot.pos.x - this.D0.x, boot.pos.z - this.D0.z); if (Math.abs(lx) < 3 && lz > -1 && lz < 6) return this.gitter > 0.5 ? 'Das Gitter hebt sich … ganz hinein rudern' : 'Ein alter, zugewachsener Durchlass …'; }
