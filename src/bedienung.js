@@ -27,6 +27,9 @@ export const FUNKTIONEN = [
 	['Karte', 'M', 'Karten-Knopf oben rechts', 'LB'],
 	['Schnellmenü (alle Funktionen)', 'Tab', '☰-Knopf oben rechts', 'Menü / Options'],
 	['Einstellungen (Qualität, Sichtweite, Ton …)', 'Tab → Einstellungen · Startbildschirm: Knopf', 'Menü → Einstellungen · Startbildschirm: Knopf', 'Menü / Options → Einstellungen (auch im Startbildschirm)'],
+	['Startbildschirm bedienen', 'Maus', 'antippen', 'Steuerkreuz/Stick wählen · A drücken · LB/RB Reiter · rechter Stick dreht die Figur'],
+	['Tastenleiste unten aus/an', 'Tab → Tastenleiste · Einstellungen', 'Menü → Tastenleiste · Einstellungen', 'Menü → Tastenleiste · Einstellungen'],
+	['Spiel beenden', 'Tab → Spiel beenden · Startbildschirm', 'Menü → Spiel beenden', 'Menü → Spiel beenden · Startbildschirm'],
 	['Mehrspieler: Einladungslink', 'Knopf oben links', 'Knopf oben links (Teilen)', 'Menü → Link'],
 ];
 const SPALTE = { pc: 1, handy: 2, pad: 3 };
@@ -90,7 +93,9 @@ export function starteBedienung({ eintraege, geraet }) {
 		if (m.hilfe || !knoepfe.length) return;
 		const oben = knoepfe[0].offsetTop, sp = Math.max(1, knoepfe.filter(b => b.offsetTop === oben && b.parentElement === knoepfe[0].parentElement).length);
 		let n = m.wahl + dx + dy * sp;
-		if (dy && n >= knoepfe.length && Math.floor(m.wahl / sp) < Math.floor((knoepfe.length - 1) / sp)) n = knoepfe.length - 1;
+		if (dy > 0 && m.wahl < liste.length && n >= liste.length) n = liste.length; // unter der letzten Zeile: „Alle Tasten anzeigen“
+		else if (dy < 0 && m.wahl === liste.length) n = liste.length - 1;
+		else if (dy && n >= knoepfe.length && Math.floor(m.wahl / sp) < Math.floor((knoepfe.length - 1) / sp)) n = knoepfe.length - 1;
 		if (n < 0 || n >= knoepfe.length) return;
 		m.wahl = n; zeige();
 	};
