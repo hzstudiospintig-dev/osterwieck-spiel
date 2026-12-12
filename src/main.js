@@ -231,6 +231,7 @@ const schnell = starteBedienung({ geraet, eintraege: () => {
 		{ text: () => 'Einstellungen', tue: () => einst.oeffne() }, // Einstellungen
 		{ text: () => 'Tastenleiste ' + (einst.werte.hilfe === 'aus' ? 'zeigen' : 'ausblenden'), tue: () => einst.setze('hilfe', einst.werte.hilfe === 'aus' ? 'an' : 'aus') }, // 12.12.: auch in den Einstellungen
 		{ text: () => 'Zum Startbildschirm', tue: () => location.reload() }, // verlässt die Runde (Mitspieler sehen einen weniger)
+		{ text: () => 'Spiel neu laden (neueste Version)', tue: () => neuLaden() }, // 12.12.: wie Strg+F5, holt die neueste Fassung vom Server
 		{ text: () => 'Spiel beenden', tue: () => spielBeenden() },
 		{ text: () => 'Einladungslink', grund: () => el('raum').querySelector('button') ? '' : 'kein Mehrspieler', beiGrund: () => kurzTipp('Kein Mehrspieler-Code vorhanden.'), tue: () => el('raum').querySelector('button')?.click() },
 	];
@@ -348,6 +349,15 @@ function bedieneStartMitPad(dt, jetzt) {
 }
 // Spiel beenden (Startbildschirm und Schnellmenü): Vollbild verlassen, Fenster schließen. Ein normaler Browser-Tab lässt sich
 // von der Seite aus nicht schließen (nur App-Fenster/Lesezeichen-App) – dann bleibt ein schwarzer Schirm „Spiel beendet“, A startet neu.
+// Spiel neu laden ohne Cache (Schnellmenü, 12.12.): Zwischenspeicher und evtl. Service Worker leeren, dann die Seite mit frischer
+// Adresse (?neu=Zeit) holen – der Browser kann die alte index.html nicht nehmen, und die neue verweist per ?v=STAND auf alle neuen Dateien.
+async function neuLaden() {
+	kurzTipp('Lade die neueste Version …', 3000);
+	try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch { /* egal */ }
+	try { for (const r of (await navigator.serviceWorker?.getRegistrations?.()) || []) await r.unregister(); } catch { /* egal */ }
+	const u = new URL(location.href); u.searchParams.set('neu', Date.now().toString(36));
+	location.replace(u.toString());
+}
 let beendetSchirm = null;
 function spielBeenden() {
 	try { if (document.fullscreenElement) document.exitFullscreen?.(); } catch { /* egal */ }
