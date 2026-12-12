@@ -159,7 +159,7 @@ body.touch #hoehe { font-size: 11px; }
 /* ---------- Fahrzeug-Menü ---------- */
 #fzMenue { position: fixed; inset: 0; z-index: 12; display: grid; place-items: center; background: rgba(8, 12, 16, 0.35);
   padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
-.fzFenster { width: min(860px, 100%); max-height: 100%; display: flex; flex-direction: column; gap: 10px;
+.fzFenster { width: min(860px, 100%); max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); display: flex; /* 12.12.: feste Höhe, sonst wuchs das Fenster über den Bildschirm und die Liste scrollte nicht */ flex-direction: column; gap: 10px;
   background: var(--flaeche); border: 1px solid var(--rand); border-radius: 14px; padding: 12px 14px; }
 .fzKopf { display: flex; align-items: center; gap: 10px; }
 .fzKopf b { font-size: 17px; margin-right: auto; }
@@ -182,7 +182,7 @@ body.touch #hoehe { font-size: 11px; }
 .fzHilfe b { color: var(--text); }
 .fzPad { display: none; }
 body.pad .fzPad { display: block; }
-body.touch #fzMenue { padding-bottom: calc(30px + env(safe-area-inset-bottom)); } /* Platz für die Quellenzeile */
+body.touch #fzMenue { padding-bottom: calc(30px + env(safe-area-inset-bottom)); } body.touch .fzFenster { max-height: calc(100dvh - 46px); } /* Platz für die Quellenzeile */
 body.pad .fzTasten, body.touch .fzTasten, body.touch .fzKarte i { display: none; }
 @media (max-width: 620px) { #fzListe { grid-template-columns: repeat(2, 1fr); } }
 /* Handy quer: wenig Höhe – kleinere Bilder, alles in zwei Zeilen sichtbar */

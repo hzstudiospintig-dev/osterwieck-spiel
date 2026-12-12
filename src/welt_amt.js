@@ -240,7 +240,7 @@ export class Welt {
 		await this.ladeBaeume();
 		// weite Fläche außen herum, damit der Rand nicht ins Leere fällt
 		const aussen = new THREE.Mesh(new THREE.PlaneGeometry(30000, 30000), new THREE.MeshStandardMaterial({ color: 0x747a55, roughness: 1 }));
-		aussen.rotation.x = -Math.PI / 2; aussen.position.y = d.grob.h.reduce((a, b) => Math.min(a, b), Infinity) / 100 - 3; aussen.receiveShadow = true; this.scene.add(aussen);
+		aussen.rotation.x = -Math.PI / 2; aussen.position.y = d.grob.h.reduce((a, b) => Math.min(a, b), Infinity) / 100 - 3; aussen.receiveShadow = true; this.scene.add(aussen); this.aussen = aussen; // unter Tage (Talwiese-Halle) blendet unterwelt.js sie aus
 		this.baueFernland();
 		// die Kacheln rund um die Mitte müssen stehen, bevor es losgeht
 		const S = START; this.start = START;

@@ -311,6 +311,9 @@ export class Unterwelt {
 			a.tageszeit()?.update(performance.now(), null, true);
 			a.welt.qualitaet?.(a.welt.letzteStufe);
 		}
+		// 12.12.: die weite Außenfläche der Welt (welt_amt.js, olivgrün, liegt 3 m unter dem tiefsten Gelände ≈ Galeriehöhe) schnitt als
+		// „Zwischenboden“ durch die Halle und verdeckte den Galerieboden: unter Tage ausblenden
+		if (a.welt?.aussen) a.welt.aussen.visible = !(unten || (a.ich && this.unterTage(a.ich.pos)));
 		this.unten = unten;
 	}
 
