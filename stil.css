@@ -307,3 +307,10 @@ body.karteAuf .rnKnopf, body.karteAuf .rnAbbruch, body.karteAuf .rnBox, body.kar
 body.ohneHilfe #hilfe, body.ohneHilfe #hilfePad { display: none !important; }
 #einstStart { background: #2b3a49; color: var(--text); border: 0; border-radius: 10px; padding: 12px 18px; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
 @media (max-height: 520px) { .eFenster { padding: 8px 10px; } .eZeile { padding: 5px 8px; gap: 3px; } .eWerte button { padding: 5px 10px; min-height: 30px; } .eTipp { display: none; } }
+
+/* Controller im Startbildschirm (12.12.2026): gewählter Knopf */
+#menue button.padFokus { outline: 3px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 6px rgba(255,255,255,.25); }
+/* Spiel beendet (Browser lässt den Tab nicht schließen) */
+#beendet { position: fixed; inset: 0; z-index: 9999; background: #000; color: #ddd; display: flex; align-items: center; justify-content: center; text-align: center; font: 16px system-ui, sans-serif; }
+#beendet b { font-size: 26px; color: #fff; display: block; margin-bottom: 10px; }
+#beendet button { margin-top: 18px; padding: 10px 22px; font-size: 16px; border-radius: 8px; border: 1px solid #666; background: #222; color: #fff; outline: 3px solid #fff; }

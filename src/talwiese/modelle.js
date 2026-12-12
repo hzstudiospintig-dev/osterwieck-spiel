@@ -256,13 +256,12 @@ function mitWind(m, staerke, haengt = false) {
 	m.customProgramCacheKey = () => 'wind:' + staerke + haengt;
 	return m;
 }
-const RING_GLIMMEN = `float rd = abs(mod(vOrtL.y + 2.0, 4.0) - 2.0);
-	float rk = step(0.5, mod(floor((vOrtL.y + 2.0) / 4.0), 2.0));
-	glimm = mix(vec3(0.2, 0.9, 1.0), vec3(0.85, 0.95, 1.0), rk) * (exp(-rd * 1.4) * 1.3 + 0.05) * step(vOrtL.y, -6.0);
-	glimm += vec3(1.0, 0.72, 0.42) * exp(-abs(vOrtL.y - 2.9) * 0.55) * 0.5;`;
+const RING_GLIMMEN = `float ru = mod(vOrtL.y, 4.0);
+	glimm = vec3(1.0, 0.97, 0.92) * (exp(-ru * 1.1) * 1.5 + exp(-(4.0 - ru) * 6.0) * 0.25 + 0.04) * step(vOrtL.y, -7.0);
+	glimm += vec3(1.0, 0.95, 0.86) * exp(-abs(vOrtL.y - 2.9) * 0.55) * 0.45;`;
 const TUNNEL_GLIMMEN = `float ld = abs(mod(vOrtL.z + 6.0, 6.0) - 3.0);
 	glimm = vec3(0.8, 0.93, 1.0) * (exp(-ld * 0.5) * (0.35 + 0.65 * smoothstep(-1.0, 6.0, vOrtL.y)) + 0.06);
-	glimm += vec3(0.1, 0.7, 0.85) * exp(-length(vec2(vOrtL.x - 2.5, vOrtL.y - 0.7)) * 1.6) * 0.8;`;
+	glimm += vec3(1.0, 0.96, 0.9) * exp(-length(vec2(vOrtL.x - 2.5, vOrtL.y - 0.7)) * 1.6) * 0.6;`;
 const S = {
 	holz: () => einmal('s:holz', () => new THREE.MeshStandardMaterial({ map: B.holz(), vertexColors: true, roughness: 0.93 })),
 	rumpf: () => einmal('s:rumpf', () => new THREE.MeshStandardMaterial({ map: B.planke(), vertexColors: true, roughness: 0.8, side: THREE.DoubleSide })),
@@ -285,8 +284,8 @@ const S = {
 	neon: () => einmal('s:neon', () => new THREE.MeshBasicMaterial({ vertexColors: true })),
 	warn: () => einmal('s:warn', () => new THREE.MeshStandardMaterial({ map: B.warn(), emissiveMap: B.warn(), emissive: 0xffffff, emissiveIntensity: 0.22, roughness: 0.7 })),
 	schachtBeton: () => einmal('s:schachtBeton', () => mitGlimmen(new THREE.MeshStandardMaterial({ map: B.beton(), vertexColors: true, roughness: 0.55 }), RING_GLIMMEN, 'ring')),
-	schachtStahl: () => einmal('s:schachtStahl', () => mitGlimmen(new THREE.MeshStandardMaterial({ map: B.stahl(), vertexColors: true, roughness: 0.38, metalness: 0.7 }), RING_GLIMMEN, 'ring')),
-	schachtMetall: () => einmal('s:schachtMetall', () => mitGlimmen(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.6 }), RING_GLIMMEN, 'ring')),
+	schachtStahl: () => einmal('s:schachtStahl', () => mitGlimmen(new THREE.MeshStandardMaterial({ map: B.holz(), vertexColors: true, roughness: 0.55, metalness: 0 }), RING_GLIMMEN, 'ring')), // seit 12.12.: dunkles Holz (Stil der Halle)
+	schachtMetall: () => einmal('s:schachtMetall', () => mitGlimmen(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.4 }), RING_GLIMMEN, 'ring')),
 	tunnel: () => einmal('s:tunnel', () => mitGlimmen(new THREE.MeshStandardMaterial({ map: B.beton(), vertexColors: true, roughness: 0.6 }), TUNNEL_GLIMMEN, 'tunnel')),
 	tunnelMetall: () => einmal('s:tunnelMetall', () => mitGlimmen(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.6 }), TUNNEL_GLIMMEN, 'tunnel')),
 };
@@ -740,8 +739,10 @@ export function baueLichterkette(punkte, anzahl = 30, farbe = 0xffd28a) {
 
 // ───────────────────────── 6. Ente ─────────────────────────
 // Stockente, schwimmt: y = 0 ist die Wasserlinie. tempo 0…1 = wie schnell sie gerade schwimmt.
-export function baueEnte(erpel = true) {
-	const gruppe = new THREE.Group(), innen = new THREE.Group(), r = zufall(erpel ? 41 : 43), kreuz = Math.random() * 10;
+// gans = Kanadagans (12.12., Fotos von Ole): graubrauner Rumpf, helle Brust, langer schwarzer Hals, weißer Kinnfleck; gut doppelt so groß
+export function baueEnte(erpel = true, gans = false) {
+	const gruppe = new THREE.Group(), innen = new THREE.Group(), r = zufall(gans ? 47 : erpel ? 41 : 43), kreuz = Math.random() * 10;
+	if (gans) gruppe.scale.setScalar(2.15);
 	gruppe.add(innen);
 	// Rumpf aus einer verformten Kugel; Farben nach Lage auf der Einheitskugel
 	const kg = new THREE.SphereGeometry(1, 22, 14), p = kg.attributes.position, einheit = [];
@@ -754,6 +755,12 @@ export function baueEnte(erpel = true) {
 	kg.computeVertexNormals();
 	const farbeRumpf = (X, Y, Z, i) => {
 		const [x, y, z] = einheit[i], sprenkel = Math.sin(x * 23 + z * 31) * Math.sin(y * 29 + z * 17);
+		if (gans) {
+			if (z < -0.8) return y > 0.1 ? 0x1a1816 : 0xeeeae2; // Schwanz schwarz, Unterschwanz weiß
+			if (z > 0.3 && y < 0.3) return mixF(0xd8cfc0, 0xc4b8a4, r()); // helle Brust
+			if (y > 0.35) return mixF(0x6e5e4c, 0x5a4b3c, klemme(0.5 + sprenkel * 1.2)); // Flügel mit Schuppenmuster
+			return mixF(0x8a7a66, 0x75664f, r() * 0.6 + sprenkel * 0.3);
+		}
 		if (Math.abs(x) > 0.55 && z > -0.55 && z < -0.12 && y > 0.05 && y < 0.55) return z > -0.2 || z < -0.47 ? 0xe8e6e0 : 0x2a4f9e; // Flügelspiegel
 		if (erpel) {
 			if (z < -0.8) return y > 0.2 ? 0x1d1b1a : 0xe6e3da; // Bürzel schwarz, Schwanz weiß
@@ -764,17 +771,22 @@ export function baueEnte(erpel = true) {
 		return mixF(y < -0.2 ? 0xb39c78 : 0x94744d, 0x4b3524, klemme(sprenkel * 1.6 + r() * 0.45 - 0.1));
 	};
 	const rumpf = [teil(faerbe(kg, farbeRumpf), { f: null })];
-	for (const s of [-1, 1]) rumpf.push(teil(new THREE.ConeGeometry(0.03, 0.07, 5), { p: [s * 0.04, -0.075, -0.05], r: [-1.9, 0, 0], s: [1, 1, 0.3], f: 0xe07a1f })); // Füße
+	for (const s of [-1, 1]) rumpf.push(teil(new THREE.ConeGeometry(0.03, 0.07, 5), { p: [s * 0.04, -0.075, -0.05], r: [-1.9, 0, 0], s: [1, 1, 0.3], f: gans ? 0x1a1a1a : 0xe07a1f })); // Füße
 	innen.add(netz(rumpf, S.ente(), false));
 	// Kopf mit Hals, nickt um den Halsansatz
 	const kopf = new THREE.Group(); kopf.position.set(0, 0.085, 0.12); innen.add(kopf);
-	const kf = erpel ? (x, y, z) => mixF(0x1c4f36, 0x2f7350, weich(0.07, 0.14, y) * 0.8 + x * 3) : (x, y) => mixF(0x8a6b48, 0x4b3524, weich(0.11, 0.15, y) * 0.8 + r() * 0.3);
+	if (gans) { // langer schwarzer Hals: Kopf sitzt höher, Hals als eigenes Rohr
+		kopf.position.set(0, 0.2, 0.16);
+		innen.add(netz([teil(stab([0, 0.06, 0.1], [0, 0.2, 0.17], 0.026, 0.018, 9), { f: 0x161514 })], S.ente(), false));
+	}
+	const kf = gans ? (x, y, z) => (y < 0.1 && y > 0.07 && z < 0.07 ? 0xf2f0ea : 0x141312) : erpel ? (x, y, z) => mixF(0x1c4f36, 0x2f7350, weich(0.07, 0.14, y) * 0.8 + x * 3) : (x, y) => mixF(0x8a6b48, 0x4b3524, weich(0.11, 0.15, y) * 0.8 + r() * 0.3);
 	const kt = [
-		teil(stab([0, -0.02, -0.01], [0, 0.085, 0.038], 0.034, 0.026, 9), { f: (x, y, z) => erpel ? (y > 0.022 ? 0x1c4f36 : 0x5a3323) : mixF(0x94744d, 0x6a5038, r()) }),
+		teil(stab([0, -0.02, -0.01], [0, 0.085, 0.038], gans ? 0.02 : 0.034, gans ? 0.018 : 0.026, 9), { f: (x, y, z) => gans ? 0x161514 : erpel ? (y > 0.022 ? 0x1c4f36 : 0x5a3323) : mixF(0x94744d, 0x6a5038, r()) }),
 		teil(new THREE.SphereGeometry(1, 14, 10), { p: [0, 0.105, 0.05], s: [0.039, 0.04, 0.05], f: kf }),
-		teil(new THREE.CylinderGeometry(0.011, 0.02, 0.062, 8), { p: [0, 0.094, 0.115], r: [PI / 2, 0, 0], s: [1, 1, 0.42], f: erpel ? 0xd6b53a : 0xb8762c }),
+		teil(new THREE.CylinderGeometry(0.011, 0.02, 0.062, 8), { p: [0, 0.094, 0.115], r: [PI / 2, 0, 0], s: [1, 1, 0.42], f: gans ? 0x151515 : erpel ? 0xd6b53a : 0xb8762c }),
 	];
-	if (erpel) kt.push(teil(new THREE.CylinderGeometry(0.0305, 0.033, 0.012, 10), { p: [0, 0.018, 0.008], r: [0.42, 0, 0], f: 0xeeece6 })); // weißer Halsring
+	if (gans) for (const s of [-1, 1]) kt.push(teil(new THREE.SphereGeometry(1, 8, 6), { p: [s * 0.03, 0.09, 0.04], s: [0.012, 0.022, 0.03], f: 0xf4f2ec })); // weißer Kinnfleck
+	if (erpel && !gans) kt.push(teil(new THREE.CylinderGeometry(0.0305, 0.033, 0.012, 10), { p: [0, 0.018, 0.008], r: [0.42, 0, 0], f: 0xeeece6 })); // weißer Halsring
 	for (const s of [-1, 1]) kt.push(teil(new THREE.SphereGeometry(0.0062, 6, 5), { p: [s * 0.03, 0.114, 0.072], f: 0x0a0a0a }));
 	kopf.add(netz(kt, S.ente(), false));
 	// Bugwelle
@@ -1010,9 +1022,10 @@ export function baueDurchlass() {
 export function baueSchleusenkammer({ einfahrt = true } = {}) {
 	const gruppe = new THREE.Group(), r = zufall(97), GRENZE = -8, BODEN = -40, DECKE = 4, TIEF = -36;
 	const beton = [], stahl = [], metall = [], neon = [], warn = [];
-	const fBeton = (x, y, z) => mixF(0xc2c0b6, 0x687060, klemme(weich(1, -8, y) * 0.7 + 0.25 * Math.sin(x * 1.3 + z * 0.9 + y * 0.7)));
-	const fStahl = (x, y) => y > -20 ? mixF(0xa08a76, 0x76808a, weich(-8, -20, y)) : mixF(0x76808a, 0x4c5868, weich(-20, -40, y));
-	const fMetall = basis => (x, y) => mixF(basis, 0x6a4632, weich(-16, -2, y) * 0.7);
+	// Stil der Halle (12.12.): Anthrazit oben, dunkles Holz unten, schwarze Einbauten, nur indirektes weißes Licht
+	const fBeton = (x, y, z) => mixF(0x5c5a56, 0x3a3936, klemme(weich(1, -8, y) * 0.6 + 0.2 * Math.sin(x * 1.3 + z * 0.9 + y * 0.7)));
+	const fStahl = (x, y) => mixF(0x6e4c34, 0x4a3122, klemme(0.5 + 0.5 * Math.sin(y * 0.9 + x * 0.3)));
+	const fMetall = basis => () => basis;
 	// Wand in Streifen von 4 m Höhe: oben Beton, unten Stahl; ort(h, y) → Punkt, loch = [h0, h1, y0, y1]
 	const wand = (ort, h0, h1, nach, loch) => {
 		for (const [y0, y1, liste, f, mass] of [[GRENZE, DECKE, beton, fBeton, 3], [BODEN, GRENZE, stahl, fStahl, 4]]) {
@@ -1026,43 +1039,42 @@ export function baueSchleusenkammer({ einfahrt = true } = {}) {
 	beton.push(teil(viereck([-3, DECKE, -7], [3, DECKE, -7], [3, DECKE, 7], [-3, DECKE, 7], [0, -1, 0]), { uv: 3, f: fBeton }));
 	for (const z of [-4.5, -1.5, 1.5, 4.5]) beton.push(teil(kiste(-3, DECKE - 0.35, z - 0.18, 3, DECKE, z + 0.18), { uv: 3, f: fBeton })); // Deckenbalken
 	stahl.push(teil(viereck([-3, BODEN, -7], [3, BODEN, -7], [3, BODEN, 7], [-3, BODEN, 7], [0, 1, 0]), { uv: 4, f: fStahl }));
-	// Leuchtringe alle 4 m (cyan und weiß im Wechsel), alte Lampen oben
-	const CYAN = new THREE.Color(0.2, 1.5, 1.9), WEISS = new THREE.Color(1.5, 1.7, 1.9), WARM = new THREE.Color(2.0, 1.25, 0.55);
+	// Lichtfugen alle 4 m: schwarzes Sims, darauf ein verdecktes weißes Band, das die Wand nach oben anstrahlt (wie die Vouten der Halle)
+	const WEISS = new THREE.Color(1.55, 1.5, 1.42), WARM = new THREE.Color(1.6, 1.5, 1.35), SIMS = 0x0b0b0c;
 	for (let y = GRENZE; y >= TIEF; y -= 4) {
-		const f = Math.round(-y / 4) % 2 ? WEISS : CYAN, tor = y <= TIEF + 5 && y >= TIEF - 1.5;
-		for (const s of [-1, 1]) neon.push(teil(kiste(s * 2.95 - 0.03, y - 0.05, -7, s * 2.95 + 0.03, y + 0.05, 7), { f }));
-		neon.push(teil(kiste(-3, y - 0.05, 6.92, 3, y + 0.05, 6.98), { f }));
-		if (tor) for (const s of [-1, 1]) neon.push(teil(kiste(s * 2.75 - 0.25, y - 0.05, -6.98, s * 2.75 + 0.25, y + 0.05, -6.92), { f }));
-		else neon.push(teil(kiste(-3, y - 0.05, -6.98, 3, y + 0.05, -6.92), { f }));
+		const tor = y <= TIEF + 5 && y >= TIEF - 1.5;
+		for (const s of [-1, 1]) { metall.push(teil(kiste(s * 2.86 - 0.08, y - 0.1, -6.86, s * 2.86 + 0.08, y + 0.02, 6.86), { f: SIMS })); neon.push(teil(kiste(s * 2.9 - 0.03, y + 0.02, -6.84, s * 2.9 + 0.03, y + 0.035, 6.84), { f: WEISS })); }
+		metall.push(teil(kiste(-2.86, y - 0.1, 6.78, 2.86, y + 0.02, 6.94), { f: SIMS })); neon.push(teil(kiste(-2.84, y + 0.02, 6.86, 2.84, y + 0.035, 6.92), { f: WEISS }));
+		if (!tor) { metall.push(teil(kiste(-2.86, y - 0.1, -6.94, 2.86, y + 0.02, -6.78), { f: SIMS })); neon.push(teil(kiste(-2.84, y + 0.02, -6.92, 2.84, y + 0.035, -6.86), { f: WEISS })); }
 	}
 	for (const s of [-1, 1]) {
 		neon.push(teil(kiste(s * 2.58 - 0.03, TIEF, -6.99, s * 2.58 + 0.03, TIEF + 5, -6.93), { f: WEISS })); // Torrahmen leuchtet
-		for (const z of [-3.5, 3.5]) { neon.push(teil(kiste(s * 2.97 - 0.05, 2.8, z - 0.22, s * 2.97 + 0.05, 2.98, z + 0.22), { f: WARM })); metall.push(teil(kiste(s * 2.97 - 0.07, 2.76, z - 0.26, s * 2.97 + 0.07, 3.02, z + 0.26), { f: 0x3a352e })); }
+		for (const z of [-3.5, 3.5]) { neon.push(teil(kiste(s * 2.97 - 0.05, 2.8, z - 0.22, s * 2.97 + 0.05, 2.98, z + 0.22), { f: WARM })); metall.push(teil(kiste(s * 2.97 - 0.07, 2.76, z - 0.26, s * 2.97 + 0.07, 3.02, z + 0.26), { f: 0x141416 })); }
 	}
 	neon.push(teil(kiste(-2.6, TIEF + 5, -6.99, 2.6, TIEF + 5.06, -6.93), { f: WEISS }));
-	// Warnstreifen: am Übergang Beton → Stahl und am Tor
+	// Übergang Anthrazit → Holz und Torrahmen: schwarze Blenden statt Warnstreifen
 	for (const s of [-1, 1]) {
-		warn.push(teil(kiste(s * 2.975 - 0.02, GRENZE - 0.5, -7, s * 2.975 + 0.02, GRENZE - 0.12, 7), { uv: 0.8 }), teil(kiste(-3, GRENZE - 0.5, s * 6.975 - 0.02, 3, GRENZE - 0.12, s * 6.975 + 0.02), { uv: 0.8 }));
-		warn.push(teil(kiste(s * 2.72 - 0.11, TIEF - 1.5, -6.995, s * 2.72 + 0.11, TIEF + 5.3, -6.95), { uv: 0.8 }));
+		metall.push(teil(kiste(s * 2.975 - 0.02, GRENZE - 0.5, -7, s * 2.975 + 0.02, GRENZE - 0.12, 7), { f: SIMS }), teil(kiste(-3, GRENZE - 0.5, s * 6.975 - 0.02, 3, GRENZE - 0.12, s * 6.975 + 0.02), { f: SIMS }));
+		metall.push(teil(kiste(s * 2.72 - 0.11, TIEF - 1.5, -6.995, s * 2.72 + 0.11, TIEF + 5.3, -6.95), { f: SIMS }));
 	}
-	warn.push(teil(kiste(-2.6, TIEF + 5.08, -6.995, 2.6, TIEF + 5.3, -6.95), { uv: 0.8 }));
+	metall.push(teil(kiste(-2.6, TIEF + 5.08, -6.995, 2.6, TIEF + 5.3, -6.95), { f: SIMS }));
 	// Einbauten: Leiter, Rohre, Kabeltrasse, Führungsschienen, Rolltor
-	const fL = fMetall(0xa4aeb8);
+	const fL = fMetall(0x26272a);
 	for (const z of [2.78, 3.24]) metall.push(teil(kiste(-2.9, BODEN, z - 0.022, -2.86, DECKE - 0.4, z + 0.022), { f: fL }));
 	for (let y = BODEN + 0.3; y < DECKE - 0.5; y += 0.33) metall.push(teil(kiste(-2.895, y - 0.013, 2.8, -2.865, y + 0.013, 3.22), { f: fL }));
 	for (let y = BODEN + 1; y < DECKE - 0.5; y += 2.5) for (const z of [2.78, 3.24]) metall.push(teil(kiste(-3, y, z - 0.015, -2.88, y + 0.03, z + 0.015), { f: fL }));
-	for (const [x, z, rad, farbe] of [[2.68, 6.62, 0.15, 0x7c8690], [2.3, 6.78, 0.09, 0xb04a2a], [2.05, 6.86, 0.055, 0x8a8f94]]) {
+	for (const [x, z, rad, farbe] of [[2.68, 6.62, 0.15, 0x1c1d1f], [2.3, 6.78, 0.09, 0x2a2b2e], [2.05, 6.86, 0.055, 0x3a3c40]]) {
 		metall.push(teil(stamm(rad, rad, DECKE - BODEN, 10), { p: [x, (DECKE + BODEN) / 2, z], f: fMetall(farbe) }));
-		for (let y = BODEN + 2; y < DECKE; y += 4) metall.push(teil(stamm(rad + 0.04, rad + 0.04, 0.09, 10), { p: [x, y, z], f: fMetall(0x5a626a) }));
+		for (let y = BODEN + 2; y < DECKE; y += 4) metall.push(teil(stamm(rad + 0.04, rad + 0.04, 0.09, 10), { p: [x, y, z], f: fMetall(0x0c0c0d) }));
 	}
-	metall.push(teil(kiste(2.92, BODEN, -2.55, 2.98, DECKE, -1.85), { f: fMetall(0x4a5158) }));
-	[0x101112, 0x101112, 0xc8641e, 0x17181a, 0x2a4a8a, 0x101112].forEach((farbe, i) => metall.push(teil(kiste(2.87, BODEN, -2.47 + i * 0.1, 2.92, DECKE, -2.42 + i * 0.1), { f: farbe })));
-	for (let y = BODEN + 1; y < DECKE; y += 3) metall.push(teil(kiste(2.85, y, -2.56, 2.93, y + 0.05, -1.84), { f: fMetall(0x808890) }));
-	for (const sx of [-1, 1]) for (const z of [-4.6, 4.6]) metall.push(teil(kiste(sx * 2.93 - 0.06, BODEN, z - 0.1, sx * 2.93 + 0.06, DECKE, z + 0.1), { f: fMetall(0x9a905a) }));
-	metall.push(teil(kiste(-2.9, TIEF + 5.3, -6.99, 2.9, TIEF + 6.1, -6.45), { f: 0x5a646e })); // Kasten des Rolltors
-	for (let k = 0; k < 4; k++) metall.push(teil(kiste(-2.5, TIEF + 5.3 - 0.13 * (k + 1), -6.97 + k * 0.004, 2.5, TIEF + 5.29 - 0.13 * k, -6.94), { f: k % 2 ? 0x7c868f : 0x69737c }));
+	metall.push(teil(kiste(2.92, BODEN, -2.55, 2.98, DECKE, -1.85), { f: fMetall(0x111214) }));
+	[0x101112, 0x101112, 0x1e1f21, 0x17181a, 0x232427, 0x101112].forEach((farbe, i) => metall.push(teil(kiste(2.87, BODEN, -2.47 + i * 0.1, 2.92, DECKE, -2.42 + i * 0.1), { f: farbe })));
+	for (let y = BODEN + 1; y < DECKE; y += 3) metall.push(teil(kiste(2.85, y, -2.56, 2.93, y + 0.05, -1.84), { f: fMetall(0x1a1b1d) }));
+	for (const sx of [-1, 1]) for (const z of [-4.6, 4.6]) metall.push(teil(kiste(sx * 2.93 - 0.06, BODEN, z - 0.1, sx * 2.93 + 0.06, DECKE, z + 0.1), { f: fMetall(0x141517) }));
+	metall.push(teil(kiste(-2.9, TIEF + 5.3, -6.99, 2.9, TIEF + 6.1, -6.45), { f: 0x141517 })); // Kasten des Rolltors
+	for (let k = 0; k < 4; k++) metall.push(teil(kiste(-2.5, TIEF + 5.3 - 0.13 * (k + 1), -6.97 + k * 0.004, 2.5, TIEF + 5.29 - 0.13 * k, -6.94), { f: k % 2 ? 0x1e1f22 : 0x26282b }));
 	metall.push(teil(kiste(-2.1, DECKE - 0.06, 6.15, 2.1, DECKE - 0.01, 6.7), { f: 0x030303 })); // Schlitz in der Decke
-	gruppe.add(netz(beton, S.schachtBeton(), false), netz(stahl, S.schachtStahl(), false), netz(metall, S.schachtMetall(), false), netz(neon, S.neon(), false), netz(warn, S.warn(), false));
+	gruppe.add(netz(beton, S.schachtBeton(), false), netz(stahl, S.schachtStahl(), false), netz(metall, S.schachtMetall(), false), netz(neon, S.neon(), false));
 	// Becken: Wasser + Schwimmstege links und rechts, fährt mit
 	const becken = new THREE.Group(); gruppe.add(becken);
 	const wg = new THREE.PlaneGeometry(5.96, 13.96).rotateX(-PI / 2), wuv = wg.attributes.uv, wp = wg.attributes.position;
@@ -1070,9 +1082,9 @@ export function baueSchleusenkammer({ einfahrt = true } = {}) {
 	const wasser = new THREE.Mesh(wg, S.wasser()); wasser.renderOrder = 2; becken.add(wasser);
 	const steg = [], kante = [];
 	for (const s of [-1, 1]) {
-		steg.push(teil(kiste(s * 2.84 - 0.14, -0.35, -6.95, s * 2.84 + 0.14, 0.09, 6.95), { f: 0x59626c }));
-		for (let z = -6; z <= 6; z += 3) steg.push(teil(kiste(s * 2.72 - 0.05, -0.2, z - 0.2, s * 2.72 + 0.05, 0.14, z + 0.2), { f: 0xc9a21a })); // Fender
-		kante.push(teil(kiste(s * 2.7 - 0.012, 0.02, -6.9, s * 2.7 + 0.012, 0.07, 6.9), { f: CYAN }));
+		steg.push(teil(kiste(s * 2.84 - 0.14, -0.35, -6.95, s * 2.84 + 0.14, 0.09, 6.95), { f: 0x16171a }));
+		for (let z = -6; z <= 6; z += 3) steg.push(teil(kiste(s * 2.72 - 0.05, -0.2, z - 0.2, s * 2.72 + 0.05, 0.14, z + 0.2), { f: 0x0d0d0e })); // Fender
+		kante.push(teil(kiste(s * 2.7 - 0.012, 0.02, -6.9, s * 2.7 + 0.012, 0.035, 6.9), { f: new THREE.Color(0.9, 0.88, 0.84) }));
 	}
 	steg.push(teil(kiste(-2.99, -1.75, -6.99, 2.99, -1.6, 6.99), { f: 0x0c1114 })); // Beckenboden: kein Blick durchs Wasser in den Schacht
 	becken.add(netz(steg, S.metall(), false), netz(kante, S.neon(), false));
@@ -1100,7 +1112,7 @@ export function baueTunnel(laenge) {
 	const prof = [[-2.5, -1.5], [-2.5, 0.35], [-3, 0.35], [-3, 3.6]];
 	for (let i = 1; i < 10; i++) { const w = PI - i / 10 * PI; prof.push([0.5 + Math.cos(w) * 3.5, 3.6 + Math.sin(w) * 2.4]); }
 	prof.push([4, 3.6], [4, 0.7], [2.5, 0.7], [2.5, -1.5], [-2.5, -1.5]);
-	const fT = (x, y) => mixF(0xbcbab0, 0x66705e, weich(1.3, -0.3, y) * 0.85);
+	const fT = (x, y) => mixF(0x55534f, 0x2e2d2b, weich(1.3, -0.3, y) * 0.85); // Anthrazit (Stil der Halle)
 	for (let i = 0; i < prof.length - 1; i++) {
 		const [x0, y0] = prof[i], [x1, y1] = prof[i + 1];
 		huelle.push(teil(viereck([x0, y0, 0], [x1, y1, 0], [x1, y1, -L], [x0, y0, -L], [0.5 - (x0 + x1) / 2, 2.2 - (y0 + y1) / 2, 0]), { uv: 3, f: fT }));
@@ -1111,11 +1123,11 @@ export function baueTunnel(laenge) {
 	const wasser = new THREE.Mesh(wg, S.wasser()); wasser.renderOrder = 2; gruppe.add(wasser);
 	// Spanten alle 6 m (mit Rohrhaltern und Geländerpfosten) als Instanzen
 	const spantForm = einmal('g:spant', () => {
-		const t = [], grau = 0x77818b;
+		const t = [], grau = 0x151618;
 		t.push(teil(kiste(-3, 0.35, -0.16, -2.8, 3.6, 0.16), { f: grau }), teil(kiste(3.8, 0.7, -0.16, 4, 3.6, 0.16), { f: grau }));
 		for (let i = 0; i < 10; i++) { const w0 = PI - i / 10 * PI, w1 = PI - (i + 1) / 10 * PI; t.push(teil(stab([0.5 + Math.cos(w0) * 3.38, 3.6 + Math.sin(w0) * 2.28, 0], [0.5 + Math.cos(w1) * 3.38, 3.6 + Math.sin(w1) * 2.28, 0], 0.17, 0.17, 4), { f: grau })); }
-		for (const y of [2.32, 2.78]) t.push(teil(kiste(-2.82, y, -0.04, -2.55, y + 0.05, 0.04), { f: 0x4d555d }));
-		for (const z of [0, -2, -4]) t.push(teil(stab([2.62, 0.7, z], [2.62, 1.78, z], 0.024, 0.024, 6), { f: 0xc9a21a }));
+		for (const y of [2.32, 2.78]) t.push(teil(kiste(-2.82, y, -0.04, -2.55, y + 0.05, 0.04), { f: 0x1e1f21 }));
+		for (const z of [0, -2, -4]) t.push(teil(stab([2.62, 0.7, z], [2.62, 1.78, z], 0.024, 0.024, 6), { f: 0x2a2b2e }));
 		return mergeGeometries(t);
 	});
 	const nS = Math.floor(L / 6), spanten = new THREE.InstancedMesh(spantForm, S.tunnelMetall(), nS);
@@ -1125,14 +1137,14 @@ export function baueTunnel(laenge) {
 	const nD = Math.floor((L - 3) / 6) + 1, nL = Math.floor((L - 1.5) / 3) + 1, c = new THREE.Color();
 	const leuchten = new THREE.InstancedMesh(einmal('g:leuchte', () => faerbe(new THREE.BoxGeometry(1, 1, 1), 0xffffff)), S.neon(), nD + nL);
 	for (let k = 0; k < nD; k++) { leuchten.setMatrixAt(k, _m.makeScale(0.34, 0.07, 2.6).setPosition(0.5, 5.93, -3 - 6 * k)); leuchten.setColorAt(k, c.setRGB(1.6, 1.8, 2.0)); }
-	for (let k = 0; k < nL; k++) { leuchten.setMatrixAt(nD + k, _m.makeScale(0.05, 0.05, 1.8).setPosition(2.49, 0.71, -1.5 - 3 * k)); leuchten.setColorAt(nD + k, c.setRGB(0.2, 1.4, 1.8)); }
+	for (let k = 0; k < nL; k++) { leuchten.setMatrixAt(nD + k, _m.makeScale(0.05, 0.05, 1.8).setPosition(2.49, 0.71, -1.5 - 3 * k)); leuchten.setColorAt(nD + k, c.setRGB(1.3, 1.26, 1.18)); }
 	gruppe.add(leuchten);
 	// Rohre, Kabeltrasse, Geländerholme über die ganze Länge
 	const lang = [], laengs = (x, y, rad, farbe) => lang.push(teil(stamm(rad, rad, L, 8), { p: [x, y, -L / 2], r: [PI / 2, 0, 0], f: farbe }));
-	laengs(-2.68, 2.5, 0.13, 0x5d6973); laengs(-2.72, 2.92, 0.08, 0xa64a2a); laengs(-2.75, 3.12, 0.045, 0x8a8f94);
-	laengs(2.62, 1.78, 0.026, 0xc9a21a); laengs(2.62, 1.25, 0.02, 0xc9a21a);
-	lang.push(teil(kiste(3.9, 3.85, -L, 3.98, 4.4, 0), { f: 0x454c53 }));
-	[0x101112, 0xc8641e, 0x101112, 0x2a4a8a, 0x101112].forEach((farbe, i) => lang.push(teil(kiste(3.84, 3.9 + i * 0.1, -L, 3.9, 3.96 + i * 0.1, 0), { f: farbe })));
+	laengs(-2.68, 2.5, 0.13, 0x1c1d1f); laengs(-2.72, 2.92, 0.08, 0x2a2b2e); laengs(-2.75, 3.12, 0.045, 0x3a3c40);
+	laengs(2.62, 1.78, 0.026, 0x2a2b2e); laengs(2.62, 1.25, 0.02, 0x2a2b2e);
+	lang.push(teil(kiste(3.9, 3.85, -L, 3.98, 4.4, 0), { f: 0x141517 }));
+	[0x101112, 0x1e1f21, 0x101112, 0x232427, 0x101112].forEach((farbe, i) => lang.push(teil(kiste(3.84, 3.9 + i * 0.1, -L, 3.9, 3.96 + i * 0.1, 0), { f: farbe })));
 	gruppe.add(netz(lang, S.tunnelMetall(), false));
 	return { gruppe };
 }

@@ -4,8 +4,9 @@
 // Art-Kürzel: h Holzzaun · m Metall/Maschendraht · d Weidedraht · g Geländer · r Stützmauer · s Stadtmauer · l Leitplanke · e Hecke (nur Kollision)
 // Hindernis-Rückgabe von blockiert(): { zaun: true, top (Oberkante, absolut), art, seg } – top nutzt main.js zum Überspringen/Klettern.
 // Seit 08.12.2026 (Ole): Hecken (e) sind KEIN Hindernis mehr (strauchBei() meldet sie nur, Fahrzeuge verlieren dort etwas Tempo und es raschelt);
-// Holz-, Maschendraht- und Weidezäune (h, m, d) kippt ein Fahrzeug ab ca. 15 km/h um (faelleZaun(): nur die getroffenen Felder, nur lokal, mit kurzer
-// Kipp-Animation; beim Neuladen der Kachel steht der Zaun wieder). Mauern, Geländer und Leitplanken bleiben fest.
+// Holz-, Maschendraht- und Weidezäune (h, m, d) kippt ein Fahrzeug ab ca. 9 km/h um (faelleZaun(): nur die getroffenen Felder, mit kurzer
+// Kipp-Animation; seit 12.12.2026 auch bei den Mitspielern über welt_amt.faelleBei; beim Neuladen der Kachel steht der Zaun wieder).
+// Mauern, Geländer und Leitplanken bleiben fest.
 const UMFAHRBAR = new Set(['h', 'm', 'd']);
 import * as THREE from 'three';
 

@@ -27,7 +27,7 @@ export function kurve(pkt) {
 	};
 }
 // Gerade Stücke zwischen Stützpunkten
-function linie(pkt) {
+export function linie(pkt) {
 	return s => {
 		if (s <= pkt[0][0]) return pkt[0][1]; const n = pkt.length; if (s >= pkt[n - 1][0]) return pkt[n - 1][1];
 		let i = 0; while (s > pkt[i + 1][0]) i++;
@@ -38,7 +38,7 @@ function linie(pkt) {
 const sp = p => [-p[0], p[1], p[2]]; // an der Wagenmitte spiegeln
 
 // Sammelt Dreiecke (Ort, Normale, Farbe, auf Wunsch Bildkoordinaten) für ein Gitter = einen Zeichenaufruf.
-class Sammler {
+export class Sammler {
 	constructor() { this.p = []; this.n = []; this.c = []; this.uv = []; this.f = new THREE.Color(1, 1, 1); }
 	farbe(hex) { this.f.set(hex); return this; }
 	ecke(p, n) { this.p.push(p[0], p[1], p[2]); this.n.push(n[0], n[1], n[2]); this.c.push(this.f.r, this.f.g, this.f.b); }
@@ -95,9 +95,9 @@ class Sammler {
 // ---------- Rad: Reifen und Felge in einem Gitter (Achse = x, Außenseite = +x) ----------
 // fein = Nahmodell: runder, Reifenflanke mit Ring, polierter Felgenrand, schräge Speichenflanken, Radschrauben.
 // Sonst das sparsame Rad fürs Fernmodell (wenige Ecken, Speichen nur als Fläche).
-function baueRad(M, fein = true, felge = M.felge) {
+function baueRad(M, fein = true, felge = M.felge, ecken = 10) {
 	const S = new Sammler(), R = M.radR, b = M.reifenBreite ?? 0.225, F = felge; // felge: Standard = Serienfelge des Modells, fürs Tuning eine abgewandelte
-	const rf = F.zoll * 0.0127 + 0.006, N = fein ? 24 : 10;
+	const rf = F.zoll * 0.0127 + 0.006, N = fein ? 24 : ecken;
 	const pkt = (r, x, a) => [x, r * Math.cos(a), r * Math.sin(a)];
 	// Drehkörper aus einem Profil [[Radius, x], …]
 	const dreh = (profil, hex, innen = false) => {
@@ -164,7 +164,9 @@ function baueRad(M, fein = true, felge = M.felge) {
 }
 
 // ---------- Geometrie eines Modells berechnen (einmal je Modell, wird für gleiche Autos wiederverwendet) ----------
-function berechne(M) {
+// grob = sparsame Fassung für die geparkten Autos (welt_parkautos.js): gleiche Form, aber weniger Schnitte, gröbere Aufsätze,
+// keine Feinheiten – rund 2000 bis 2500 statt 7000 Dreiecke.
+function berechne(M, grob = false) {
 	const L = M.L, B = M.B;
 	const fO = kurve(M.oben), fU = kurve(M.unten), fS = kurve(M.schulter), fB = kurve(M.breite);
 	const Ra = M.radR + (M.radluft ?? 0.045), achsen = [M.vorn, M.vorn + M.radstand];
@@ -191,7 +193,8 @@ function berechne(M) {
 	// geraden Wagenmitte reichen 19 cm (spart je Auto einige hundert Dreiecke, ohne dass man es sieht).
 	let wichtig = [];
 	for (const k of [M.oben, M.unten, M.schulter, M.breite]) for (const p of k) wichtig.push(p[0]);
-	for (const a of achsen) { for (let i = 0; i <= 12; i++) wichtig.push(a - Ra * Math.cos(Math.PI * i / 12)); wichtig.push(a - Ra - 0.004, a + Ra + 0.004); }
+	const bogen = grob ? 6 : 12;
+	for (const a of achsen) { for (let i = 0; i <= bogen; i++) wichtig.push(a - Ra * Math.cos(Math.PI * i / bogen)); wichtig.push(a - Ra - 0.004, a + Ra + 0.004); }
 	wichtig.push(...M.frontscheibe, ...M.heckscheibe, ...M.band);
 	for (const f of M.fenster) for (const p of [...f.u, ...f.o]) wichtig.push(p[0]);
 	for (const p of M.saeulen || []) wichtig.push(p[0], p[1]);
@@ -200,8 +203,9 @@ function berechne(M) {
 	for (const s of wichtig) {
 		if (S.length) {
 			const a = S[S.length - 1], g = s - a; if (g < 0.0025) continue;
+			if (grob && g < 0.11 && s < L - 1e-6 && !achsen.some(q => Math.abs(Math.abs(s - q) - Ra) < 0.005)) continue; // grob: dichte Stützstellen auslassen (Kanten der Radausschnitte bleiben)
 			const mitte = a > 1.25 && s < L - 0.95;
-			const n = Math.ceil(g / (mitte ? 0.19 : 0.1) - 1e-6); for (let k = 1; k < n; k++) S.push(a + g * k / n);
+			const n = Math.ceil(g / (grob ? (mitte ? 0.55 : 0.24) : mitte ? 0.19 : 0.1) - 1e-6); for (let k = 1; k < n; k++) S.push(a + g * k / n);
 		}
 		S.push(s);
 	}
@@ -234,8 +238,8 @@ function berechne(M) {
 		for (let j = 0; j < K - 1; j++) {
 			let ziel = sam.lack;
 			if (j < 2) { // Unterboden dunkel; an Bug und Heck ist die Unterseite der Stoßstange lackiert
-				const ende = sm < 0.4 ? 1 : sm > L - 0.4 ? -1 : 0;
-				(ende ? sam.lack : sam.trim.farbe(FARBE.plastik)).platt(P[i][j], P[i + 1][j], P[i + 1][j + 1], P[i][j + 1], [0, -1, ende * 0.5], true); continue;
+				const ende = sm < 0.4 ? 1 : sm > L - 0.4 ? -1 : 0, j1 = grob ? 2 : j + 1; if (grob && j) continue; // grob: Unterboden in einem Stück
+				(ende ? sam.lack : sam.trim.farbe(FARBE.plastik)).platt(P[i][j], P[i + 1][j], P[i + 1][j1], P[i][j1], [0, -1, ende * 0.5], true); continue;
 			}
 			else if (j === 7 && zwischen(sm, M.band)) continue;                    // Seitenfenster-Band kommt unten extra
 			else if ((j >= 10 && zwischen(sm, M.frontscheibe)) || (j >= 11 && zwischen(sm, M.heckscheibe))) ziel = sam.glas;
@@ -286,9 +290,9 @@ function berechne(M) {
 		const f = fenster.find(q => sm > q.s0 && sm < q.s1);
 		const schwarz = (M.saeulen || []).some(q => zwischen(sm, q));
 		const rahmen = () => schwarz ? sam.trim.farbe(FARBE.glanz) : sam.lack;
-		if (!f || (f.o(sa) - f.u(sa) < 0.01 && f.o(sb) - f.u(sb) < 0.01)) { feld(rahmen(), sa, sb, 0, 1, 0, 1, 2); continue; }
+		if (!f || (f.o(sa) - f.u(sa) < 0.01 && f.o(sb) - f.u(sb) < 0.01)) { feld(rahmen(), sa, sb, 0, 1, 0, 1, grob ? 1 : 2); continue; }
 		const ua = f.u(sa), ub = f.u(sb), oa = Math.max(ua, f.o(sa)), ob = Math.max(ub, f.o(sb));
-		feld(rahmen(), sa, sb, 0, ua, 0, ub, 1); feld(sam.glas, sa, sb, ua, oa, ub, ob, 2); feld(rahmen(), sa, sb, oa, 1, ob, 1, 1);
+		feld(rahmen(), sa, sb, 0, ua, 0, ub, 1); feld(sam.glas, sa, sb, ua, oa, ub, ob, grob ? 1 : 2); feld(rahmen(), sa, sb, oa, 1, ob, 1, 1);
 		if (M.fensterChrom) leiste(sam.chrom.farbe(M.fensterChrom.farbe ?? FARBE.chrom), f, sa, sb, M.fensterChrom.rundum); // Zierleiste
 	}
 
@@ -335,11 +339,11 @@ function berechne(M) {
 		// Fläche aus Spalten auf die Hülle legen. teil = Zwischenschritte je Spaltenpaar, reihen = Schritte in der Höhe
 		fleck(mat, farbe, spalten, o = {}) {
 			const { versatz = 0.008, hinten = false, mitte = false } = o;
-			const reihen = o.reihen ?? Math.max(1, Math.ceil(Math.max(...spalten.map(c => c.y1 - c.y0)) / 0.045));
+			const reihen = grob ? Math.max(1, Math.ceil(Math.max(...spalten.map(c => c.y1 - c.y0)) / 0.16)) : o.reihen ?? Math.max(1, Math.ceil(Math.max(...spalten.map(c => c.y1 - c.y0)) / 0.045));
 			const roh = spalten.map(c => strahlVon(c, hinten)), sp2 = [];
 			roh.forEach((a, i) => {
 				sp2.push(a); const b = roh[i + 1]; if (!b) return;
-				const teil = o.teil ?? (a.dx !== b.dx ? 5 : Math.max(1, Math.ceil(Math.hypot(a.ox - b.ox, a.oz - b.oz) / 0.09)));
+				const teil = grob ? (a.dx !== b.dx ? 3 : Math.max(1, Math.ceil(Math.hypot(a.ox - b.ox, a.oz - b.oz) / 0.22))) : o.teil ?? (a.dx !== b.dx ? 5 : Math.max(1, Math.ceil(Math.hypot(a.ox - b.ox, a.oz - b.oz) / 0.09)));
 				for (let q = 1; q < teil; q++) { const t = q / teil, m = {}; for (const key in a) m[key] = a[key] + (b[key] - a[key]) * t; sp2.push(m); }
 			});
 			const gitter = sp2.map(c => { const r = []; for (let j = 0; j <= reihen; j++) r.push(treffer(c.ox, c.y0 + (c.y1 - c.y0) * j / reihen, c.oz, c.dx, c.dz, versatz)); return r; });
@@ -357,17 +361,19 @@ function berechne(M) {
 		},
 		// Runde Fläche (Nebelleuchte, Auspuff, Plakette): m = {x | s, y, r}
 		kreis(mat, farbe, m, o = {}) {
-			const n = o.n ?? 8, sp2 = [];
+			const n = grob ? 4 : o.n ?? 8, sp2 = [];
 			for (let i = 0; i <= n; i++) {
 				const w = Math.PI * i / n, v = -m.r * Math.cos(w), hh = m.r * Math.sin(w);
 				sp2.push(m.s !== undefined ? { s: m.s + v, y0: m.y - hh, y1: m.y + hh } : m.u !== undefined ? { u: m.u + v, y0: m.y - hh, y1: m.y + hh } : { x: m.x + v, y0: m.y - hh, y1: m.y + hh });
 			}
+			if (grob && m.r < 0.02) return; // winzige Punkte (Parksensoren) entfallen
 			k.fleck(mat, farbe, sp2, { ...o, reihen: o.reihen ?? 2, teil: 1 });
 		},
 		// Schmaler Streifen entlang einer Linie. punkte = [[s, y], …] (Seite) oder mit o.typ 'x' [[x, y], …] (vorn/hinten)
 		strich(mat, farbe, punkte, breit = 0.012, o = {}) {
 			// o.rechts = nur auf der rechten Wagenseite (z. B. Tankklappe); sonst links und – ohne o.mitte – gespiegelt
 			const { typ = 's', hinten = false, mitte = false, versatz = 0.004, rechts = false } = o, zielS = sam[mat].farbe(farbe), paare = [];
+			if (grob) { if (breit < 0.009) return; breit = Math.max(breit, 0.014); if (punkte.length > 4) punkte = punkte.filter((p, i) => i % 3 === 0 || i === punkte.length - 1); } // grob: Fugen breiter und mit weniger Stücken
 			punkte.forEach((p, i) => {
 				const a = punkte[Math.max(0, i - 1)], b = punkte[Math.min(punkte.length - 1, i + 1)];
 				let tx = b[0] - a[0], ty = b[1] - a[1]; const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
@@ -394,7 +400,7 @@ function berechne(M) {
 		// Radlauf-Verbreiterung (Kunststoff) um beide Radkästen, steht etwas vor
 		radlauf(farbe, breit = 0.07, raus = 0.012) {
 			for (const a of achsen) {
-				const sp2 = [], n = 14;
+				const sp2 = [], n = grob ? 7 : 14;
 				for (let i = 0; i <= n; i++) {
 					const w = Math.PI * i / n, c = -Math.cos(w), sn = Math.sin(w);
 					sp2.push([[a + (Ra - 0.004) * c, M.radR + (Ra - 0.004) * sn], [a + (Ra + breit) * c, M.radR + (Ra + breit) * sn], [a + (Ra + 0.035) * c, M.radR + (Ra + 0.035) * sn]]);
@@ -482,9 +488,18 @@ function berechne(M) {
 	// Radhäuser: dunkler Kasten zwischen den Rädern, damit man nicht durchs Auto sieht
 	sam = gem;
 	for (const a of achsen) k.kasten('trim', 0x0b0b0c, [(M.spur - 0.16) * 2, Ra + M.radR - 0.14, Ra * 2 - 0.04], [0, (Ra + M.radR + 0.1) / 2, a]);
+	if (grob) { // geparkte Autos: nur die gemeinsamen Teile, Räder einfach; Scheiben und Leuchten getrennt (bekommen eigene Farbe und eigenen Glanz)
+		const rest = new Sammler().dazu(gem.trim).dazu(nurFern.trim).dazu(gem.chrom).dazu(nurFern.chrom).dazu(gem.kz, 0xdcdcd6), radGrob = baueRad(M, false, M.felge, 8);
+		for (const a of achsen) for (const seite of [1, -1]) rest.dazu(radGrob, null, (x, y, z) => [seite * (x + M.spur), y + M.radR, Z(a) + seite * z], seite < 0);
+		zielGeo.dispose(); ziel.material.dispose();
+		return { lack: new Sammler().dazu(gem.lack).dazu(nurFern.lack), glas: gem.glas, rest, lichtV: gem.lichtV, lichtH: gem.lichtH };
+	}
 
 	// ---------- Ab hier nur noch das Nahmodell ----------
-	sam = nurNah;
+	// Einfacher Innenraum (von außen durch die Scheiben zu sehen): eigener Sammler-Satz, er kommt ganz ans Ende des Gitters „trim“.
+	// So lässt er sich fürs eigene Auto in der Ego-Sicht ausblenden (dort steht der feine Innenraum aus innenraum.js), ohne zusätzlichen Zeichenaufruf.
+	const einfachInnen = satz();
+	sam = einfachInnen;
 	// Innenraum: dunkle Platte auf Höhe der Fensterbrüstung, Armaturenbrett, Lenkrad, Lehnen mit Kopfstützen
 	const sI0 = M.frontscheibe[0] + 0.05, sI1 = M.innenEnde ?? M.heckscheibe[1] - 0.05, yI = Math.min(fS(sI0 + 0.3), fS((sI0 + sI1) / 2)) - 0.03;
 	k.kasten('trim', FARBE.innen, [fB((sI0 + sI1) / 2) * 2 - 0.2, 0.02, sI1 - sI0], [0, yI, (sI0 + sI1) / 2]);
@@ -496,11 +511,18 @@ function berechne(M) {
 		k.kasten('trim', 0x15161a, [0.42, 0.3, 0.07], [o.x, yI + 0.15, s], { spiegeln: false, rx: -0.12 });
 		k.kasten('trim', 0x15161a, [0.2, 0.13, 0.06], [o.x, yI + 0.36, s + 0.03], { spiegeln: false });
 	}
-	{ // Lenkrad (Fahrer sitzt links)
-		const rad = new THREE.TorusGeometry(0.17, 0.016, 4, 12); rad.rotateX(0.38); rad.translate(0.37, yI + 0.13, Z(M.sitzVorn - 0.42));
+	// Lenkrad (Fahrer sitzt links): Lage wie im feinen Innenraum (innenraum.js), damit die Hände der Figur in beiden Ansichten passen.
+	// s/y = Mitte des Kranzes, neig = Neigung der Lenkradebene (rad, oben vom Fahrer weg), r = Radius bis Kranzmitte
+	const sitzHuefte = M.sitzY ?? 0.5, yHaube = fO(M.frontscheibe[0]);
+	const lenkrad = { x: 0.37, s: M.sitzVorn - 0.4, y: THREE.MathUtils.clamp(sitzHuefte + 0.4, yHaube - 0.15, yHaube - 0.11), neig: 0.4, r: 0.18 };
+	// Augenhöhe für die Ego-Sicht: so hoch über dem Fuß der Frontscheibe, dass man über Lenkrad und Armaturenbrett die Motorhaube sieht, aber mit Kopffreiheit unter dem Dach
+	const augeY = Math.min(M.H - 0.15, Math.max(yHaube + 0.2, sitzHuefte + 0.6));
+	{
+		const rad = new THREE.TorusGeometry(lenkrad.r, 0.016, 4, 12); rad.rotateX(lenkrad.neig); rad.translate(lenkrad.x, lenkrad.y, Z(lenkrad.s));
 		sam.trim.farbe(0x0c0d0f).geo(rad);
-		k.kasten('trim', 0x0c0d0f, [0.3, 0.04, 0.03], [0.37, yI + 0.13, M.sitzVorn - 0.42], { spiegeln: false, rx: 0.38 });
+		k.kasten('trim', 0x0c0d0f, [0.3, 0.04, 0.03], [lenkrad.x, lenkrad.y, lenkrad.s], { spiegeln: false, rx: lenkrad.neig });
 	}
+	sam = nurNah;
 	// Außenspiegel: Gehäuse mit flacher Rückseite, Spiegelglas, Fuß an der Tür. spiegel.kappe = Farbe der Kappe (sonst Wagenfarbe)
 	if (M.spiegel) {
 		const s = M.spiegel.s, y = M.spiegel.y, x = fB(s) - 0.04, mx = x + 0.125, my = y + 0.022, mz = Z(s) - 0.012;
@@ -545,9 +567,13 @@ function berechne(M) {
 	// Kennzeichen (helle Tafel) und alle vier Räder (stehen still, das sieht man aus der Ferne nicht).
 	const rad = baueRad(M), geo = {}, fern = {}; let dreiecke = rad.dreiecke * 4;
 	for (const key of TEILE) {
-		const q = new Sammler().dazu(gem[key]).dazu(nurNah[key]);
+		const q = new Sammler().dazu(gem[key]).dazu(nurNah[key]), ohne = q.dreiecke;
+		q.dazu(einfachInnen[key]);
 		if (q.dreiecke) { geo[key] = q.fertig(); dreiecke += q.dreiecke; }
+		if (key === 'trim') geo.trim.userData.ohneInnen = ohne * 3; // so viele Ecken ohne den einfachen Innenraum (Ego-Sicht)
 	}
+	// Maße und Formfunktionen für den feinen Innenraum (innenraum.js baut ihn erst, wenn jemand in der Ego-Sicht im Auto sitzt)
+	const form = { ring, fO, fS, fB, fU, Z, schnitte: S, lenkrad, augeY, sI0, sI1 };
 	const fLack = new Sammler().dazu(gem.lack).dazu(nurFern.lack);
 	const rest = new Sammler().dazu(gem.trim).dazu(nurFern.trim).dazu(gem.chrom).dazu(nurFern.chrom).dazu(gem.glas, 0x0b1015).dazu(gem.kz, 0xdcdcd6);
 	rest.uv.length = 0;
@@ -557,7 +583,7 @@ function berechne(M) {
 	let dreieckeFern = fLack.dreiecke + rest.dreiecke;
 	for (const key of ['lichtV', 'lichtH']) if (gem[key].dreiecke) { fern[key] = nurNah[key].dreiecke ? gem[key].fertig() : geo[key]; dreieckeFern += gem[key].dreiecke; }
 	zielGeo.dispose(); ziel.material.dispose();
-	return { geo, fern, rad: rad.fertig(), sitze, dreiecke, dreieckeFern, zVorn: Z(achsen[0]), zHinten: Z(achsen[1]), fO, fU };
+	return { geo, fern, rad: rad.fertig(), sitze, dreiecke, dreieckeFern, zVorn: Z(achsen[0]), zHinten: Z(achsen[1]), fO, fU, form };
 }
 
 // ---------- Materialien ----------
@@ -595,6 +621,34 @@ export function setzeSpiegelung(hell) {
 	if (Math.abs(hell - hellAlt) < 0.02) return; hellAlt = hell;
 	for (const m of alleMaterialien) m.envMapIntensity = SPIEGELUNG * m.userData.spiegel * hell;
 }
+
+// Sparsames Gitter eines Modells für die geparkten Autos (welt_parkautos.js): ein Gitter, ein Zeichenaufruf. Auf die Länge laenge und
+// die Breite breite gestreckt. Attribut aLack: 1 = Lack (nimmt die Farbe des einzelnen Autos an), -1 = Scheibe, 0 = alles andere.
+export function parkGitter(M, laenge = M.L, breite = M.B) {
+	const G = berechne(M, true), p = [], n = [], c = [], l = [], f = new THREE.Color();
+	const dazu = (q, lack, hex = null) => {
+		if (hex !== null) f.set(hex);
+		for (let i = 0; i < q.p.length; i += 3) {
+			p.push(q.p[i] * breite / M.B, q.p[i + 1], q.p[i + 2] * laenge / M.L); n.push(q.n[i], q.n[i + 1], q.n[i + 2]); l.push(lack);
+			if (hex !== null) c.push(f.r, f.g, f.b); else c.push(q.c[i], q.c[i + 1], q.c[i + 2]);
+		}
+	};
+	dazu(G.lack, 1, 0xffffff); dazu(G.rest, 0); dazu(G.glas, -1, 0x10161b); dazu(G.lichtV, 0, 0xe4e6e2); dazu(G.lichtH, 0, 0x8e1512);
+	const g = new THREE.BufferGeometry();
+	g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
+	g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.setAttribute('aLack', new THREE.Float32BufferAttribute(l, 1));
+	g.computeBoundingSphere();
+	return g;
+}
+// Umgebungsbild und Nacht-Abdunklung auch für fremde Materialien (geparkte Autos): staerke wie userData.spiegel der Auto-Materialien
+export function spiegelMaterial(m, staerke = 0.8) {
+	m.envMap = umgebungsbild(); m.userData.spiegel = staerke; alleMaterialien.add(m);
+	m.envMapIntensity = SPIEGELUNG * staerke * (hellAlt < 0 ? 1 : hellAlt);
+	return m;
+}
+
+// Helligkeit der Szene 0 … 1 (wie für die Spiegelung, siehe setzeSpiegelung); vor dem ersten Aufruf 1
+export const szeneHell = () => hellAlt < 0 ? 1 : hellAlt;
 
 const lager = new Map();
 export const MODELL_INFO = new Map(); // Name → Dreiecke (für Prüfungen)
@@ -654,8 +708,8 @@ export function baueKarosserie(M, o) {
 	const licht = { vorn: [weiss], hinten: [rot], ort: new THREE.Vector3(0, 0.7, v + 0.15), ziel: new THREE.Vector3(0, -0.6, v + 22) };
 	gruppe.add(baueSchatten(M.B + 1.0, M.L + 1.0));
 	return { gruppe, raeder, vorderraeder, radstand: M.radstand, laenge: M.L, breite: M.B, zVorn: G.zVorn, zHinten: G.zHinten, sitze: G.sitze.map(s => ({ ...s })),
-		sitzY: M.sitzY ?? 0.5, spur: M.spur, radR: M.radR, licht, dreiecke: G.dreiecke, dreieckeFern: G.dreieckeFern, hoehe: M.H, dreituerer: M.tueren === 3, stufen,
-		intern: { M, fO: G.fO, fU: G.fU, lack, kz: o.kzMaterial, aufbau, radNetze, radSerie: G.rad, radSchluessel: '', radGeo: null, glasMat: null, fluegel: null, fluegelForm: 0, auspuff: null, auspuffForm: 0, neon: null } };
+		sitzY: M.sitzY ?? 0.5, egoAugeY: G.form.augeY, spur: M.spur, radR: M.radR, licht, dreiecke: G.dreiecke, dreieckeFern: G.dreieckeFern, hoehe: M.H, dreituerer: M.tueren === 3, stufen,
+		intern: { M, fO: G.fO, fU: G.fU, form: G.form, innen: null, lack, kz: o.kzMaterial, aufbau, radNetze, radSerie: G.rad, radSchluessel: '', radGeo: null, glasMat: null, fluegel: null, fluegelForm: 0, auspuff: null, auspuffForm: 0, neon: null } };
 }
 
 // ---------- Tuning: ein gebautes Auto umbauen ----------

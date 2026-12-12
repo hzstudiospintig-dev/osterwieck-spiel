@@ -154,7 +154,9 @@ export class Wald {
 		ziel = ziel || { x: mt.liege.x + qx, y: T.hoehe(mt.liege.x + qx, mt.liege.z + qz), z: mt.liege.z + qz };
 		ich.pos.set(ziel.x, ziel.y, ziel.z); ich.vy = 0; ich.amBoden = true;
 		T.api.kam.ego = m.egoVorher;
-		if (this.jt > 0) this.legeAb(); // Joint kommt auf den Stein am Feuer
+		this.tasteZieh = this.tasteZiel = false; // gehaltene Tasten nicht in die nächste Runde mitnehmen
+		if (this.jt === 3) this.jt = 0;           // halb gedreht: verworfen
+		else if (this.jt > 0) this.legeAb(); // Joint kommt auf den Stein am Feuer
 		mt.h.setzeBelastung?.(0);
 	}
 	legeAb() {
@@ -278,7 +280,9 @@ export class Wald {
 	// ---------- jedes Bild ----------
 	update(dt, jetzt, nah) {
 		const T = this.T, ich = T.api.ich, t = T.zeit;
-		if (!nah) return;
+		if (!nah) { this.high = Math.max(0, this.high - dt / 140); const c = T.api.renderer.domElement; if (c.style.filter) c.style.filter = ''; return; } // weit weg: Farbfilter aus, Wirkung klingt weiter ab
+		// zwei in derselben Hängematte (gleichzeitig E): die kleinere Kennung bleibt
+		if (T.modus?.von === this) for (const s of T.api.andere.values()) { const tw = T.twVon(s); if (tw?.hm === T.modus.i && s.id < ich.id) { T.api.kurzTipp('Die Hängematte ist schon belegt.'); T.beende(); break; } }
 		this.feuer.update(t, dt, 1);
 		for (const k of this.ketten) k.update(t);
 		this.rauch.update(dt);

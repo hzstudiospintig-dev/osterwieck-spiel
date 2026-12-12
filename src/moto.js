@@ -9,6 +9,7 @@ import { Auto, FUHRPARK, kennzeichen, LICHT_AUS, profilKoerper } from './autos.j
 import { baueSchatten } from './figur.js';
 import { strauchTon } from './ton.js'; // Ton: Rascheln im Busch
 import { DETAIL_WEITE } from './fahrzeuge/karosserie.js';
+import { gleite } from './fahrzeuge/wand.js';
 import { setzeUntergrund, senkrecht, feder, rauheit } from './fahrzeuge/untergrund.js';
 
 export const MOTO_ART0 = FUHRPARK.length + 1;
@@ -437,12 +438,12 @@ export class Moto extends Auto {
 			wh = 0; whv = 0; u *= 0.2; r = 0; this.gasT = this.gasM = 0; this._amFlug = false;
 		}
 		this.schlupfV = 0; this.schlupfH = schlupf;
-		const neuRichtung = psi, sin = Math.sin(psi), cos = Math.cos(psi), tempo = Math.hypot(u, v);
+		let neuRichtung = psi, sin = Math.sin(psi), cos = Math.cos(psi); const tempo = Math.hypot(u, v);
 		const stoss = () => { this._u = u * -0.18; this.quer = v * -0.18; this.gier = 0; this.wh = wh; this.whv = whv; this.uebernimm(); };
 
 		// Boden unter den zwei Rädern an der neuen Stelle abtasten (sichtbarer Boden + Belag)
 		const hoehe = zLokal => welt.boden(nx + sin * zLokal, nz + cos * zLokal, this.pos.y, 60);
-		const vo = hoehe(m.zVorn), hi = hoehe(m.zHinten);
+		let vo = hoehe(m.zVorn), hi = hoehe(m.zHinten);
 		if (!vo || !hi) { this.tempo = 0; this.uebernimm(); return; } // Kachel fehlt: anhalten
 		setzeUntergrund(this, vo.b, vo.b, hi.b, hi.b);
 		// Kanten: Abweichung des Bodens vor dem Rad von der geraden Fortsetzung (Hang zählt nicht). Bis 22 cm rollt man darüber,
@@ -450,20 +451,38 @@ export class Moto extends Auto {
 		let stufe = 0;
 		if (!luft && Math.abs(u) > 0.3) {
 			const gm = welt.boden(nx, nz, this.pos.y, 60), vw = u >= 0 ? 1 : -1, nd = m.laenge / 2 + 0.2, hang = (vo.y - hi.y) / m.radstand;
-			const nase = welt.boden(nx + sin * vw * nd, nz + cos * vw * nd, this.pos.y, 60);
+			// steht vor der Nase eine Wand (Haus, Mauer)? Dann regelt das der Wandkontakt unten (schleifen statt Stoß), nicht die Stufe
+			const nwx = nx + sin * vw * nd, nwz = nz + cos * vw * nd, nwand = welt.blockiert?.(nwx, nwz, 0.05);
+			const nase = nwand && !nwand[2]?.laterne ? null : welt.boden(nwx, nwz, this.pos.y, 60);
 			const vorhersage = vw > 0 ? vo.y + hang * (nd - m.zVorn) : hi.y - hang * (nd + m.zHinten);
 			stufe = Math.max(vw > 0 ? vo.y - (2 * gm.y - hi.y) : hi.y - (2 * gm.y - vo.y), nase ? nase.y - vorhersage : 0);
-			if (stufe > 0.8 || Math.max(vo.y, hi.y) - this.pos.y > 1.4) { stoss(); return; }
+			const wandVorn = () => { if (!welt.blockiert) return false; const hb = m.laenge / 2 - 0.5; for (const zl of [hb, 0, -hb]) { const b = welt.blockiert(nx + sin * zl, nz + cos * zl, 0.6); if (b && !b[2]?.laterne && !b.umfahrbar) return true; } return false; }; // Wand: regelt der Wandkontakt (schleifen)
+			if ((stufe > 0.8 || Math.max(vo.y, hi.y) - this.pos.y > 1.4) && !wandVorn()) { stoss(); return; }
 		}
 		if (welt.blockiert) { // Hauswand oder Baum im Weg
 			const halb = m.laenge / 2 - 0.5;
+			let wand = null;
 			for (const zl of [halb, 0, -halb]) {
 				const b = welt.blockiert(nx + sin * zl, nz + cos * zl, 0.6);
 				if (!b) continue;
-				if (b[2]?.laterne && welt.faelleLaterne) { welt.faelleLaterne(b, sin, cos); u *= 0.85; v *= 0.85; continue; }
-				// Zaun (Holz, Maschendraht, Weide) umfahren: ab ca. 15 km/h kippt das getroffene Feld, das Fahrzeug verliert etwas Tempo (Ole 08.12.2026)
-				if (b.umfahrbar && Math.abs(u) > 4.2 && welt.faelleZaun) { const rv = u >= 0 ? 1 : -1; if (welt.faelleZaun(b, nx + sin * zl, nz + cos * zl, sin * rv, cos * rv)) { u *= 0.85; v *= 0.85; continue; } }
-				stoss(); return;
+				// Laterne: fällt um, das Fahrzeug verliert nur etwas Tempo (Ole 05.12.)
+				if (b[2]?.laterne && welt.faelleLaterne) { welt.faelleLaterne(b, sin, cos); u *= 0.88; v *= 0.88; continue; }
+				// Zaun (Holz, Maschendraht, Weide) umfahren: ab ca. 9 km/h kippt das Feld weg, kostet nur wenig Tempo (Ole 08.12., 12.12.: Rennen)
+				if (b.umfahrbar && Math.hypot(u, v) > 2.5 && welt.faelleZaun) { const rv = u >= 0 ? 1 : -1; if (welt.faelleZaun(b, nx + sin * zl, nz + cos * zl, sin * rv, cos * rv)) { u *= 0.93; v *= 0.93; continue; } }
+				if (!wand) wand = [nx + sin * zl, nz + cos * zl];
+			}
+			// Wand, Mauer, Baum (12.12.2026): schleifen statt zurückfedern, Stärke nach Aufprallwinkel (fahrzeuge/wand.js)
+			if (wand) {
+				const fest = (x, z) => { const b = welt.blockiert(x, z, 0.25); return !!b && !b[2]?.laterne; };
+				const trifft = (x, z, p) => { const sp = Math.sin(p), cp = Math.cos(p); for (const zl of [halb, 0, -halb]) { const b = welt.blockiert(x + sp * zl, z + cp * zl, 0.6); if (b && !b[2]?.laterne && !(b.umfahrbar && b.seg?.um)) return true; } return false; };
+				const g = gleite({ dt, px: this.pos.x, pz: this.pos.z, nx, nz, psi: neuRichtung, psiAlt: this.richtung, u, v, kontakt: wand, fest, trifft });
+				if (!g) { stoss(); return; }
+				nx = g.x; nz = g.z; u = g.u; v = g.v; neuRichtung = g.psi; sin = Math.sin(g.psi); cos = Math.cos(g.psi);
+				{ const a1 = hoehe(m.zVorn), a2 = hoehe(m.zHinten); if (a1 && a2) { vo = a1; hi = a2; } } // Boden an der neuen Stelle
+				stufe = 0; // die Wand war keine Bordsteinkante
+				if (Math.max(vo.y, hi.y) - this.pos.y > 1.4) { stoss(); return; }
+				r *= 1 - 0.85 * g.k; v *= 0.5; // Motorrad: kein Querrutschen nach dem Streifen
+				if (g.k > 0.45 && g.tempo > 5) this.ereignis = { art: 'wand', staerke: Math.min(1, g.k * g.tempo / 14) };
 			}
 			// Büsche und Hecken sind weich: durchfahrbar, beim Eintritt etwas langsamer, dabei raschelt es (kein Hindernis mehr)
 			if (welt.strauchBei) {

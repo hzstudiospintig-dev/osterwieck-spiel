@@ -19,6 +19,7 @@ import { starteKarte } from './karte.js';              // Karte (M)
 import { starteBedienung } from './bedienung.js';      // Schnellmenü + Funktionstabelle
 import { pflegeTon } from './ton.js'; // Ton
 import { starteEinstellungen, ladeWerte } from './einstellungen.js'; // Einstellungen: Qualität, Sichtweite, Schatten, Bewuchs, Bildrate, Hilfe, Ton, Kamera
+import { Waffen } from './waffen.js'; // Waffenrad (Q halten) und Paintball überall (12.12.2026)
 import { starteTalwiese, ladeTalwieseDaten } from './talwiese/talwiese.js'; // Talwiese: Sitzecke, Boot, Hängematten, Schleuse, Untergrund-Halle
 
 const el = id => document.getElementById(id);
@@ -128,7 +129,7 @@ let wackel = 0;                     // Kamerawackeln nach einem Zusammenstoß (M
 // imAuto = Kennung des Fahrzeugs, in dem ich sitze (-1 = zu Fuß) · sitz = mein Platz darin (0 = Fahrer/Pilot)
 // bank = Sitzen auf einer Bank (null = nicht), siehe „Hinsetzen“
 const ich = { id: 'gastgeber', name: 'Spieler', look: null, figur: null, pos: new V3(), blick: 0, tempo: 0, vy: 0, imAuto: -1, sitz: -1, start: new V3(), amBoden: true, bank: null };
-let talwiese = null;                // Talwiese am Teich (src/talwiese/): übernimmt Boot, Hängematte, Waffen, Hoverbike, Fahrten
+let talwiese = null, waffen = null;                // Talwiese am Teich (src/talwiese/): übernimmt Boot, Hängematte, Waffen, Hoverbike, Fahrten
 let sitzplaetze = null;             // Funktion der Welt: Sitzplätze im Umkreis (nur die Welt aus Amtsdaten hat welche)
 const andere = new Map();           // Kennung → Mitspieler
 let starts = [];                    // freie Startplätze (nur beim Gastgeber)
@@ -225,6 +226,9 @@ const schnell = starteBedienung({ geraet, eintraege: () => {
 		{ text: () => 'Zurück zum Start', tasten: { pc: 'R', pad: 'Ansicht 1 s' }, grund: () => zuFuss ? '' : 'nur zu Fuß', beiGrund: () => kurzTipp('Zurück zum Start geht nur zu Fuß.'), tue: () => setzeAuf(ich.start) },
 		{ text: () => 'Springen / Klettern', tasten: { pc: 'Leertaste', pad: 'A' }, grund: () => zuFuss ? '' : 'nur zu Fuß', beiGrund: () => kurzTipp('Springen geht nur zu Fuß.'), tue: () => springe() },
 		{ text: () => 'Einstellungen', tue: () => einst.oeffne() }, // Einstellungen
+		{ text: () => 'Tastenleiste ' + (einst.werte.hilfe === 'aus' ? 'zeigen' : 'ausblenden'), tue: () => einst.setze('hilfe', einst.werte.hilfe === 'aus' ? 'an' : 'aus') }, // 12.12.: auch in den Einstellungen
+		{ text: () => 'Zum Startbildschirm', tue: () => location.reload() }, // verlässt die Runde (Mitspieler sehen einen weniger)
+		{ text: () => 'Spiel beenden', tue: () => spielBeenden() },
 		{ text: () => 'Einladungslink', grund: () => el('raum').querySelector('button') ? '' : 'kein Mehrspieler', beiGrund: () => kurzTipp('Kein Mehrspieler-Code vorhanden.'), tue: () => el('raum').querySelector('button')?.click() },
 	];
 } });
@@ -301,6 +305,59 @@ const steuer = () => (auswahl.offen || karte.offen || schnell.offen || einst.off
 let stickZeit = 0;                  // letzter Schritt im Fahrzeug-Menü per Stick (ms)
 let padRennen = false;              // Sprint per L3 aktiv
 let padLang = false;                // „Ansicht lange gehalten“ ist für diesen Druck schon ausgelöst
+// Startbildschirm mit dem Controller (Ole 12.12.2026: alles ohne Maus/Tastatur): Steuerkreuz/linker Stick springt zum nächsten Knopf
+// in die Richtung (Reiter, Auswahlfelder, Spiel eröffnen, Einstellungen, Beenden), A drückt ihn, LB/RB wechselt den Reiter,
+// rechter Stick dreht die Figur, Menü/Options öffnet die Einstellungen. Der Name bleibt (ohne Tastatur) der zuletzt benutzte bzw. „Spieler“.
+let menueFokus = null, startMenue = null;
+const menueKnoepfe = () => [...el('menue').querySelectorAll('button')].filter(b => b.offsetParent && !b.disabled && (b.id !== 'beitreten' || el('code').value.trim().length === 5)); // Beitreten nur mit Code (Einladungslink)
+function setzeMenueFokus(b) {
+	menueFokus?.classList.remove('padFokus'); menueFokus = b;
+	if (b) { b.classList.add('padFokus'); b.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }
+}
+function menueSchritt(dx, dy) {
+	const k = menueKnoepfe(); if (!k.length) return;
+	if (!menueFokus || !k.includes(menueFokus)) { setzeMenueFokus(el('eroeffnen')?.offsetParent ? el('eroeffnen') : k[0]); return; }
+	const a = menueFokus.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+	let best = null, bs = Infinity;
+	for (const b of k) {
+		if (b === menueFokus) continue;
+		const r = b.getBoundingClientRect(), ddx = r.left + r.width / 2 - ax, ddy = r.top + r.height / 2 - ay;
+		const vor = dx ? ddx * dx : ddy * dy; if (vor <= 4) continue;           // nur Knöpfe in Richtung
+		const s = vor + (dx ? Math.abs(ddy) : Math.abs(ddx)) * 2.5;              // bevorzugt gerade Linie
+		if (s < bs) { bs = s; best = b; }
+	}
+	if (best) setzeMenueFokus(best);
+}
+function bedieneStartMitPad(dt, jetzt) {
+	const sx = Math.abs(pad.lx) > 0.6 ? Math.sign(pad.lx) : 0, sy = Math.abs(pad.ly) > 0.6 ? Math.sign(pad.ly) : 0;
+	if ((sx || sy) && jetzt - stickZeit > 220) { stickZeit = jetzt; menueSchritt(sy ? 0 : sx, sy); } else if (!sx && !sy) stickZeit = 0;
+	if (pad.gedrueckt(KNOPF.LINKS)) menueSchritt(-1, 0);
+	if (pad.gedrueckt(KNOPF.RECHTS)) menueSchritt(1, 0);
+	if (pad.gedrueckt(KNOPF.HOCH)) menueSchritt(0, -1);
+	if (pad.gedrueckt(KNOPF.RUNTER)) menueSchritt(0, 1);
+	if (!menueFokus && (pad.gedrueckt(KNOPF.A) || pad.gedrueckt(KNOPF.B))) { menueSchritt(0, 0); return; }
+	if (pad.gedrueckt(KNOPF.A) && menueFokus) { const b = menueFokus; b.click(); requestAnimationFrame(() => { if (!b.isConnected || !b.offsetParent) setzeMenueFokus(null); }); }
+	if (pad.gedrueckt(KNOPF.LB) || pad.gedrueckt(KNOPF.RB)) { // Reiter wechseln
+		const reiter = [...el('menue').querySelectorAll('[role="tab"], .mReiter button, .mTabs button')].filter(b => b.offsetParent);
+		if (reiter.length) { const i = reiter.findIndex(b => b.classList.contains('an') || b.getAttribute('aria-selected') === 'true'); const n = reiter[(Math.max(0, i) + (pad.gedrueckt(KNOPF.RB) ? 1 : -1) + reiter.length) % reiter.length]; n.click(); }
+	}
+	if (pad.rx) startMenue?.drehe?.(-pad.rx * dt * 3);
+}
+// Spiel beenden (Startbildschirm und Schnellmenü): Vollbild verlassen, Fenster schließen. Ein normaler Browser-Tab lässt sich
+// von der Seite aus nicht schließen (nur App-Fenster/Lesezeichen-App) – dann bleibt ein schwarzer Schirm „Spiel beendet“, A startet neu.
+let beendetSchirm = null;
+function spielBeenden() {
+	try { if (document.fullscreenElement) document.exitFullscreen?.(); } catch { /* egal */ }
+	try { window.close(); } catch { /* geht nicht überall */ }
+	setTimeout(() => {
+		if (beendetSchirm) return;
+		beendetSchirm = document.createElement('div'); beendetSchirm.id = 'beendet';
+		beendetSchirm.innerHTML = '<div><b>Spiel beendet</b><p>Der Browser lässt das Schließen des Tabs von hier aus nicht zu.<br>Du kannst den Tab jetzt schließen oder den Fernseher ausmachen.</p><button type="button">Neu starten (A)</button></div>';
+		beendetSchirm.querySelector('button').addEventListener('click', () => location.reload());
+		document.body.appendChild(beendetSchirm); zustand = 'beendet';
+	}, 250);
+}
+el('beendenStart')?.addEventListener('click', spielBeenden);
 function bedieneController(dt, jetzt) {
 	pad.lies(jetzt);
 	// Einstellungen: auch im Startbildschirm per Menü/Options öffnen; offen: Steuerkreuz/linker Stick wählt Zeile und Wert, A nächster Wert, B oder Menü zu
@@ -316,6 +373,8 @@ function bedieneController(dt, jetzt) {
 		return;
 	}
 	if (pad.verbunden && zustand === 'menue' && pad.gedrueckt(KNOPF.MENUE)) { einst.oeffne(); return; }
+	if (pad.verbunden && zustand === 'menue' && !el('menue').hidden) { bedieneStartMitPad(dt, jetzt); return; }
+	if (pad.verbunden && beendetSchirm) { if (pad.gedrueckt(KNOPF.A)) location.reload(); return; }
 	if (!pad.verbunden || zustand !== 'spiel') return;
 	// Fahrzeug-Menü: Steuerkreuz runter öffnet. Offen: Steuerkreuz/linker Stick wählt, A holt, X schaltet „direkt einsteigen“, B schließt.
 	// Tuning-Menü: Steuerkreuz/linker Stick hoch/runter = Zeile, links/rechts = Wert, A oder B = fertig; rechter Stick dreht weiter die Kamera
@@ -416,7 +475,7 @@ async function ladeSchluessel() {
 	return text;
 }
 
-starteMenue({
+startMenue = starteMenue({
 	// „Spiel eröffnen“: dieser Spieler ist Gastgeber.
 	async beiEroeffnen(profil) {
 		ich.name = profil.name; ich.look = profil.look; ich.id = 'gastgeber';
@@ -470,6 +529,9 @@ const grund = {
 	},
 	blockiert(x, z, r) { return welt.blockiert ? welt.blockiert(x, z, r) : null; },
 	faelleLaterne(s, sin, cos) { welt.faelleLaterne?.(s, sin, cos); },   // Laterne umfahren (welt_amt.js)
+	// 12.12.2026: fehlte bisher, deshalb kippten Zäune im Spiel nie (autos.js/moto.js prüfen welt.faelleZaun bzw. welt.strauchBei)
+	faelleZaun(b, x, z, sin, cos) { return welt.faelleZaun ? welt.faelleZaun(b, x, z, sin, cos) : 0; },
+	strauchBei(x, z) { return welt.strauchBei ? welt.strauchBei(x, z) : false; },
 };
 // Ohne Gastgeber (allein gestartet oder Verbindung weg) entscheidet jeder selbst über Sitzplätze.
 const allein = () => netz.istGastgeber || !netz.aktiv || getrennt;
@@ -502,6 +564,13 @@ async function starteWelt() {
 			if (talwiese && sitzplaetze) { const weltSitze = sitzplaetze; sitzplaetze = (x, z, r) => { const a = weltSitze(x, z, r), b = talwiese.sitze(x, z, r); return b.length ? [...a, ...b].sort((p, q) => p.abstand - q.abstand) : a; }; }
 		} catch (e) { console.warn('Talwiese nicht geladen:', e); talwiese = null; }
 	}
+	try { // Waffenrad und Paintball überall (src/waffen.js)
+		waffen = new Waffen({ scene, camera, renderer, welt, ich, andere, pad, touch, kurzTipp, zustand: () => zustand, ton: talwiese?.ton,
+			frei: () => !talwiese?.lenkt() && !ich.bank && !klettert,
+			extraZiele: () => { const h = talwiese?.unterwelt?.halle; return h && camera.position.y < -4 ? [...(h.paintball || []), ...(h.ziele || [])].filter(o => o?.isObject3D) : []; },
+			extraBoden: p => p.y < -4 ? (talwiese?.unterwelt?.boden(p.x, p.z, p.y + 0.6)?.y ?? null) : undefined });
+		if (talwiese) talwiese.api.waffen = waffen;
+	} catch (e) { console.warn('Waffen nicht geladen:', e); waffen = null; }
 	for (let i = 0; i <= HELI_ART; i++) if (!FUHRPARK[i]?.entfallen) baueFahrzeug(i, i); // die festen Fahrzeuge: Kennung = Art (entfallene Autos, z. B. der rote Golf, bleiben weg; ihre Kennung bleibt frei)
 	platz = new Landeplatz(scene); platz.update(performance.now(), welt);
 	if (!GOOGLE) garage = new Garage(welt.sonder?.daten); // Tuning-Stelle in der Halle am Autohaus (Lage aus sonderbauten.json)
@@ -603,6 +672,7 @@ function setzeMichAb() {
 
 function setzeAuf(p) {
 	if (talwiese?.lenkt()) talwiese.beende(true); // Talwiese: aus Boot/Hängematte usw. heraus
+	klettert = null; stolper = null; // kein Weiterklettern nach dem Versetzen
 	ich.bank = null; // wer saß, steht sofort
 	const g = grund.boden(p.x, p.z, 0, 3000);
 	ich.pos.set(p.x, g ? g.y : p.y, p.z); ich.vy = 0;
@@ -835,7 +905,7 @@ function sitze(dt) {
 // Taste E / Knopf: einsteigen (freier Platz: Fahrersitz zuerst, sonst Mitfahrer) oder aussteigen.
 // Ohne Fahrzeug in Reichweite: auf den nächsten freien Sitzplatz setzen; wer sitzt, steht auf.
 function einAus() {
-	if (zustand !== 'spiel') return;
+	if (zustand !== 'spiel' || klettert) return;
 	if (talwiese?.lenkt()) { talwiese.einAus(); return; } // Talwiese: aussteigen, aufstehen, Waffe ablegen …
 	if (ich.bank) { steheAuf(); return; }
 	if (ich.imAuto < 0) {
@@ -915,6 +985,7 @@ function setzeFigur(figur, a, s) {
 function pflegeMotoEreignis(a) {
 	const e = a.ereignis; a.ereignis = null;
 	if (e.art === 'landung') { wackel = Math.min(0.3, wackel + 0.12 * e.staerke); rumms(0.25 + 0.4 * e.staerke); return; }
+	if (e.art === 'wand') { wackel = Math.min(0.3, wackel + 0.1 * e.staerke); rumms(0.15 + 0.45 * e.staerke); return; } // steil an die Wand (fahrzeuge/wand.js)
 	const s = Math.sin(a.richtung), c = Math.cos(a.richtung), v = Math.min(8, Math.max(2.5, e.staerke));
 	steigeAus(false);
 	stolper = { t: STOLPER_ZEIT * 1.4, vx: s * v * 0.6, vz: c * v * 0.6 };
@@ -1192,6 +1263,9 @@ const EGO = {
 	glaetten: 9,      // 1/s: Tiefpass der Höhe über dem Fahrzeug (größer = starrer); Motorrad × 1,4
 	hoch: 0.55,       // rad: so weit nach oben schauen im Fahrzeug (Dach)
 	nah: 0.1, nahFuss: 0.15, fov: 68, fovFuss: 60,
+	fovAuto: 70,      // Auto: etwas weiter, damit Lenkrad, Instrumente und beide A-Säulen im Bild sind
+	autoVor: -0.04,   // m: Auge im Auto knapp vor der Hüfte (vorher 0,1: zu dicht an der Frontscheibe, das Lenkrad lag unter dem Bild)
+	autoSenk: 0.1,    // rad: Grundblick im Auto leicht nach unten (Straße vor der Haube, Instrumente am unteren Bildrand)
 	entspannt: 0.1,   // m (bei 1,80 m): die Figur sitzt im Auto etwas zurückgelehnt, das Auge liegt tiefer als bei starr aufrechter Haltung
 	motoVor: -0.12, motoRunter: 0.2, // Motorrad: Auge etwas hinter und unter dem Kopfmittelpunkt (Kinn auf dem Tank), damit Lenker und Hände ins Bild kommen
 	decke: 0.13,      // m Abstand der Augen zum Dach (Kopffreiheit)
@@ -1207,15 +1281,15 @@ function objektiv(near, fov) {
 }
 function egoKamera(a, dt) {
 	const f = ich.figur, k = f.groesse / 1.8;
-	let roll = 0, near = EGO.nah, fov = EGO.fov;
+	let roll = 0, near = EGO.nah, fov = EGO.fov, senk = 0;
 	if (a) {
 		f.kopfAus(true); f.gruppe.visible = true; kam.egoVersteckt = true;
-		if (f.gruppe.parent === a.gruppe) f.augeLokal(egoAuge, a.istMoto ? EGO.motoVor : 0.1, (a.istMoto ? EGO.motoRunter : EGO.entspannt) * k).add(f.gruppe.position);
+		if (f.gruppe.parent === a.gruppe) f.augeLokal(egoAuge, a.istMoto ? EGO.motoVor : a.istHeli ? 0.1 : EGO.autoVor, (a.istMoto ? EGO.motoRunter : EGO.entspannt) * k).add(f.gruppe.position);
 		else { const o = a.sitze[ich.sitz] || a.sitze[0]; egoAuge.set(o.x, a.sitzY + 0.35 * f.groesse, o.z + 0.1); } // Figur noch nicht eingesetzt
 		const sitzHoehe = a.sitze[ich.sitz]?.y ?? a.sitzY;
 		if (!a.istMoto) { // Augenhöhe: nicht durchs Dach (Kopffreiheit), aber bei tief sitzenden Sportwagen hoch genug über Armaturenbrett und Lenkrad
 			const dach = a.egoDecke ?? ((a.modell?.hoehe || 1.6) - EGO.decke), tief = a.egoDecke ? sitzHoehe + 0.3 : Math.min(dach, (a.modell?.hoehe || 1.6) - (a.sitzY < 0.3 ? EGO.tiefSport : EGO.tief));
-			egoAuge.y = THREE.MathUtils.clamp(egoAuge.y, tief, Math.max(tief, dach));
+			egoAuge.y = a.egoAugeY ?? THREE.MathUtils.clamp(egoAuge.y, tief, Math.max(tief, dach)); // Autos: feste Augenhöhe passend zu Lenkrad und Haube (karosserie.js, augeY)
 		}
 		a.gruppe.updateWorldMatrix(true, false); a.gruppe.localToWorld(egoAuge);
 		// Höhe über dem Fahrzeug glätten (Federung, Rauheit, Landungen); seitlich/vorn bleibt die Kamera starr am Sitz
@@ -1229,8 +1303,9 @@ function egoKamera(a, dt) {
 		kam.gier = a.richtung + kam.versatz;
 		if (a.istMoto) roll = -a.wank * 0.3; // Kamera kippt nur zu einem Teil mit der Schräglage
 		else if (a.istHeli) roll = -a.wank * 0.35;
+		else { a.pflegeInnenraum?.(dt, f, ich.sitz); fov = EGO.fovAuto; senk = EGO.autoSenk; } // Auto: feiner Innenraum (Lenkrad dreht mit, Nadeln, Hände am Lenkrad), siehe fahrzeuge/innenraum.js
 	} else if (talwiese?.ego(egoAuge, dt)) { // Talwiese: Hängematte, Boot, Hoverbike, Schießstand
-		egoMarke = '';
+		kam.egoVersteckt = true; egoMarke = ''; // Kopf ist versteckt: beim Zurückschalten wieder zeigen (Fix 12.12.: Kopf blieb weg)
 	} else if (ich.bank) {
 		// Auf der Bank (Picknicktisch, Haltestelle): Auge der sitzenden Figur; beim Hinsetzen dreht der Blick mit der Figur zur Sitzrichtung
 		f.kopfAus(true); f.gruppe.visible = true; kam.egoVersteckt = true;
@@ -1244,7 +1319,7 @@ function egoKamera(a, dt) {
 		f.gruppe.visible = false; kam.egoVersteckt = true; // jedes Bild, andere Stellen schalten sie sonst wieder an
 		near = EGO.nahFuss; fov = EGO.fovFuss; egoMarke = '';
 	}
-	const hoch = THREE.MathUtils.clamp(0.3 - kam.neig - (a?.istMoto ? 0.3 : 0), -1.2, a || ich.bank ? EGO.hoch : 1.2), cn = Math.cos(hoch);
+	const hoch = THREE.MathUtils.clamp(0.3 - kam.neig - senk - (a?.istMoto ? 0.3 : 0), -1.2, a || ich.bank ? EGO.hoch : 1.2), cn = Math.cos(hoch);
 	camera.position.copy(egoAuge);
 	if (wackel > 0.003) { camera.position.y += (Math.random() - 0.5) * wackel * 0.3; wackel *= 0.9; }
 	kZiel.set(egoAuge.x + Math.sin(kam.gier) * cn, egoAuge.y + Math.sin(hoch), egoAuge.z + Math.cos(kam.gier) * cn);
@@ -1290,6 +1365,8 @@ function setzeStand(s, m) {
 	// si = Sitzplatz (x, z), auf dem der Spieler sitzt oder sich gerade hinsetzt
 	s.stolpert = !!m.st; // wurde gerade angefahren
 	s.tw = m.tw && typeof m.tw === 'object' && !Array.isArray(m.tw) ? m.tw : null; // Talwiese: Boot, Hängematte, Joint, Paintball …
+	s.uf = Array.isArray(m.uf) ? m.uf.slice(0, 16) : null; // umgefahrene Zäune/Laternen: bei mir auch fällen
+	if (s.uf && welt?.faelleBei) for (const e of s.uf) welt.faelleBei(e);
 	s.bank = s.imAuto < 0 && Array.isArray(m.si) && m.si.length === 2 && m.si.every(Number.isFinite) ? { x: m.si[0], z: m.si[1] } : null;
 	if (!s.da) { s.pos.copy(s.ziel); s.blick = s.zielBlick; s.da = true; }
 }
@@ -1418,12 +1495,13 @@ function funke(jetzt) {
 	letzterFunk = jetzt;
 	const meinStand = { p: [r2(ich.pos.x), r2(ich.pos.y), r2(ich.pos.z)], r: r2(ich.blick), a: r2(ich.tempo), v: ich.imAuto };
 	if (stolper) meinStand.st = 1; // gerade angefahren: Die anderen sehen mich stolpern
-	{ const tw = talwiese?.stand(); if (tw) meinStand.tw = tw; } // Talwiese
+	{ const tw = talwiese?.stand() || {}; waffen?.stand(tw); if (Object.keys(tw).length) meinStand.tw = tw; } // Talwiese + Waffen (wa, ws, wt)
+	{ const uf = welt?.umFunk?.(); if (uf?.length) meinStand.uf = uf; } // umgefahrene Zäune/Laternen (welt_amt.js)
 	if (ich.bank?.ziel) meinStand.si = [r2(ich.bank.ort.x), r2(ich.bank.ort.z)]; // ich sitze (oder setze mich gerade) auf diesem Platz
 	if (netz.istGastgeber) {
 		if (!netz.leitungen.size) return;
 		const sp = [{ id: ich.id, n: ich.name, k: ich.look, ...meinStand }];
-		for (const s of andere.values()) if (s.da) sp.push({ id: s.id, n: s.name, k: JSON.parse(s.kText), p: [r2(s.ziel.x), r2(s.ziel.y), r2(s.ziel.z)], r: r2(s.zielBlick), a: s.tempo, v: s.imAuto, ...(s.bank ? { si: [s.bank.x, s.bank.z] } : null),...(s.stolpert ? { st: 1 } : null), ...(s.tw ? { tw: s.tw } : null) });
+		for (const s of andere.values()) if (s.da) sp.push({ id: s.id, n: s.name, k: JSON.parse(s.kText), p: [r2(s.ziel.x), r2(s.ziel.y), r2(s.ziel.z)], r: r2(s.zielBlick), a: s.tempo, v: s.imAuto, ...(s.bank ? { si: [s.bank.x, s.bank.z] } : null),...(s.stolpert ? { st: 1 } : null), ...(s.tw ? { tw: s.tw } : null), ...(s.uf ? { uf: s.uf } : null) });
 		// i = Kennung · geholte Fahrzeuge zusätzlich: k = Art, o = wer es geholt hat · tu = Tuning (nur wenn umgebaut)
 		netz.rundruf({ t: 'w', sp, au: autos.map(a => ({ i: a.id, ...(a.gespawnt ? { k: a.art, o: a.besitzer } : null), ...(a.tuning ? { tu: a.tuning } : null), ...(a.fahrer && a.fahrer !== ich.id ? a.lageZiel() : a.lage()), pl: a.plaetze })) });
 	} else {
@@ -1580,6 +1658,7 @@ function bild(jetzt) {
 		if (ich.imAuto < 0) ich.figur.gruppe.visible = true;
 		bewegeAndere(dt);
 		talwiese?.update(dt, jetzt); // Talwiese (nach den Mitspielern: setzt ihre Haltung in Boot/Hängematte)
+		waffen?.update(dt); // Waffenrad, Farbkugeln, Treffer, Waffen der Mitspieler
 		// Echter Lichtkegel nur am eigenen Fahrzeug, zu Fuß am nächsten besetzten in der Nähe
 		pflegeFahrzeugLicht(fz(ich.imAuto) || (fahrzeugLichtAn() ? autos.filter(a => a.fahrer && a.pos.distanceTo(ich.pos) < 80).sort((a, b) => a.pos.distanceTo(ich.pos) - b.pos.distanceTo(ich.pos))[0] : null));
 		fuehreKamera(dt, jetzt);

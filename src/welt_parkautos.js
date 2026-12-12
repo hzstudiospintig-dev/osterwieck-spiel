@@ -4,9 +4,15 @@
 //   fern  = je Kachel ein einziges Gitter mit sehr einfachen Autos (zwei Kästen), ein Zeichenaufruf
 //   nah   = rund um die Kamera die schöneren Modelle (Kombi, Limousine, Kompakter, Lieferwagen, Lkw-Kasten) aus
 //           einem festen Vorrat, je Bauform ein Zeichenaufruf – nur auf den Stufen mittel und hoch
+// Seit 12.12.2026 gibt es für Pkw eine dritte, feine Stufe: Die nächsten Autos (je nach Qualität 14 bis 80 Stück im Umkreis von
+// 45 bis 90 m, siehe feinGrenze) haben die runde Hülle der spielbaren Autos (karosserie.js, parkGitter: gleiche Form, aber sparsam,
+// rund 3000 Dreiecke) statt aufgezogener Kästen; je Bauform gibt es mehrere Modelle (VARIANTEN). Lack und Scheiben der Nah-Stufe
+// spiegeln das kleine Himmelsbild der Autos.
 // Die Autos leuchten nachts nicht (keine Lichter, kein Glühen). Zusammenstöße laufen über welt.blockiert():
 // Jedes Auto wird wie ein kleiner Hausgrundriss in das Gitter der Welt eingetragen.
 import * as THREE from 'three';
+import { parkGitter, spiegelMaterial } from './fahrzeuge/karosserie.js';
+import { MODELLE } from './fahrzeuge/modelle.js';
 
 const OBEN = new THREE.Vector3(0, 1, 0);
 // Bauformen: Länge, Breite (Meter) des Modells; das gemessene Auto wird darauf gestreckt (in Grenzen).
@@ -17,6 +23,8 @@ const FORM = [
 	{ name: 'lieferwagen', L: 5.4, B: 2.0 },
 	{ name: 'kasten', L: 8.0, B: 2.5 },
 ];
+// Modelle je Pkw-Bauform (Namen aus fahrzeuge/modelle.js); welches ein Auto bekommt, hängt an seiner Lage (bleibt also immer gleich)
+const VARIANTEN = [['golf8', 'golf7'], ['e90'], ['passatb7', 'leonst', 'a4allroad']];
 const DUNKEL = 0x16181b, GLAS = 0x1b232a, HELL = 0xdedfd8, ROT = 0x7e1512, FELGE = 0x9da2a8, PLANE = 0xd8d6cc;
 
 // Sammelt einfache Körper zu einem Gitter. lack = 1: Diese Flächen nehmen die Lackfarbe des einzelnen Autos an.
@@ -103,11 +111,17 @@ function baueKasten(f) { // Lkw: Fahrerhaus in dunklem Grau, Kofferaufbau in der
 	b.raeder([v - 1.2, h + 1.6, h + 2.7], B / 2 - 0.14, 0.48);
 	return b.gitter();
 }
-// Sehr einfache Fassung für die Ferne und für schwache Geräte: Wagenkörper + Scheibenband + Dach (36 Dreiecke).
+// Sehr einfache Fassung für die Ferne und für schwache Geräte: Wagenkörper + Scheiben + Dach + Räder, Maße 1 × 1 (wird je Auto gestreckt).
 function baueEinfach(kasten) {
 	const b = new Bau();
 	if (kasten) { b.kasten(1, 1.9, 1, 0, 1.25, 0, 0xffffff, 1); b.kasten(0.92, 0.5, 1.004, 0, 1.6, 0, GLAS); b.kasten(0.94, 0.3, 0.98, 0, 0.15, 0, DUNKEL); }
-	else { b.kasten(1, 0.68, 1, 0, 0.6, 0, 0xffffff, 1); b.kasten(0.86, 0.5, 0.56, 0, 1.17, -0.04, GLAS); b.kasten(0.8, 0.04, 0.5, 0, 1.43, -0.04, 0xffffff, 1); b.kasten(0.94, 0.26, 0.9, 0, 0.13, 0, DUNKEL); }
+	else { // Pkw (seit 12.12.2026 mit Seitenlinie statt zwei Kästen): schräge Haube und Scheiben, eingezogene Kabine, vier Räder – rund 190 Dreiecke
+		b.profil([[-0.5, 0.36], [-0.49, 0.26], [0.485, 0.26], [0.5, 0.4], [0.5, 0.6], [0.47, 0.76], [0.24, 0.94], [-0.45, 0.95], [-0.5, 0.84]], 1, 0xffffff, 1);
+		b.profil([[-0.44, 0.93], [0.23, 0.93], [0.07, 1.43], [-0.33, 1.43]], 0.9, GLAS, 0, 0.17, 0.93, 1.43);
+		b.kasten(0.72, 0.035, 0.38, 0, 1.44, -0.13, 0xffffff, 1);
+		b.kasten(0.9, 0.2, 0.9, 0, 0.17, 0, DUNKEL);
+		for (const z of [0.3, -0.29]) for (const s of [-1, 1]) b.dazu(new THREE.CylinderGeometry(1, 1, 1, 8).rotateZ(Math.PI / 2).scale(0.11, 0.32, 0.072).translate(s * 0.45, 0.32, z), DUNKEL);
+	}
 	return b.gitter();
 }
 
@@ -119,20 +133,37 @@ export class ParkAutos {
 		const flick = fern => sh => {
 			sh.uniforms.uKam = welt.U.kam; sh.uniforms.uAutoNah = this.nah;
 			sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aLack;\nuniform vec3 uKam;\nuniform float uAutoNah;')
-				.replace('#include <color_vertex>', '#include <color_vertex>\n#ifdef USE_INSTANCING_COLOR\nvColor.rgb = mix(color.rgb, vColor.rgb, aLack);\n#endif')
+				.replace('#include <color_vertex>', '#include <color_vertex>\n#ifdef USE_INSTANCING_COLOR\nvColor.rgb = mix(color.rgb, vColor.rgb, clamp(aLack, 0.0, 1.0));\n#endif')
 				.replace('#include <project_vertex>', `#include <project_vertex>\n{ vec4 fuss = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0); if (distance(fuss.xz, uKam.xz) ${fern ? '<' : '>='} uAutoNah) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`);
 		};
 		this.stoffFern = new THREE.MeshLambertMaterial({ vertexColors: true });
 		this.stoffFern.onBeforeCompile = flick(true); this.stoffFern.customProgramCacheKey = () => 'parkauto-fern'; this.stoffFern.userData.geteilt = true;
 		this.stoffNah = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.12 });
-		this.stoffNah.onBeforeCompile = flick(false); this.stoffNah.customProgramCacheKey = () => 'parkauto-nah'; this.stoffNah.userData.geteilt = true;
+		// Nah-Stufe: Glanz je Fläche (aLack: 1 = Lack glänzt, -1 = Scheibe spiegelt, 0 = matt wie Reifen und Kunststoff), dazu das Himmelsbild der Autos
+		const flickNah = flick(false);
+		this.stoffNah.onBeforeCompile = sh => {
+			flickNah(sh);
+			sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vLack;').replace('#include <color_vertex>', '#include <color_vertex>\nvLack = aLack;');
+			sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLack;')
+				.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vLack > 0.5 ? 0.3 : vLack < -0.5 ? 0.07 : 0.6;')
+				.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vLack > 0.5 ? 0.3 : vLack < -0.5 ? 0.65 : 0.12;');
+		};
+		this.stoffNah.customProgramCacheKey = () => 'parkauto-nah2'; this.stoffNah.userData.geteilt = true;
+		spiegelMaterial(this.stoffNah, 0.8);
 		this.einfach = [baueEinfach(false), baueEinfach(true)];
 		this.vorrat = null; // entsteht erst, wenn die Stufe schöne Modelle zulässt (spart am Handy Speicher)
 	}
 	baueVorrat() {
-		const geos = [bauePkw(FORM[0]), bauePkw(FORM[1]), bauePkw(FORM[2]), baueLieferwagen(FORM[3]), baueKasten(FORM[4])];
+		// Plätze im Vorrat: 0 … 2 = einfache Pkw je Bauform (aufgezogenes Profil), 3 = Lieferwagen, 4 = Lkw-Kasten, ab 5 die feinen Pkw
+		// mit runder Hülle (this.platz[Bauform] = Plätze ihrer Varianten).
+		const pkw = (typ, v) => { try { const g = parkGitter(MODELLE[VARIANTEN[typ][v]], FORM[typ].L, FORM[typ].B); g.userData.geteilt = true; return g; } catch (e) { console.warn('Parkauto', VARIANTEN[typ][v], e); return bauePkw(FORM[typ]); } };
+		// Je Bauform entsteht die erste Variante sofort (je ca. 40 ms), die weiteren nacheinander im Hintergrund; bis dahin steht dort die erste.
+		const geos = [bauePkw(FORM[0]), bauePkw(FORM[1]), bauePkw(FORM[2]), baueLieferwagen(FORM[3]), baueKasten(FORM[4])], spaeter = [];
+		this.platz = VARIANTEN.map((liste, typ) => { let erste = null; return liste.map((name, v) => { if (v === 0) erste = pkw(typ, 0); else spaeter.push([geos.length, typ, v]); return geos.push(erste) - 1; }); });
+		const naechste = () => { const q = spaeter.shift(); if (!q) return; this.vorrat[q[0]].geometry = pkw(q[1], q[2]); setTimeout(naechste, 350); };
+		setTimeout(naechste, 1200);
 		this.vorrat = geos.map((g, n) => {
-			const m = new THREE.InstancedMesh(g, this.stoffNah, n < 3 ? 160 : 50);
+			const m = new THREE.InstancedMesh(g, this.stoffNah, n === 3 || n === 4 ? 50 : n < 3 ? 160 : 80);
 			m.count = 0; m.visible = false; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
 			this.welt.scene.add(m); return m;
 		});
@@ -201,9 +232,16 @@ export class ParkAutos {
 			}
 			treffer.sort((a, b) => a.dd - b.dd);
 			const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), ort = new THREE.Vector3(), mass = new THREE.Vector3(), farbe = new THREE.Color();
-			let n = 0;
+			// Feine Pkw (runde Hülle): nur die nächsten, je nach Qualitätsstufe (mittel 14 Stück bis 45 m, hoch 36 bis 60 m, ultra 80 bis 90 m)
+			const feinZahl = Q.autoZahl > 200 ? 80 : Q.autoZahl > 100 ? 36 : 14, feinWeit = Q.autoZahl > 200 ? 90 : Q.autoZahl > 100 ? 60 : 45;
+			let n = 0, fein = 0;
 			for (const { A, o, dd } of treffer) {
-				const typ = A[o + 8], teil = this.vorrat[typ], k = zaehler[typ];
+				let typ = A[o + 8];
+				if (typ < 3 && dd < feinWeit && fein < feinZahl) { // naher Pkw: feines Modell, welches hängt an der Lage (bleibt also gleich)
+					const liste = this.platz[typ], platz = liste[(Math.abs(Math.round(A[o] * 3.1 + A[o + 2] * 7.3)) >>> 0) % liste.length];
+					if (zaehler[platz] < this.vorrat[platz].instanceMatrix.count) { typ = platz; fein++; }
+				}
+				const teil = this.vorrat[typ], k = zaehler[typ];
 				if (n >= Q.autoZahl || k >= teil.instanceMatrix.count) { nah = Math.min(nah, Math.max(0, dd - 5)); break; } // Vorrat voll: Umkreis schrumpft
 				q.setFromEuler(e.set(-A[o + 4], A[o + 3], A[o + 5]));
 				m.compose(ort.set(A[o], A[o + 1], A[o + 2]), q, mass.set(A[o + 6], 1, A[o + 7]));

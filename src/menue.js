@@ -28,6 +28,9 @@ export function starteMenue({ beiEroeffnen, beiBeitreten }) {
 	scene.add(new THREE.HemisphereLight(0xffffff, 0x556070, 2.0));
 	const sonne = new THREE.DirectionalLight(0xffffff, 1.8); sonne.position.set(1.5, 3, 2.5); scene.add(sonne);
 	const camera = new THREE.PerspectiveCamera(30, 300 / 440, 0.1, 20);
+	// Blick der Vorschau je Reiter: [Höhe, Abstand]. Bei Kopf-Reitern fährt die Kamera nah heran, damit man Gesicht, Frisur und Brille erkennt.
+	const BLICK = { ganz: [1.0, 4.7], kopf: [1.62, 1.4], oben: [1.28, 2.9], unten: [0.55, 3.3] };
+	const sicht = { y: 1.0, d: 4.7, zielY: 1.0, zielD: 4.7 };
 	camera.position.set(0, 1.1, 4.7); camera.lookAt(0, 1.0, 0);
 	let figur = null, dreh = 0.5, selbstDrehen = true;
 	function raeume(objekt) { // Speicher der alten Figur freigeben (Muster-Bilder bleiben, die werden geteilt)
@@ -35,7 +38,7 @@ export function starteMenue({ beiEroeffnen, beiBeitreten }) {
 	}
 	function neueFigur() {
 		if (figur) { scene.remove(figur.gruppe); raeume(figur.gruppe); }
-		figur = baueFigur(profil.look); scene.add(figur.gruppe);
+		figur = baueFigur(profil.look, { fein: true }); scene.add(figur.gruppe); // Vorschau immer mit allen Feinheiten
 	}
 	neueFigur();
 	let laeuft = true, zuletzt = performance.now();
@@ -45,6 +48,8 @@ export function starteMenue({ beiEroeffnen, beiBeitreten }) {
 		const dt = Math.min(0.05, (jetzt - zuletzt) / 1000 || 0); zuletzt = jetzt;
 		if (selbstDrehen) dreh += dt * 0.6;
 		figur.gruppe.rotation.y = dreh; figur.bewege(dt, 0);
+		const k = Math.min(1, dt * 6); sicht.y += (sicht.zielY - sicht.y) * k; sicht.d += (sicht.zielD - sicht.d) * k;
+		camera.position.set(0, sicht.y + 0.1 * (sicht.d / 4.7), sicht.d); camera.lookAt(0, sicht.y, 0);
 		renderer.render(scene, camera);
 	})(zuletzt);
 
@@ -63,12 +68,14 @@ export function starteMenue({ beiEroeffnen, beiBeitreten }) {
 	let offen = 0;
 	MENUE.forEach((reiter, nr) => {
 		const tab = neu('button', '', reiter.titel); tab.type = 'button';
-		tab.addEventListener('click', () => { offen = nr; zeige(); });
+		tab.addEventListener('click', () => { offen = nr; zeige(); tab.scrollIntoView?.({ block: 'nearest', inline: 'center', behavior: 'smooth' }); });
 		tabs.appendChild(tab);
 		const seite = neu('div', 'mSeite'); seiten.appendChild(seite);
 		let hatWitz = false;
 		for (const def of reiter.felder) {
-			const feld = neu('div', 'feld', def.titel), wahl = neu('div', 'wahl' + (def.farbe ? ' mFarben' : ''));
+			const feld = neu('div', 'feld'), kopfzeile = neu('div', 'mTitel', def.titel), gewaehlt = neu('span', 'mGewaehlt');
+			kopfzeile.appendChild(gewaehlt); feld.appendChild(kopfzeile); // Titel + aktuelle Auswahl im Klartext (bei Farbfeldern sonst nicht lesbar)
+			const wahl = neu('div', 'wahl' + (def.farbe ? ' mFarben' : ''));
 			for (const [wert, text, info] of OPTIONEN[def.key]) {
 				const b = neu('button', info?.witz ? 'mWitz' : '', def.farbe ? '' : text); b.type = 'button'; b.dataset.wert = wert;
 				if (def.farbe) { b.style.background = '#' + info.farbe.toString(16).padStart(6, '0'); b.title = text; b.setAttribute('aria-label', text); }
@@ -77,7 +84,7 @@ export function starteMenue({ beiEroeffnen, beiBeitreten }) {
 				wahl.appendChild(b);
 			}
 			feld.appendChild(wahl); seite.appendChild(feld);
-			zeilen.push({ def, feld, wahl });
+			zeilen.push({ def, feld, wahl, gewaehlt });
 		}
 		if (hatWitz) { const p = neu('p', 'mLegende'); p.append(neu('i'), 'gestrichelt = für alle, die verpeilt aussehen wollen'); seite.appendChild(p); }
 	});
@@ -88,7 +95,11 @@ export function starteMenue({ beiEroeffnen, beiBeitreten }) {
 		for (const z of zeilen) {
 			z.feld.hidden = OPTIONEN[z.def.key].length < 2 || (z.def.nur ? !z.def.nur(profil.look) : false);
 			for (const b of z.wahl.children) b.classList.toggle('an', b.dataset.wert === profil.look[z.def.key]);
+			z.gewaehlt.textContent = OPTIONEN[z.def.key].find(o => o[0] === profil.look[z.def.key])?.[1] || '';
 		}
+		// Vorschau auf den passenden Körperteil richten; bei einem Kostüm bleibt die ganze Figur im Bild
+		const b = BLICK[profil.look.kostuem !== 'keins' ? 'ganz' : MENUE[offen].blick] || BLICK.ganz, gr = Number(profil.look.groesse) / 180;
+		sicht.zielY = b[0] * gr; sicht.zielD = b[1];
 	}
 	function uebernimm() { profil.look = pruefeLook(profil.look); zeige(); neueFigur(); speichere(); }
 	zeige();
@@ -130,5 +141,6 @@ export function starteMenue({ beiEroeffnen, beiBeitreten }) {
 		laeuft = false; raeume(figur.gruppe); renderer.dispose();
 		el('menue').hidden = true; el('menue').style.display = 'none';
 	}
-	return { hinweis };
+	// Controller (main.js): rechter Stick dreht die Vorschau-Figur
+	return { hinweis, drehe(d) { selbstDrehen = false; dreh += d; } };
 }

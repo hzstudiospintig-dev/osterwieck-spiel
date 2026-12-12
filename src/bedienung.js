@@ -67,7 +67,8 @@ export function starteBedienung({ eintraege, geraet }) {
 		});
 		const fuss = document.createElement('div'); fuss.className = 'sFuss';
 		const h = document.createElement('button'); h.type = 'button'; h.textContent = 'Alle Tasten anzeigen'; h.addEventListener('click', () => { m.hilfe = true; baue(); });
-		fuss.appendChild(h); fenster.appendChild(fuss);
+		h.className = 'sEintrag sAlle'; fuss.appendChild(h); fenster.appendChild(fuss);
+		knoepfe.push(h); // auch mit Steuerkreuz/Pfeilen erreichbar (letzter Eintrag)
 		if (m.wahl >= knoepfe.length) m.wahl = 0;
 		zeige();
 	}
@@ -80,13 +81,14 @@ export function starteBedienung({ eintraege, geraet }) {
 	m.zurueck = () => { if (m.hilfe) { m.hilfe = false; baue(); } else m.schliesse(); }; // B / Esc: erst aus der Hilfe, dann zu
 	m.tue = () => {
 		if (m.hilfe) { m.hilfe = false; baue(); return; }
+		if (m.wahl === liste.length) { m.hilfe = true; baue(); return; } // „Alle Tasten anzeigen“
 		const e = liste[m.wahl]; if (!e) return;
 		if (e.grund?.()) { const g = e.grund(); m.schliesse(); e.beiGrund?.(g); return; }
 		m.schliesse(); e.tue();
 	};
 	m.bewege = (dx, dy) => {
 		if (m.hilfe || !knoepfe.length) return;
-		const oben = knoepfe[0].offsetTop, sp = Math.max(1, knoepfe.filter(b => b.offsetTop === oben).length);
+		const oben = knoepfe[0].offsetTop, sp = Math.max(1, knoepfe.filter(b => b.offsetTop === oben && b.parentElement === knoepfe[0].parentElement).length);
 		let n = m.wahl + dx + dy * sp;
 		if (dy && n >= knoepfe.length && Math.floor(m.wahl / sp) < Math.floor((knoepfe.length - 1) / sp)) n = knoepfe.length - 1;
 		if (n < 0 || n >= knoepfe.length) return;

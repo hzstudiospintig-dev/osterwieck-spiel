@@ -616,7 +616,31 @@ export class Welt {
 		return false;
 	}
 	// Zaun umfahren (siehe welt_zaeune.js): Fahrzeug mit Tempo trifft einen Holz-/Maschendraht-/Weidezaun → kippt um, lokal
-	faelleZaun(b, x, z, sin, cos) { return this.zaeune ? this.zaeune.faelleZaun(b, x, z, sin, cos) : 0; }
+	faelleZaun(b, x, z, sin, cos, vonNetz = false) {
+		const n = this.zaeune ? this.zaeune.faelleZaun(b, x, z, sin, cos) : 0;
+		if (n && !vonNetz) this.merkeUm('z', x, z, sin, cos);
+		return n;
+	}
+	// Mehrspieler (12.12.2026): Umgefahrenes (Zaun 'z', Laterne 'l') der letzten 15 s merken; main.js schickt es als Feld uf mit,
+	// die anderen fällen es mit faelleBei() an derselben Stelle (nur einmal je Eintrag).
+	merkeUm(art, x, z, sin, cos) {
+		const r = q => Math.round(q * 100) / 100;
+		(this.umLog ||= []).push({ t: performance.now(), e: [art, r(x), r(z), r(sin), r(cos)] });
+		if (this.umLog.length > 16) this.umLog.shift();
+	}
+	umFunk() { const jetzt = performance.now(); return (this.umLog || []).filter(u => jetzt - u.t < 15000).map(u => u.e); }
+	faelleBei(e) {
+		if (!Array.isArray(e) || e.length !== 5 || !e.slice(1).every(Number.isFinite)) return;
+		const key = e.join(','); (this.umGesehen ||= new Set()); if (this.umGesehen.has(key)) return; this.umGesehen.add(key);
+		if (this.umGesehen.size > 400) this.umGesehen = new Set([...this.umGesehen].slice(-200));
+		const [art, x, z, sin, cos] = e;
+		if (art === 'z' && this.zaeune) { const b = this.zaeune.blockiert(x, z, 0.6); if (b?.umfahrbar) this.faelleZaun(b, x, z, sin, cos, true); }
+		if (art === 'l') {
+			const t = this.kacheln.get(nr(Math.floor(x / this.K), Math.floor(z / this.K)));
+			const s = t?.staemme.find(q => q[2]?.laterne && !q[2].um && Math.hypot(q[0] - x, q[1] - z) < 0.6);
+			if (s) this.faelleLaterne(s, sin, cos, true);
+		}
+	}
 	// Verdeckt ein Haus die Sicht auf diesen Punkt? (für die Kamera)
 	sichtBlockiert(x, y, z) {
 		const haus = this.blockiert(x, z, 0.25);
@@ -845,6 +869,20 @@ export class Welt {
 			wellen: T.wellen,
 		};
 		S.strich.map = null; S.wasser.map = null; S.mauer.map = null;
+		// Wasser tiefer (Ole 12.12.2026: Teiche wirkten am Tag flach): steil von oben gesehen fast schwarz-grün (tiefes Wasser schluckt das Licht),
+		// flach über die Fläche gesehen spiegelt der Himmel (Fresnel über die Umgebung). Dazu weiche, großflächige Farbflecken (Algen, Tiefe).
+		S.wasser.envMapIntensity = 0.75; S.wasser.roughness = 0.06;
+		S.wasser.onBeforeCompile = sh => {
+			sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWeltW;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWeltW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+			sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWeltW;').replace('#include <color_fragment>', `#include <color_fragment>
+			{
+				float steil = clamp(abs(dot(normalize(vViewPosition), normalize(vNormal))), 0.0, 1.0);
+				float fleck = 0.5 + 0.25 * sin(vWeltW.x * 0.045 + sin(vWeltW.z * 0.031) * 2.0) + 0.25 * sin(vWeltW.z * 0.052 - vWeltW.x * 0.017);
+				vec3 tief = mix(vec3(0.008, 0.026, 0.028), vec3(0.014, 0.038, 0.03), fleck);
+				diffuseColor.rgb = mix(diffuseColor.rgb, tief, smoothstep(0.15, 0.75, steil));
+			}`);
+		};
+		S.wasser.customProgramCacheKey = () => 'wasser-tief';
 		for (const m of [S.putz, S.fach, S.klinker, S.bretter]) richteWandSchmutz(m); // Spritzwasser und Abdunklung unten an den Wänden
 		setzeHausMaterial(S, HT, this.Q.haus || 0); // Normalenbilder nur ab Stufe mittel
 		// Erleuchtete Fenster bei Nacht: Jedes Fenster trägt eine Klasse 0…4 (in baueHaeuser als ganzzahliger Versatz
@@ -1842,8 +1880,9 @@ export class Welt {
 
 	// Laterne umfahren: kippt in Fahrtrichtung (sin, cos = Richtung des Autos) um den Fuß auf den Boden, Licht aus, kein Hindernis mehr.
 	// Gilt nur bei mir (nicht über das Netz); lädt die Kachel neu, steht sie wieder.
-	faelleLaterne(s, sin, cos) {
+	faelleLaterne(s, sin, cos, vonNetz = false) {
 		const info = s[2]; if (!info?.laterne || info.um) return; info.um = true;
+		if (!vonNetz) this.merkeUm('l', s[0], s[1], sin, cos);
 		const { t, n } = info; if (!t.masten) return;
 		const y = this.hoehe(s[0], s[1]), m = new THREE.Matrix4(), q = new THREE.Quaternion();
 		const achse = new THREE.Vector3(cos, 0, -sin).normalize();   // waagerecht, quer zur Fahrtrichtung

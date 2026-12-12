@@ -41,3 +41,22 @@
   #menue .mKnoepfe button { flex: 1 1 0; padding: 8px 2px; font-size: 12px; }
   #menue .mDrehTipp { display: none; }
 }
+
+/* Mehr Auswahl (12.12.2026): Titel mit aktueller Auswahl, größere Tippflächen, lange Listen bleiben übersichtlich */
+#menue .mTitel { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+#menue .mGewaehlt { color: var(--text); font-weight: 600; white-space: nowrap; }
+#menue .mSeite .wahl button { min-height: 36px; }
+#menue .mSeite .wahl.mFarben button { min-height: 0; }
+/* Handy: Reiter als eine Zeile zum Wischen (statt drei Zeilen), Farbfelder etwas größer */
+@media (max-width: 700px) {
+  #menue .mTabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding-bottom: 2px;
+    position: sticky; top: 200px; z-index: 2; background: #151a21; margin: 0 -4px; padding: 6px 4px; }
+  #menue .mTabs::-webkit-scrollbar { display: none; }
+  #menue .mTabs button { flex: 0 0 auto; padding: 10px 14px; }
+  #menue .mSeite .wahl button { min-height: 40px; }
+  #menue .wahl.mFarben button { width: 36px; height: 36px; }
+}
+@media (max-height: 520px) and (min-width: 560px) {
+  #menue .mTabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  #menue .mTabs button { flex: 0 0 auto; }
+}

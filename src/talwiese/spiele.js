@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import * as P from './pose.js';
 import { dreheY, winkelDiff, zumWinkel } from './talwiese.js';
 import { nachAbstand } from './ton.js';
+import { Fuhrpark } from './fahrzeuge_unten.js'; // Karts, Golfkarts, E-Roller
 
 const V3 = THREE.Vector3;
 const BAHNEN = [-30, -27, -24, -21, -18];
@@ -42,6 +43,7 @@ export class Spiele {
 		this.baueSchiessstand();
 		this.baueWaffe();
 		this.baueHoverbikes();
+		this.fuhrpark = new Fuhrpark(T, this); // Karts, Golfkarts, E-Roller (fahrzeuge_unten.js)
 		// Paintball
 		this.klecksGeo = new THREE.PlaneGeometry(1, 1);
 		this.kleckse = new THREE.InstancedMesh(this.klecksGeo, new THREE.MeshStandardMaterial({ map: klecksTextur(), transparent: true, alphaTest: 0.3, roughness: 0.35, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, depthWrite: false }), 220);
@@ -91,7 +93,7 @@ export class Spiele {
 	}
 	baueWaffe() {
 		const w = this.waffe = new THREE.Group();
-		const schwarz = new THREE.MeshStandardMaterial({ color: 0x15171c, metalness: 0.6, roughness: 0.35 }), neon = new THREE.MeshStandardMaterial({ color: 0x113344, emissive: 0x29d8ff, emissiveIntensity: 2.5 });
+		const schwarz = new THREE.MeshStandardMaterial({ color: 0x15171c, metalness: 0.6, roughness: 0.35 }), neon = new THREE.MeshStandardMaterial({ color: 0x2a2826, emissive: 0xfff4e4, emissiveIntensity: 1.6 });
 		const k = (x, y, z, sx, sy, sz, m) => { const b = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m); b.position.set(x, y, z); w.add(b); return b; };
 		k(0, 0, 0.09, 0.045, 0.06, 0.24, schwarz); k(0, -0.07, 0.02, 0.04, 0.12, 0.05, schwarz); k(0, 0.032, 0.1, 0.012, 0.006, 0.2, neon); k(0, 0, 0.215, 0.03, 0.03, 0.03, neon);
 		this.flamme.position.set(0, 0, 0.26); w.add(this.flamme);
@@ -152,7 +154,7 @@ export class Spiele {
 	baueHoverbikes() {
 		this.bikes = [];
 		const koerperM = new THREE.MeshStandardMaterial({ color: 0x0d0f14, metalness: 0.7, roughness: 0.25 });
-		const neonM = [new THREE.MeshStandardMaterial({ color: 0x062030, emissive: 0x22e0ff, emissiveIntensity: 3 }), new THREE.MeshStandardMaterial({ color: 0x300818, emissive: 0xff2e7a, emissiveIntensity: 3 })];
+		const neonM = [new THREE.MeshStandardMaterial({ color: 0x2a2826, emissive: 0xfff4e4, emissiveIntensity: 2 }), new THREE.MeshStandardMaterial({ color: 0x2a2420, emissive: 0xffd2a0, emissiveIntensity: 2 })]; // weißes bzw. warmweißes Licht (Halle ohne Neon)
 		const glasM = new THREE.MeshStandardMaterial({ color: 0x1a2a3a, metalness: 0.2, roughness: 0.05, transparent: true, opacity: 0.55 });
 		for (let i = 0; i < 2; i++) {
 			const g = new THREE.Group(), n = neonM[i];
@@ -167,16 +169,16 @@ export class Spiele {
 				const streif = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.03, 1.3), n); streif.position.set(s * 0.2, 0.12, 0); g.add(streif);
 			}
 			const lenker = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.7, 8), koerperM); lenker.rotation.z = Math.PI / 2; lenker.position.set(0, 0.42, 0.32); g.add(lenker);
-			const schein = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLUT, color: i ? 0xff2e7a : 0x22e0ff, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false })); schein.scale.set(2.2, 0.5, 1); schein.position.y = -0.45; g.add(schein);
+			const schein = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLUT, color: i ? 0xffd2a0 : 0xfff4e4, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false })); schein.scale.set(2.2, 0.5, 1); schein.position.y = -0.45; g.add(schein);
 			const heim = { x: -20, z: i ? 3.5 : -3.5, r: Math.PI / 2 };
 			g.position.set(heim.x, 0.75, heim.z); g.rotation.y = heim.r;
 			this.gruppe.add(g);
-			this.bikes.push({ i, g, heim, x: heim.x, z: heim.z, y: 0.75, r: heim.r, vx: 0, vz: 0, vy: 0, hoch: 0, neig: 0, fremd: null, schein });
+			this.bikes.push({ i, g, heim, x: heim.x, z: heim.z, y: 0.75, r: heim.r, vx: 0, vz: 0, vy: 0, hoch: 0, neig: 0, fremd: null, schein, g0: 0, steig: 0, nick: 0 }); // g0 = Bodenhöhe unter dem Bike (Rampen, Gruben)
 		}
 	}
 	bikeAngebot(lp) {
 		let best = null;
-		for (const b of this.bikes) { if (b.fremd) continue; const d = Math.hypot(lp.x - b.x, lp.z - b.z); if (d < 2 && Math.abs(lp.y - (b.y - 0.75)) < 1.2 && (!best || d < best.abstand)) best = { abstand: d, b }; }
+		for (const b of this.bikes) { if (b.fremd) continue; const d = Math.hypot(lp.x - b.x, lp.z - b.z); if (d < 2 && Math.abs(lp.y - (b.g0 || 0)) < 1.2 && (!best || d < best.abstand)) best = { abstand: d, b }; }
 		return best;
 	}
 	steigeAuf(b) {
@@ -199,22 +201,39 @@ export class Spiele {
 		const lenk = st.quer * (1.9 - Math.min(1.1, tempo * 0.05));
 		b.r += lenk * dt * (laengs >= -0.5 ? 1 : -1);
 		b.neig += (-st.quer * Math.min(1, tempo / 8) * 0.45 - b.neig) * Math.min(1, dt * 5);
-		// Bewegen mit Kollision (Kreis 0,9 m) gegen Wände und Einbauten
+		// Bewegen mit Kollision (Kreis 0,9 m) gegen Wände und Einbauten; Höhe zählt (über niedrige Kanten schwebt es hinweg)
+		const H = U.halle, hy = H.gruppe.position.y, ich = T.api.ich, absH = b.g0 + b.hoch;
 		const nx = b.x + b.vx * dt, nz = b.z + b.vz * dt, w = U.inWelt(nx, 0, nz);
-		const ich = T.api.ich; ich.pos.set(w.x, U.halle.gruppe.position.y + Math.max(0, b.hoch), w.z);
-		const hindernis = T.api.grund.blockiert(w.x, w.z, 0.85) || U.imBecken(w.x, w.z, -1.2);
+		ich.pos.set(w.x, hy + absH + 0.25, w.z);
+		const gNeu = H.bodenLokal(nx, nz, absH + 0.35); // Boden am neuen Ort (Rampe bis 1 m über dem Bike-Boden zählt mit)
+		const hindernis = T.api.grund.blockiert(w.x, w.z, 0.85) || gNeu === null || gNeu > absH + 0.9 || (U.imBecken(w.x, w.z, -1.2) && absH < 0.5);
 		if (hindernis) { if (tempo > 4) { T.ton.klonk(Math.min(1, tempo / 14) * 0.7); } b.vx *= -0.35; b.vz *= -0.35; }
 		else { b.x = nx; b.z = nz; }
-		// Hüpfen
-		if (this.huepf && b.hoch <= 0.01) { b.vy = 6.2; this.huepf = false; T.ton.zisch(0.6, 0.4); }
-		b.vy -= 16 * dt; b.hoch = Math.max(0, b.hoch + b.vy * dt); if (b.hoch <= 0) b.vy = 0;
+		// Höhe (12.12.): dem Boden folgen wie die Fuhrpark-Fahrzeuge – Rampen hinauf, an Kanten mit Schwung abheben, in Gruben hinab
+		const g = H.bodenLokal(b.x, b.z, absH + 0.35) ?? b.g0;
+		if (this.huepf && b.hoch <= 0.01) { b.vy = 6.2; b.hoch = 0.01; T.ton.zisch(0.6, 0.4); }
 		this.huepf = false;
+		if (b.hoch > 0.005 || b.vy > 0) { // in der Luft
+			b.vy -= 16 * dt; const neu = absH + b.vy * dt;
+			b.g0 = g; b.hoch = neu - g;
+			if (b.hoch <= 0) { if (b.vy < -7) T.ton.klonk(Math.min(1, -b.vy / 16) * 0.6); b.hoch = 0; b.vy = 0; b.steig = 0; }
+			b.nick += (THREE.MathUtils.clamp(-b.vy * 0.03, -0.4, 0.4) - b.nick) * Math.min(1, dt * 3);
+		} else {
+			const dy = g - b.g0;
+			if (dy < -0.12 - tempo * dt * 1.6) { b.hoch = -dy; b.g0 = g; b.vy = Math.max(0, Math.min(9, b.steig)); } // Kante: abheben
+			else { b.steig += (dy / Math.max(dt, 0.001) - b.steig) * 0.5; b.g0 = g; b.hoch = 0; }
+			const h1 = H.bodenLokal(b.x + vor.x * 0.8, b.z + vor.z * 0.8, b.g0 + 0.6);
+			const st = h1 === null ? 0 : THREE.MathUtils.clamp((h1 - b.g0) / 0.8, -2, 2);
+			b.nick += (Math.atan(st) - b.nick) * Math.min(1, dt * 8);
+		}
 		T.ton.schweben(true, tempo);
+		if (tempo > 2 && performance.now() - T.api.kam.mausZeit > 1500) T.api.kam.gier = zumWinkel(T.api.kam.gier, this.weltR(b.r), Math.min(1, dt * 3)); // Kamera dreht mit (wichtig am Handy)
 		this.setzeBike(b);
 		// Figur auf den Sattel
-		const f = ich.figur, sattel = this.welt(b.x - Math.sin(b.r) * 0.25, b.y + b.hoch + 0.32, b.z - Math.cos(b.r) * 0.25);
+		const f = ich.figur, sattel = this.welt(b.x - Math.sin(b.r) * 0.25, b.y + b.g0 + b.hoch + 0.32, b.z - Math.cos(b.r) * 0.25);
 		const k = f.groesse / 1.8;
-		f.gruppe.position.set(sattel.x, sattel.y - 0.84 * k, sattel.z); f.gruppe.rotation.order = 'YXZ'; f.gruppe.rotation.y = this.weltR(b.r); f.gruppe.rotation.x = 0; f.gruppe.rotation.z = b.neig * 0.7;
+		ich.pos.set(sattel.x, sattel.y - 1.07, sattel.z);
+		f.gruppe.position.set(sattel.x, sattel.y - 0.84 * k, sattel.z); f.gruppe.rotation.order = 'YXZ'; f.gruppe.rotation.y = this.weltR(b.r); f.gruppe.rotation.x = -b.nick * 0.8; f.gruppe.rotation.z = b.neig * 0.7;
 		f.sitzeMoto(true, { fuss: { z: 0.05, y: -0.55 }, griff: { z: 0.52, y: 0.12 }, vor: 0.5 });
 		ich.blick = f.gruppe.rotation.y; ich.tempo = 0; ich.vy = 0; ich.amBoden = true;
 		m.tempo = tempo;
@@ -222,7 +241,7 @@ export class Spiele {
 	setzeBike(b) {
 		const t = this.T.zeit;
 		b.y = 0.75 + Math.sin(t * 2.3 + b.i) * 0.05;
-		b.g.position.set(b.x, b.y + b.hoch, b.z); b.g.rotation.order = 'YXZ'; b.g.rotation.y = b.r; b.g.rotation.z = b.neig; b.g.rotation.x = -Math.hypot(b.vx, b.vz) * 0.006;
+		b.g.position.set(b.x, b.y + (b.g0 || 0) + b.hoch, b.z); b.g.rotation.order = 'YXZ'; b.g.rotation.y = b.r; b.g.rotation.z = b.neig; b.g.rotation.x = -Math.hypot(b.vx, b.vz) * 0.006 - (b.nick || 0);
 		b.schein.material.opacity = 0.35 + 0.15 * Math.sin(t * 9 + b.i);
 	}
 
@@ -233,12 +252,14 @@ export class Spiele {
 		let best = null;
 		const s = this.schiessAngebot(lp); if (s) best = { abstand: s.abstand, text: 'Schießstand Bahn ' + (s.b + 1), tue: () => this.nimmWaffe(s.b) };
 		const b = this.bikeAngebot(lp); if (b && (!best || b.abstand < best.abstand)) best = { abstand: b.abstand, text: 'Hoverbike fahren', tue: () => this.steigeAuf(b.b) };
+		const fz = this.fuhrpark.angebot(lp); if (fz && (!best || fz.abstand < best.abstand)) best = fz; // Kart, Golfkart, E-Roller
 		const dg = Math.hypot(lp.x - this.gestell.x, lp.z - this.gestell.z);
-		if (dg < 2.2 && (!best || dg < best.abstand)) best = { abstand: dg, text: this.hand ? 'Markierer zurückhängen' : 'Paintball-Markierer nehmen', tue: () => this.schalteMarkierer() };
+		if (dg < 2.2 && (!best || dg < best.abstand)) best = { abstand: dg, text: (this.hand || this.T.api.waffen?.art === 2) ? 'Markierer zurückhängen' : 'Paintball-Markierer nehmen', tue: () => this.schalteMarkierer() };
 		return best;
 	}
 	schalteMarkierer() {
 		const T = this.T, ich = T.api.ich;
+		const W = T.api.waffen; if (W) { W.waehle(W.art === 2 ? 0 : 2); return; } // 12.12.: globales Waffensystem (src/waffen.js)
 		if (this.hand) { this.hand = null; this.markierer.visible = false; T.zeigeKreuz(false); T.zeigeTafel(''); T.zeigeKnoepfe(null); return; }
 		this.hand = 'paint'; this.treffer = 0; this.getroffen = 0;
 		P.rechteHand(ich.figur).add(this.markierer); this.markierer.position.set(0, -0.31, 0.02); this.markierer.rotation.set(-Math.PI / 2, 0, 0); this.markierer.visible = true;
@@ -269,9 +290,12 @@ export class Spiele {
 		if (m.art === 'waffe') { this.waffe.visible = false; T.api.kam.ego = m.egoVorher; const p = this.welt(10.6, 0, BAHNEN[m.b]); ich.pos.copy(p); }
 		if (m.art === 'hover') {
 			const b = m.b; T.ton.schweben(false);
-			const seite = this.welt(b.x + Math.cos(b.r) * 1.3, 0, b.z - Math.sin(b.r) * 1.3);
+			// neben das Bike, auf den Boden dort (Rampe, Grube); bei Wand die andere Seite
+			const H = this.U.halle; let lx = b.x, lz = b.z;
+			for (const d of [1.3, -1.3, 0]) { const ax = b.x + Math.cos(b.r) * d, az = b.z - Math.sin(b.r) * d, w = this.welt(ax, 0, az); if (d === 0 || (H.bodenLokal(ax, az, b.g0 + 0.5) !== null && !this.T.api.grund.blockiert(w.x, w.z, 0.35))) { lx = ax; lz = az; break; } }
+			const gy = H.bodenLokal(lx, lz, b.g0 + 0.5) ?? b.g0, seite = this.welt(lx, gy, lz);
 			ich.pos.set(seite.x, seite.y, seite.z); ich.figur.sitzeMoto(false); ich.figur.sitze(false); P.aufrichten(ich.figur);
-			b.vx = b.vz = 0; b.hoch = 0; b.neig = 0; this.setzeBike(b);
+			b.vx = b.vz = 0; b.vy = 0; b.hoch = 0; b.neig = 0; b.nick = 0; b.g0 = H.bodenLokal(b.x, b.z, b.g0 + 0.5) ?? b.g0; this.setzeBike(b);
 			T.api.kam.ego = m.egoVorher;
 		}
 		ich.vy = 0; ich.amBoden = true;
@@ -284,7 +308,7 @@ export class Spiele {
 	}
 	kamZiel(m) {
 		if (m.art !== 'hover') return null;
-		const b = m.b, p = this.welt(b.x, b.y + b.hoch + 0.9, b.z);
+		const b = m.b, p = this.welt(b.x, b.y + b.g0 + b.hoch + 0.9, b.z);
 		return { ziel: p, abstand: 4.6 };
 	}
 	ego(m, auge) {
@@ -357,6 +381,7 @@ export class Spiele {
 	update(dt) {
 		const T = this.T, U = this.U, ich = T.api.ich, kam = T.api.camera.position, t = T.zeit;
 		const inHalle = U.inHalle(kam) || U.inHalle(ich.pos);
+		if (U.gruppe.visible) this.fuhrpark.update(dt); // Karts, Golfkarts, E-Roller: Mitspieler, Ausrollen, Sichtbarkeit
 		// Schießstand: kippende Platten, fahrende Scheiben, Leuchtspur
 		if (inHalle) for (const z of this.ziele) {
 			if (z.art === 'platte') { z.m.rotation.x = z.kipp * 1.4; z.kipp = Math.max(0, z.kipp - dt * 0.12); }
@@ -394,21 +419,22 @@ export class Spiele {
 			// Hoverbike eines Mitspielers
 			if (Array.isArray(tw.hb) && tw.hb.length === 6 && tw.hb.every(Number.isFinite) && this.bikes[tw.hb[0]]) {
 				const b = this.bikes[tw.hb[0]], a = Math.min(1, dt * 10);
-				b.fremd = s.id; b.x += (tw.hb[1] - b.x) * a; b.z += (tw.hb[3] - b.z) * a; b.hoch = tw.hb[2]; b.r = zumWinkel(b.r, tw.hb[4], a); b.neig = tw.hb[5];
+				b.fremd = s.id; b.x += (tw.hb[1] - b.x) * a; b.z += (tw.hb[3] - b.z) * a; b.g0 = 0; b.nick = 0; b.hoch = tw.hb[2]; b.r = zumWinkel(b.r, tw.hb[4], a); b.neig = tw.hb[5];
 				this.setzeBike(b);
-				const f = s.figur, sattel = this.welt(b.x - Math.sin(b.r) * 0.25, b.y + b.hoch + 0.32, b.z - Math.cos(b.r) * 0.25), k = f.groesse / 1.8;
+				const f = s.figur, sattel = this.welt(b.x - Math.sin(b.r) * 0.25, b.y + b.g0 + b.hoch + 0.32, b.z - Math.cos(b.r) * 0.25), k = f.groesse / 1.8;
 				f.gruppe.position.set(sattel.x, sattel.y - 0.84 * k, sattel.z); f.gruppe.rotation.y = this.weltR(b.r); f.sitzeMoto(true, { fuss: { z: 0.05, y: -0.55 }, griff: { z: 0.52, y: 0.12 }, vor: 0.5 });
 			}
 			if (tw.wf || tw.pm) P.waffe(s.figur, 1);
 		}
-		for (const b of this.bikes) { if (b.fremd && ![...T.api.andere.values()].some(s => s.id === b.fremd && Array.isArray(T.twVon(s)?.hb) && T.twVon(s).hb[0] === b.i)) { b.fremd = null; } if (!b.fremd && T.modus?.b !== b) { b.vx *= 0.9; b.vz *= 0.9; this.setzeBike(b); } }
+		for (const b of this.bikes) { if (b.fremd && ![...T.api.andere.values()].some(s => s.id === b.fremd && Array.isArray(T.twVon(s)?.hb) && T.twVon(s).hb[0] === b.i)) { b.fremd = null; b.g0 = this.U.halle.bodenLokal(b.x, b.z, b.g0 + b.hoch + 0.3) ?? 0; b.hoch = 0; b.vy = 0; } if (!b.fremd && T.modus?.b !== b) { b.vx *= 0.9; b.vz *= 0.9; this.setzeBike(b); } }
 		if (this.kugeln.length) this.bewegeKugeln(dt);
 		if (this.rotT > 0) { this.rotT -= dt; this.rot.style.opacity = String(Math.max(0, this.rotT / 0.6)); } else if (this.rot.style.opacity !== '0') this.rot.style.opacity = '0';
 		if (!T.modus && !this.hand && T.modus?.art !== 'matte') { /* Tafel gehört dem Wald, wenn dort */ }
 	}
 	stand(s) {
 		const m = this.T.modus;
-		if (m?.von === this && m.art === 'hover') { const b = m.b; s.hb = [b.i, r2(b.x), r2(b.hoch), r2(b.z), r2(b.r), r2(b.neig)]; }
+		this.fuhrpark.stand(s); // tw.fu
+		if (m?.von === this && m.art === 'hover') { const b = m.b; s.hb = [b.i, r2(b.x), r2(b.g0 + b.hoch), r2(b.z), r2(b.r), r2(b.neig)]; } // hb[2] = Höhe über Hallenboden 0
 		if (m?.von === this && m.art === 'waffe') s.wf = 1;
 		if (this.hand) s.pm = 1;
 		if (this.meinePb.length) s.pb = this.meinePb;

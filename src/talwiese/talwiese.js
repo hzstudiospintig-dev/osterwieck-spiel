@@ -55,12 +55,13 @@ class Talwiese {
 		const T = this;
 		this.natur = new Natur(T);
 		this.sitzecke = new Sitzecke(T);
-		this.boot = new Boot(T);
+		this.boote = [new Boot(T, 0)];
+		for (const h of this.bootPlaetze(2)) this.boote.push(new Boot(T, this.boote.length, h));
 		this.wald = new Wald(T);
 		this.unterwelt = new Unterwelt(T);
 		await this.unterwelt.baue();
 		this.spiele = new Spiele(T);
-		this.teile = [this.natur, this.sitzecke, this.boot, this.wald, this.unterwelt, this.spiele];
+		this.teile = [this.natur, this.sitzecke, ...this.boote, this.wald, this.unterwelt, this.spiele];
 		// Punktlichter: drei Stück, jedes Bild an die nächsten Lichtquellen gesetzt (feste Anzahl, sonst übersetzt three.js die Shader neu)
 		this.lampen = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffa040, 0, 20, 1.6); this.api.scene.add(l); return l; });
 		this.baueAnzeige();
@@ -68,11 +69,29 @@ class Talwiese {
 		this.eingaben();
 	}
 
+	// Das Boot, um das es gerade geht: meins, sonst eins auf Fahrt durch die Schleuse, sonst das erste
+	get boot() { const b = this.boote; return (this.modus?.art === 'boot' && this.modus.von) || b.find(x => x.fahrt) || b.find(x => x.ort === 'fahrt') || b[0]; }
+	// Liegeplätze für weitere Boote: neben dem ersten am Ufer (Bug im Wasser, Heck am Land, nicht an Bank oder Feuer)
+	bootPlaetze(zahl) {
+		const b = this.d.boot, qx = Math.cos(b.r), qz = -Math.sin(b.r), aus = [];
+		const vx = Math.sin(b.r + Math.PI), vz = Math.cos(b.r + Math.PI); // Richtung Bug (zum Wasser)
+		for (const off of [1.9, -1.9, 3.8, -3.8, 5.7, -5.7, 7.6, -7.6]) {
+			if (aus.length >= zahl) break;
+			for (const schub of [0, 0.6, -0.6, 1.2]) {
+				const x = b.x + qx * off + vx * schub, z = b.z + qz * off + vz * schub;
+				const bug = this.imTeich(x + vx * 1.6, z + vz * 1.6), heck = this.imTeich(x - vx * 1.6, z - vz * 1.6);
+				const frei = this.blocker.every(k => Math.hypot(k.x - x, k.z - z) > (k.hx !== undefined ? Math.hypot(k.hx, k.hz) : k.r) + 1.4);
+				if (bug && !heck && frei && this.uferAbstand(x, z) < 1.3) { aus.push({ x, z, r: b.r }); break; }
+			}
+		}
+		return aus;
+	}
+
 	// ---------- Welt: Boden, Kollision, Sicht ----------
 	welteinbau() {
 		const w = this.api.welt, T = this;
 		const boden = w.boden.bind(w), block = w.blockiert.bind(w), sicht = w.sichtBlockiert.bind(w);
-		w.boden = (x, z, y, weit) => T.unterwelt.boden(x, z, y) || boden(x, z, y, weit);
+		w.boden = (x, z, y, weit) => T.unterwelt.boden(x, z, y) || (Math.abs(x - T.mitte.x) < 160 && Math.abs(z - T.mitte.z) < 160 && T.unterwelt.stegBoden(x, z, y)) || boden(x, z, y, weit);
 		w.blockiert = (x, z, r = 0.35) => { const u = T.blockiert(x, z, r); return u === undefined ? block(x, z, r) : u; };
 		w.sichtBlockiert = (x, y, z) => { const u = T.unterwelt.sicht(x, y, z); return u === undefined ? sicht(x, y, z) : u; };
 	}
@@ -155,7 +174,8 @@ class Talwiese {
 		const T = this, c = this.api.renderer.domElement;
 		const maus = (e, an) => { if (!T.modus || T.api.zustand() !== 'spiel') return; if (document.pointerLockElement !== c && e.target !== c) return; T.modus.von.maus?.(T.modus, e.button, an); };
 		document.addEventListener('mousedown', e => maus(e, true));
-		document.addEventListener('mouseup', e => maus(e, false));
+		document.addEventListener('mouseup', e => { if (T.modus) T.modus.von.maus?.(T.modus, e.button, false); }); // loslassen immer weitergeben
+		addEventListener('blur', () => { if (T.modus) for (const k of ['KeyQ', 'KeyF']) T.modus.von.taste?.(T.modus, k, false); });
 		addEventListener('keydown', e => {
 			if (e.repeat || !T.modus || e.target instanceof HTMLInputElement) return;
 			T.modus.von.taste?.(T.modus, e.code, true);
@@ -215,6 +235,7 @@ class Talwiese {
 	// ---------- jedes Bild (nach den Mitspielern) ----------
 	update(dt, jetzt) {
 		this.zeit += dt;
+		if (this.modus && this.api.ich.imAuto >= 0) this.beende(true); // per Fahrzeug-Menü ins Auto: Boot/Hängematte freigeben
 		const kam = this.api.camera.position;
 		const nah = Math.hypot(kam.x - this.mitte.x, kam.z - this.mitte.z) < 900 || kam.y < -3;
 		this.gruppe.visible = nah;

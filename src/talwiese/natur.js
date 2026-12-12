@@ -107,6 +107,12 @@ varying vec3 vTwWelt; uniform float uZeit; uniform sampler2D uWellen; uniform ve
 			let x, z, n = 0; do { x = -4484 + zufall() * 82; z = -1025 + zufall() * 78; } while (!T.imTeich(x, z, 3) && ++n < 200);
 			this.enten.push({ e, pos: new V3(x, T.W, z), r: zufall() * 6.28, v: 0, ziel: null, warte: zufall() * 4, wellenT: 0, gruppe: i < 4 ? 0 : 1 });
 		}
+		// zwei Kanadagänse als Paar (Fotos von Ole, 12.12.)
+		for (let i = 0; i < 2; i++) {
+			const e = M.baueEnte(true, true); this.gruppe.add(e.gruppe);
+			let x, z, n = 0; do { x = -4470 + zufall() * 40; z = -1000 + zufall() * 40; } while (!T.imTeich(x, z, 5) && ++n < 200);
+			this.enten.push({ e, pos: new V3(x + i * 0.9, T.W, z), r: zufall() * 6.28, v: 0, ziel: null, warte: zufall() * 4, wellenT: 0, gruppe: 2, gans: true });
+		}
 	}
 	neuesZiel(en) {
 		const T = this.T;
@@ -120,8 +126,8 @@ varying vec3 vTwWelt; uniform float uZeit; uniform sampler2D uWellen; uniform ve
 		en.ziel = null;
 	}
 	bewegeEnten(dt, kam) {
-		const T = this.T, boot = T.boot, gefahr = [];
-		if (boot.ort === 'teich') gefahr.push([boot.pos, 6]);
+		const T = this.T, gefahr = [];
+		for (const boot of T.boote) if (boot.ort === 'teich' && (boot.v || boot.besetzt())) gefahr.push([boot.pos, 6]);
 		gefahr.push([T.api.ich.pos, 3.2]);
 		for (const s of T.api.andere.values()) if (s.da) gefahr.push([s.pos, 3.2]);
 		for (const en of this.enten) {
@@ -140,7 +146,7 @@ varying vec3 vTwWelt; uniform float uZeit; uniform sampler2D uWellen; uniform ve
 			const nx = en.pos.x + Math.sin(en.r) * en.v * dt, nz = en.pos.z + Math.cos(en.r) * en.v * dt;
 			if (T.imTeich(nx, nz, 0.9)) { en.pos.x = nx; en.pos.z = nz; } else { en.r += 2.2; en.ziel = null; }
 			// nicht ineinander
-			for (const o of this.enten) if (o !== en) { const dx = en.pos.x - o.pos.x, dz = en.pos.z - o.pos.z, d = Math.hypot(dx, dz); if (d < 0.7 && d > 1e-3) { en.pos.x += dx / d * (0.7 - d) * 0.5; en.pos.z += dz / d * (0.7 - d) * 0.5; } }
+			for (const o of this.enten) if (o !== en) { const dx = en.pos.x - o.pos.x, dz = en.pos.z - o.pos.z, d = Math.hypot(dx, dz), ab = en.gans || o.gans ? 1.3 : 0.7; if (d < ab && d > 1e-3) { en.pos.x += dx / d * (ab - d) * 0.5; en.pos.z += dz / d * (ab - d) * 0.5; } }
 			en.e.gruppe.position.set(en.pos.x, T.W + 0.02, en.pos.z); en.e.gruppe.rotation.y = en.r;
 			en.e.update(T.zeit, dt, en.v);
 			en.wellenT -= dt;

@@ -4,8 +4,10 @@
 import * as THREE from 'three';
 import { baueKarosserie, setzeSpiegelung, tuneKarosserie, raeumeTuning } from './fahrzeuge/karosserie.js';
 import { MODELLE } from './fahrzeuge/modelle.js';
+import { baueInnenraum } from './fahrzeuge/innenraum.js';
 import { pruefeTuning, tuningWerte, wirkung } from './fahrzeuge/tuning.js';
 import { holeKontext, ausgang, strauchTon } from './ton.js'; // Ton
+import { gleite } from './fahrzeuge/wand.js';
 import { setzeUntergrund, startUntergrund, startSenkrecht, senkrecht, feder, rauheit } from './fahrzeuge/untergrund.js';
 
 // Die acht Autos im Spiel: Modell, Lackfarbe, Kennzeichen (HZ = Landkreis Harz). Die Reihenfolge ist bei allen
@@ -235,10 +237,26 @@ export class Auto {
 	// frei werden nur die eigenen Teile: Lampen und Kennzeichen.
 	entferne() {
 		meldeFahrzeugAb(this);
+		this.modell.intern?.innen?.raeume();
 		this.gruppe.removeFromParent();
 		raeumeTuning(this.modell);
 		for (const m of [...this.licht.vorn, ...this.licht.hinten]) m.dispose();
 		this.gruppe.traverse(o => { if (o.material?.map?.isCanvasTexture && o.material.isMeshBasicMaterial) { o.material.map.dispose(); o.material.dispose(); } });
+	}
+
+	// Augenhöhe in der Ego-Sicht (über der Straße, im Fahrzeug gemessen); sinkt mit der Tieferlegung. undefined = Fahrzeug ohne Angabe (Motorrad)
+	get egoAugeY() { const y = this.modell.egoAugeY; return y === undefined ? undefined : y + (this.modell.intern?.aufbau?.lack?.position.y || 0); }
+
+	// Ego-Sicht: feiner Innenraum (fahrzeuge/innenraum.js) fürs eigene Auto. main.js ruft das jedes Bild, solange der eigene Spieler
+	// in der Ego-Sicht in diesem Auto sitzt (figur = eigene Figur, platz = Sitz). Gebaut wird er beim ersten Aufruf; bleibt der Aufruf
+	// aus, blendet er sich von selbst wieder aus. Lenkrad und Nadeln laufen mit, die Figur bekommt Beine und Hände ans Lenkrad.
+	pflegeInnenraum(dt, figur, platz) {
+		const I = this.modell.intern; if (!I?.form) return;
+		if (!I.innen) {
+			const T = this.spec.technik || {}, diesel = /TDI|\dd\b|Diesel/.test(T.motor || '');
+			I.innen = baueInnenraum(this.modell, { vmax: T.vmax, rpmMax: diesel ? 4600 : this.istSport ? 8200 : 6000, rpmLeer: diesel ? 780 : 850, gaenge: T.vmax > 240 ? 7 : 6 });
+		}
+		I.innen.pflege(this, dt, figur, platz);
 	}
 
 	// Fahrphysik für das Auto, das der eigene Spieler lenkt. Vereinfachtes Reifenmodell (Einspurmodell):
@@ -313,7 +331,7 @@ export class Auto {
 			nx += (s * u + c * v) * h; nz += (c * u - s * v) * h;
 			axS += fx; ayS += fy;
 		}
-		const neuRichtung = psi, sin = Math.sin(psi), cos = Math.cos(psi), tempo = Math.hypot(u, v);
+		let neuRichtung = psi, sin = Math.sin(psi), cos = Math.cos(psi); const tempo = Math.hypot(u, v);
 		this.ax += (axS / n - this.ax) * Math.min(1, dt * 6); this.ay += (ayS / n - this.ay) * Math.min(1, dt * 6);
 		// Rutschen die Räder? (für Reifenspuren und Rauch) – seitlich, blockiert oder durchdrehend beim Anfahren
 		const dreht = gas > 0.9 && nutz >= 1 && Math.abs(u) < 7 ? 0.7 : 0;
@@ -323,7 +341,7 @@ export class Auto {
 
 		// Boden unter den vier Rädern an der neuen Stelle abtasten (sichtbarer Boden + Belag, welt.boden)
 		const hoehe = (zLokal, xLokal) => welt.boden(nx + sin * zLokal + cos * xLokal, nz + cos * zLokal - sin * xLokal, this.pos.y, 60);
-		const vl = hoehe(m.zVorn, m.spur), vr = hoehe(m.zVorn, -m.spur), hl = hoehe(m.zHinten, m.spur), hr = hoehe(m.zHinten, -m.spur);
+		let vl = hoehe(m.zVorn, m.spur), vr = hoehe(m.zVorn, -m.spur), hl = hoehe(m.zHinten, m.spur), hr = hoehe(m.zHinten, -m.spur);
 		if (!vl || !vr || !hl || !hr) { this.tempo = 0; this.uebernimm(); return; } // Kachel fehlt: anhalten
 		setzeUntergrund(this, vl.b, vr.b, hl.b, hr.b);
 		// Kanten und Hindernisse: Wie weit liegt der Boden vor dem Fahrzeug über der geraden Fortsetzung des Bodens darunter (Hang zählt nicht,
@@ -333,23 +351,40 @@ export class Auto {
 		if (!this.luft && gm && Math.abs(u) + Math.abs(v) > 0.3) {
 			const vw = u >= 0 ? 1 : -1, nd = m.laenge / 2 + 0.2, hang = (vorn - hint) / m.radstand;
 			const rad = vw > 0 ? vorn : hint, rueck = vw > 0 ? hint : vorn;
-			const nase = welt.boden(nx + sin * vw * nd, nz + cos * vw * nd, this.pos.y, 60);
+			// steht vor der Nase eine Wand (Haus, Mauer)? Dann regelt das der Wandkontakt unten (schleifen statt Stoß), nicht die Stufe
+			const nwx = nx + sin * vw * nd, nwz = nz + cos * vw * nd, nwand = welt.blockiert?.(nwx, nwz, 0.05);
+			const nase = nwand && !nwand[2]?.laterne ? null : welt.boden(nwx, nwz, this.pos.y, 60);
 			const vorhersage = vw > 0 ? vorn + hang * (nd - m.zVorn) : hint - hang * (nd + m.zHinten);
 			stufe = Math.max(rad - (2 * gm.y - rueck), nase ? nase.y - vorhersage : 0);
 			if (Math.abs(v) > Math.abs(u)) stufe = Math.max(stufe, Math.max(vl.y, vr.y, hl.y, hr.y) - gm.y - 0.35); // quer rutschend: nur grobe Kante
-			if (stufe > 0.7 || Math.max(vl.y, vr.y, hl.y, hr.y) - this.pos.y > 1.4) { stoss(); return; }
+			const wandVorn = () => { if (!welt.blockiert) return false; const hb = m.laenge / 2 - 0.55; for (const zl of [hb, 0, -hb]) { const b = welt.blockiert(nx + sin * zl, nz + cos * zl, 0.95); if (b && !b[2]?.laterne && !b.umfahrbar) return true; } return false; }; // Wand: regelt der Wandkontakt (schleifen)
+			if ((stufe > 0.7 || Math.max(vl.y, vr.y, hl.y, hr.y) - this.pos.y > 1.4) && !wandVorn()) { stoss(); return; }
 		}
 		// Hauswand oder Baum im Weg? (nur in der Welt mit Hausgrundrissen)
 		if (welt.blockiert) {
 			const halb = m.laenge / 2 - 0.55;
+			let wand = null;
 			for (const zl of [halb, 0, -halb]) {
 				const b = welt.blockiert(nx + sin * zl, nz + cos * zl, 0.95);
 				if (!b) continue;
-				// Laterne: fällt um, das Auto verliert nur etwas Tempo (Ole 05.12.); alles andere stoppt wie bisher
-				if (b[2]?.laterne && welt.faelleLaterne) { welt.faelleLaterne(b, sin, cos); u *= 0.85; v *= 0.85; continue; }
-				// Zaun (Holz, Maschendraht, Weide) umfahren: ab ca. 15 km/h kippt das getroffene Feld, das Fahrzeug verliert etwas Tempo (Ole 08.12.2026)
-				if (b.umfahrbar && Math.abs(u) > 4.2 && welt.faelleZaun) { const rv = u >= 0 ? 1 : -1; if (welt.faelleZaun(b, nx + sin * zl, nz + cos * zl, sin * rv, cos * rv)) { u *= 0.85; v *= 0.85; continue; } }
-				stoss(); return;
+				// Laterne: fällt um, das Fahrzeug verliert nur etwas Tempo (Ole 05.12.)
+				if (b[2]?.laterne && welt.faelleLaterne) { welt.faelleLaterne(b, sin, cos); u *= 0.88; v *= 0.88; continue; }
+				// Zaun (Holz, Maschendraht, Weide) umfahren: ab ca. 9 km/h kippt das Feld weg, kostet nur wenig Tempo (Ole 08.12., 12.12.: Rennen)
+				if (b.umfahrbar && Math.hypot(u, v) > 2.5 && welt.faelleZaun) { const rv = u >= 0 ? 1 : -1; if (welt.faelleZaun(b, nx + sin * zl, nz + cos * zl, sin * rv, cos * rv)) { u *= 0.93; v *= 0.93; continue; } }
+				if (!wand) wand = [nx + sin * zl, nz + cos * zl];
+			}
+			// Wand, Mauer, Baum (12.12.2026): schleifen statt zurückfedern, Stärke nach Aufprallwinkel (fahrzeuge/wand.js)
+			if (wand) {
+				const fest = (x, z) => { const b = welt.blockiert(x, z, 0.25); return !!b && !b[2]?.laterne; };
+				const trifft = (x, z, p) => { const sp = Math.sin(p), cp = Math.cos(p); for (const zl of [halb, 0, -halb]) { const b = welt.blockiert(x + sp * zl, z + cp * zl, 0.95); if (b && !b[2]?.laterne && !(b.umfahrbar && b.seg?.um)) return true; } return false; };
+				const g = gleite({ dt, px: this.pos.x, pz: this.pos.z, nx, nz, psi: neuRichtung, psiAlt: this.richtung, u, v, kontakt: wand, fest, trifft });
+				if (!g) { stoss(); return; }
+				nx = g.x; nz = g.z; u = g.u; v = g.v; neuRichtung = g.psi; sin = Math.sin(g.psi); cos = Math.cos(g.psi);
+				{ const a1 = hoehe(m.zVorn, m.spur), a2 = hoehe(m.zVorn, -m.spur), a3 = hoehe(m.zHinten, m.spur), a4 = hoehe(m.zHinten, -m.spur); if (a1 && a2 && a3 && a4) { vl = a1; vr = a2; hl = a3; hr = a4; } } // Boden an der neuen Stelle
+				stufe = 0; // die Wand war keine Bordsteinkante
+				if (Math.max(vl.y, vr.y, hl.y, hr.y) - this.pos.y > 1.4) { stoss(); return; }
+				r *= 1 - 0.85 * g.k;
+				if (g.k > 0.45 && g.tempo > 5) this.ereignis = { art: 'wand', staerke: Math.min(1, g.k * g.tempo / 14) };
 			}
 			// Büsche und Hecken sind weich: durchfahrbar, beim Eintritt etwas langsamer, dabei raschelt es (kein Hindernis mehr)
 			if (welt.strauchBei) {
