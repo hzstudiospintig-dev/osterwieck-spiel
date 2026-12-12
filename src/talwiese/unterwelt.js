@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import * as M from './modelle.js';
 import { baueHalle } from './halle.js';
 import { dreheY, zurueckY, winkelDiff } from './talwiese.js';
+import { TUNNEL_B, TUNNEL_KANAL } from './modelle.js';
 
 const V3 = THREE.Vector3;
 const SCHACHT_OBEN = -6, TIEFE = 36, TUNNEL = 40, HALLE_Y = -41, WASSER_UNTEN = SCHACHT_OBEN - TIEFE; // -42
@@ -142,7 +143,7 @@ export class Unterwelt {
 	tunnelLokal(x, z) { return zurueckY(this.r, x - this.T0.x, z - this.T0.z); }
 	inHalle(p) { if (p.y > HALLE_Y + 17 || p.y < HALLE_Y - 4) return false; const [lx, lz] = this.lokal(p.x, p.z); return this.halle.imRaum(lx, lz, 0.5); } // alle Räume der Halle (Zentrale, Gänge, Kartbahn, Stunthalle …)
 	inSchacht(p) { if (p.y > SCHACHT_OBEN + 5 || p.y < WASSER_UNTEN - 3) return false; const [lx, lz] = this.schachtLokal(p.x, p.z); return Math.abs(lx) < 3.3 && Math.abs(lz) < 7.3; }
-	inTunnel(p) { if (p.y > WASSER_UNTEN + 7 || p.y < WASSER_UNTEN - 3) return false; const [lx, lz] = this.tunnelLokal(p.x, p.z); return Math.abs(lx) < 3.8 && lz < 0.6 && lz > -TUNNEL - 0.6; }
+	inTunnel(p) { if (p.y > WASSER_UNTEN + 7 || p.y < WASSER_UNTEN - 3) return false; const [lx, lz] = this.tunnelLokal(p.x, p.z); return Math.abs(lx) < TUNNEL_B + 0.3 && lz < 0.6 && lz > -TUNNEL - 0.6; }
 	unterTage(p) { return p.y < -4 && (this.inHalle(p) || this.inSchacht(p) || this.inTunnel(p)); }
 	// Wasser unter Tage, auf dem das Boot fährt: Schacht (unten), Tunnel, Hafenbecken der Halle
 	wasserUnten(x, z, rand = 0) {
@@ -152,13 +153,30 @@ export class Unterwelt {
 		const [hx, hz] = this.lokal(x, z); return hx > -61.5 && hx < -58 && Math.abs(hz) < 2.3 - rand; // Übergang Tunnel → Becken
 	}
 	imSchachtUnten(x, z) { const [sx, sz] = this.schachtLokal(x, z); return Math.abs(sx) < 2.6 && sz > -4.6 && sz < 6.4; }
-	imBecken(x, z, rand = 0) { const [lx, lz] = this.lokal(x, z); return lx > -59.6 + rand && lx < -34.4 - rand && Math.abs(lz) < 4.4 - rand; }
+	imBecken(x, z, rand = 0) { const [lx, lz] = this.lokal(x, z); return lx > -59.6 + rand && lx < -34.4 - rand && Math.abs(lz) < (lx < -50 ? 2.4 : 4.4) - rand; } // vorne (am Portal) schmal: Stege links und rechts
+	// Tunnel zwischen Schleusenkammer und Halle (samt Wänden), ohne die Kammer selbst
+	imTunnelRaum(x, z) { const [tx, tz] = this.tunnelLokal(x, z); return Math.abs(tx) < TUNNEL_B + 0.6 && tz < 0.6 && tz > -TUNNEL; }
+	// zu Fuß im Wasser unter Tage (Kanal, Kammer, Becken)?
+	imWasser(p) { return p.y < WASSER_UNTEN + 0.45 && p.y > WASSER_UNTEN - 3 && this.wasserUnten(p.x, p.z, -0.3); }
+	// nächste trockene, freie Stelle (Fahrweg, Steg, Kai) im Umkreis: zum Aussteigen aus dem Boot und zum Herausklettern
+	trockenBei(x, z, weit = 12) {
+		const frei = (px, pz) => {
+			if (this.wasserUnten(px, pz, -0.45)) return null;
+			const g = this.boden(px, pz, HALLE_Y + 0.3); if (!g || Math.abs(g.y - HALLE_Y) > 0.3) return null;
+			const ich = this.T.api.ich, alt = ich.pos.y; ich.pos.y = HALLE_Y; // Prüfen wie jemand, der dort steht (nicht im Wasser)
+			const b = this.blockiert(px, pz, 0.45); ich.pos.y = alt;
+			return b ? null : { x: px, y: g.y, z: pz };
+		};
+		for (let d = 0.8; d <= weit; d += 0.4) for (let k = 0; k < 24; k++) { const w = k / 24 * Math.PI * 2, p = frei(x + Math.sin(w) * d, z + Math.cos(w) * d); if (p) return p; }
+		return null;
+	}
 
 	// ---------- Boden, Kollision, Sicht (main.js über talwiese.js) ----------
 	boden(x, z, y) {
 		if (y === undefined || y > -1.5) return null;
 		const p = { x, y, z };
-		if (this.inSchacht(p) || this.inTunnel(p)) return { y: WASSER_UNTEN, b: 1 }; // Schacht/Tunnel: nur Wasser unten
+		if (this.inSchacht(p)) return { y: WASSER_UNTEN, b: 1 }; // Schleusenkammer: nur Wasser
+		if (this.imTunnelRaum(x, z)) { const [tx] = this.tunnelLokal(x, z); return { y: Math.abs(tx) < TUNNEL_KANAL ? WASSER_UNTEN : HALLE_Y, b: 1 }; } // Tunnel: Kanal (Wasser) und Fahrwege auf Hallenhöhe
 		if (y > -12) return null;
 		const [lx, lz] = this.lokal(x, z);
 		const best = this.halle.bodenLokal(lx, lz, y - HALLE_Y); // Räume, Becken, Gruben, Rampen, Podeste: halle.js
@@ -168,12 +186,25 @@ export class Unterwelt {
 	blockiert(x, z, r) {
 		const ich = this.T.api.ich;
 		if (ich.pos.y > -12) return undefined;
+		const nass = this.imWasser(ich.pos); // wer schon im Wasser ist, darf sich darin bewegen (und wird herausgeholt)
+		if (this.imTunnelRaum(x, z)) { // Tunnel: Wände, Stirnwand an der Schleuse, Kanalkante
+			const [tx, tz] = this.tunnelLokal(x, z), ax = Math.abs(tx);
+			if (ax > TUNNEL_B - r) return WAND;
+			if (ax >= TUNNEL_KANAL && tz > -r - 0.05) return WAND; // Stirnwand neben dem Tor
+			if (!nass && ax < TUNNEL_KANAL + r * 0.6) return WAND; // nicht ins Wasser laufen oder fahren
+			return null;
+		}
 		const [lx, lz] = this.lokal(x, z);
-		if (!this.halle.imRaum(lx, lz, -(r + 0.4))) return this.halle.imRaum(lx, lz, 2) ? WAND : (this.inSchacht(ich.pos) || this.inTunnel(ich.pos) ? null : WAND);
+		if (lx < -58 && lx > -60.6 && Math.abs(lz) < TUNNEL_B + 1) { // Portal zum Tunnel: Seitenwände, sonst nur die Beckenkanten
+			if (Math.abs(lz) > TUNNEL_B - r) return WAND;
+			if (!nass && Math.abs(lz) < TUNNEL_KANAL + r * 0.6) return WAND;
+			if (lx <= -60) return null;
+		} else if (!this.halle.imRaum(lx, lz, -(r + 0.4))) return this.halle.imRaum(lx, lz, 2) ? WAND : (this.inSchacht(ich.pos) || this.inTunnel(ich.pos) ? null : WAND);
 		const fy = ich.pos.y - HALLE_Y;
 		for (const k of this.kollision) {
 			if (lx < k[0] - r || lx > k[2] + r || lz < k[1] - r || lz > k[3] + r) continue;
 			const unter = k[5] ?? 0;
+			if (nass && k.becken) continue; // im Becken: Kante hält nicht fest
 			if (unter < fy + 1.7 && k[4] > fy + 0.36) return WAND;
 		}
 		return null;
@@ -183,7 +214,7 @@ export class Unterwelt {
 		const p = new V3(x, y, z);
 		if (this.inHalle(p)) { const [lx, lz] = this.lokal(x, z), ly = y - HALLE_Y; return !this.halle.sichtFrei(lx, ly, lz); }
 		if (this.inSchacht(p)) { const [lx, lz] = this.schachtLokal(x, z); return !(Math.abs(lx) < 2.8 && Math.abs(lz) < 6.8 && y < SCHACHT_OBEN + 3.6); }
-		if (this.inTunnel(p)) { const [lx] = this.tunnelLokal(x, z); return !(Math.abs(lx) < 3.3 && y < WASSER_UNTEN + 5.6); }
+		if (this.inTunnel(p)) { const [lx] = this.tunnelLokal(x, z); return !(Math.abs(lx) < TUNNEL_B - 0.4 && y < WASSER_UNTEN + 5.5); }
 		return true;
 	}
 	wasserTon(kam) { return this.inSchacht(kam) || this.inTunnel(kam) ? 1 : this.inHalle(kam) ? 0.35 : 0; }
@@ -305,7 +336,7 @@ export class Unterwelt {
 		if (unten) {
 			a.sonne.intensity = 0; a.sonne.castShadow = false;
 			a.himmelLicht.color.set(0xfff3e6); a.himmelLicht.groundColor.set(0x4a4744); // warmweißes Grundlicht (Halle: dunkles Holz, Schwarz, Sichtbeton)
-			a.himmelLicht.intensity = this.inHalle(kam) ? 1.3 : 0.55;
+			a.himmelLicht.intensity = this.inHalle(kam) ? 1.3 : 0.85; // Tunnel und Kammer etwas heller (12.12. abends: Fahrwege sichtbar)
 			if (a.scene.fog) { a.scene.fog.color.set(0x0a0e14); }
 		} else if (this.unten) { // gerade wieder oben: Tageslicht sofort neu rechnen
 			a.tageszeit()?.update(performance.now(), null, true);
@@ -319,6 +350,12 @@ export class Unterwelt {
 
 	update(dt, jetzt) {
 		const T = this.T, kam = T.api.camera.position, t = T.zeit;
+		// Nie stecken bleiben (Ole 12.12.): wer zu Fuß ins Wasser gerät (Kanal, Kammer, Becken), klettert nach kurzer Zeit am nächsten Weg heraus
+		const ich = T.api.ich;
+		if (ich && ich.imAuto < 0 && !T.lenkt() && this.imWasser(ich.pos)) {
+			this.nass = (this.nass || 0) + dt;
+			if (this.nass > 0.9) { this.nass = 0; const z = this.trockenBei(ich.pos.x, ich.pos.z, 16); if (z) { ich.pos.set(z.x, z.y, z.z); ich.vy = 0; T.api.kurzTipp('Aus dem Wasser geklettert.'); } }
+		} else this.nass = 0;
 		if (!this.getarnt && this.geladen(T.d.durchlass.x, T.d.durchlass.z)) { this.getarnt = true; this.tarne(T.d.durchlass); }
 		const unten = this.unterTage(kam) || (T.modus?.art === 'boot' && T.modus.von.fahrt?.phase === 'schacht');
 		this.gruppe.visible = unten || kam.y < -3;

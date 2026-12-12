@@ -233,26 +233,32 @@ function dock(H) {
 	// Wasser (eigenes Gitter, Wellen wandern)
 	const w = new THREE.Mesh(new THREE.PlaneGeometry(26, 10), H.stoffe.wasser); w.rotation.x = -PI / 2; w.position.set(-47, -1, 0); w.name = 'halle_wasser'; H.gruppe.add(w);
 	H.anim.push(t => { H.stoffe.wasser.normalMap.offset.set(t * 0.03, t * 0.017); });
-	// Tunnelportal mit Lichtrahmen (Öffnung z −4,5…4,5 bis y = 5 bleibt frei)
+	// Tunnelportal mit Lichtrahmen (12.12. abends: Öffnung z −6…6 bis y = 5, so breit wie der Tunnel mit seinen Fahrwegen)
 	for (const sz of [-1, 1]) {
-		s.q('metall', DUNKEL, -60, -2.5, sz * 4.5, -59.2, 6, sz * 5.4);
-		s.band('lauf', L(NEON.cyan, 3), [-59.18, -0.9, sz * 4.72], [-59.18, 5.2, sz * 4.72], [0, 0, sz * 0.26], 1.2);
-		s.band('lauf', L(NEON.cyan, 3), [-59.9, -0.9, sz * 4.49], [-59.9, 5, sz * 4.49], [0.6, 0, 0], 1.2);
-		s.band('warn', 0xffffff, [-59.17, 0, sz * 5.06], [-59.17, 1.6, sz * 5.06], [0, 0, sz * 0.3], 0.5, [1, 0, 0]);
-		s.box('blinkA', L(NEON.orange, 3), -59.1, 6.25, sz * 5.0, 0.24, 0.24, 0.24);
+		s.q('metall', DUNKEL, -60, -2.5, sz * 6, -59.2, 6, sz * 6.9);
+		s.band('lauf', L(NEON.cyan, 3), [-59.18, 0, sz * 6.22], [-59.18, 5.2, sz * 6.22], [0, 0, sz * 0.26], 1.2);
+		s.band('lauf', L(NEON.cyan, 3), [-59.9, 0, sz * 5.99], [-59.9, 5, sz * 5.99], [0.6, 0, 0], 1.2);
+		s.band('warn', 0xffffff, [-59.17, 0, sz * 6.56], [-59.17, 1.6, sz * 6.56], [0, 0, sz * 0.3], 0.5, [1, 0, 0]);
+		s.box('blinkA', L(NEON.orange, 3), -59.1, 6.25, sz * 6.5, 0.24, 0.24, 0.24);
+		// Steg vom Tunnel-Fahrweg zum Kai: Boden auf Hallenhöhe über dem vorderen Becken (z 2,5…5), Seiten zum Wasser
+		s.flach('boden', 0xffffff, 0, -60, Math.min(sz * 2.5, sz * 5), -50, Math.max(sz * 2.5, sz * 5));
+		s.wandZ('wand', BW, sz * 2.5, -60, -50, -2.5, 0, -sz); s.wandX('wand', BW, -50, Math.min(sz * 2.5, sz * 4.9), Math.max(sz * 2.5, sz * 4.9), -2.5, 0, 1);
+		s.q('metall', STAHL, -60, -0.3, sz * 2.38, -50, 0.012, sz * 2.56); s.q('metall', STAHL, -50.18, -0.3, sz * 2.5, -50, 0.012, sz * 4.9);
+		s.band('warn', 0xffffff, [-60, 0.02, sz * 2.75], [-50, 0.02, sz * 2.75], [0, 0, sz * 0.4], 0.9, [0, 1, 0]);
+		s.band('lauf', L(NEON.cyan, 2.6), [-60, -0.24, sz * 2.43], [-50, -0.24, sz * 2.43], [0, 0.13, 0], 1.5);
 	}
-	s.q('metall', DUNKEL, -60, 5, -5.4, -59.2, 6, 5.4);
-	s.band('lauf', L(NEON.cyan, 3), [-59.18, 5.2, -4.98], [-59.18, 5.2, 4.98], [0, 0.26, 0], 1.2);
-	s.band('lauf', L(NEON.cyan, 3), [-59.9, 4.99, -4.5], [-59.9, 4.99, 4.5], [0.6, 0, 0], 1.2);
+	s.q('metall', DUNKEL, -60, 5, -6.9, -59.2, 6, 6.9);
+	s.band('lauf', L(NEON.cyan, 3), [-59.18, 5.2, -6.48], [-59.18, 5.2, 6.48], [0, 0.26, 0], 1.2);
+	s.band('lauf', L(NEON.cyan, 3), [-59.9, 4.99, -6], [-59.9, 4.99, 6], [0.6, 0, 0], 1.2);
 	s.tafel('schild', atlas.feld('DOCK 01', 96), L(NEON.cyan, 2.4), [-59.9, 7.0, 0], ...NACH_X, 1.1);
 	// Kaikanten: Stahlkante, Warnband, Lauflicht zum Wasser, Leitlinie
 	for (const sz of [-1, 1]) {
-		s.q('metall', STAHL, -60, -0.3, sz * 4.88, -34, 0.012, sz * 5.06);
-		s.band('warn', 0xffffff, [-59.2, 0.02, sz * 5.06], [-34, 0.02, sz * 5.06], [0, 0, sz * 0.45], 0.9, [0, 1, 0]);
-		s.band('lauf', L(NEON.cyan, 2.6), [-60, -0.24, sz * 4.87], [-34, -0.24, sz * 4.87], [0, 0.13, 0], 1.5);
+		s.q('metall', STAHL, -50, -0.3, sz * 4.88, -34, 0.012, sz * 5.06);
+		s.band('warn', 0xffffff, [-50, 0.02, sz * 5.06], [-34, 0.02, sz * 5.06], [0, 0, sz * 0.45], 0.9, [0, 1, 0]);
+		s.band('lauf', L(NEON.cyan, 2.6), [-50, -0.24, sz * 4.87], [-34, -0.24, sz * 4.87], [0, 0.13, 0], 1.5);
 		s.flach('farbe', 0x474c54, 0.012, -59.2, sz * 5.51, -34, sz * 8);
 		s.flach('leucht', L(NEON.cyan, 1.8), 0.03, -59.2, sz * 7.95, -34, sz * 8.05);
-		for (const x of [-57, -50.5, -41, -36]) { // Poller
+		for (const x of [-41, -36]) { // Poller (vorne frei: Weg vom Tunnel auf den Kai)
 			s.zyl('metall', 0x101113, x, 0.28, sz * 5.75, 0.15, 0.2, 0.56, 12); s.zyl('metall', 0x101113, x, 0.59, sz * 5.75, 0.25, 0.25, 0.09, 12); s.zyl('leucht', L(NEON.cyan, 2.5), x, 0.44, sz * 5.75, 0.185, 0.185, 0.05, 12);
 			sperre(x - 0.25, sz * 5.75 - 0.25, x + 0.25, sz * 5.75 + 0.25, 0.65);
 		}
@@ -261,7 +267,7 @@ function dock(H) {
 		for (let y = -2.2; y < 0; y += 0.3) s.rohr('metall', 0x2a2c2f, [-46.25, y, sz * 4.84], [-45.75, y, sz * 4.84], 0.02, 6);
 		// Fender und Unterwasserleuchten
 		for (let x = -44; x <= -36; x += 2) s.zyl('matt', 0x0b0b0c, x, -0.8, sz * 4.8, 0.17, 0.17, 1.3, 10);
-		for (let x = -58; x <= -36; x += 4) s.wandZ('leucht', L(NEON.cyan, 3.2), sz * 4.97, x - 0.5, x + 0.5, -1.75, -1.6, -sz);
+		for (let x = -48; x <= -36; x += 4) s.wandZ('leucht', L(NEON.cyan, 3.2), sz * 4.97, x - 0.5, x + 0.5, -1.75, -1.6, -sz);
 		// Lichtmast am Ende des Stegs
 		s.zyl('metall', DUNKEL, -34.6, 2.6, sz * 8.7, 0.07, 0.1, 5.2, 10); s.box('metall', DUNKEL, -34.6, 5.15, sz * 8.0, 0.1, 0.1, 1.5); s.box('leucht', L(NEON.weiss, 2.6), -34.6, 5.06, sz * 7.5, 0.3, 0.06, 0.5);
 		sperre(-34.75, sz * 8.7 - 0.15, -34.45, sz * 8.7 + 0.15, 5.2);
@@ -793,10 +799,10 @@ function bodenschrift(H, text, x, z, hoehe, blick = 'n', farbe = 0xd9d8d2) {
 // ---------- Zentrale: Hülle der Haupthalle (x −60…60, z −32…32, Decke 16) ----------
 function zentrale(H) {
 	const { s, sperre, atlas } = H;
-	raum(H, -60, -32, 60, 32, 16, { ohneBoden: true, ohneVoute: true, oeffnungen: { n: [[-56, -40, 5.2]], s: [[-56, -40, 5.2]], w: [[-4.5, 4.5, 5]] } });
+	raum(H, -60, -32, 60, 32, 16, { ohneBoden: true, ohneVoute: true, oeffnungen: { n: [[-56, -40, 5.2]], s: [[-56, -40, 5.2]], w: [[-6, 6, 5]] } }); // 12.12. abends: Portal 12 m breit (Kanal + zwei Fahrwege des Tunnels)
 	s.flach('boden', 0xffffff, 0, -60, -32, -34, -5); s.flach('boden', 0xffffff, 0, -60, 5, -34, 32); s.flach('boden', 0xffffff, 0, -34, -32, 60, 32);
 	tor(H, 'z', 32, -56, -40, 5.2); tor(H, 'z', -32, -56, -40, 5.2);
-	sperre(-60, -5, -33.6, 5, 1.2, -3); // Hafenbecken: nicht hineinlaufen
+	sperre(-60, -2.5, -50, 2.5, 1.2, -3).becken = true; sperre(-50, -5, -33.6, 5, 1.2, -3).becken = true; // Hafenbecken: nicht hineinlaufen (vorne schmal, Stege zum Tunnel)
 	// umlaufende Voute auf 7,2 m, feine Lichtlinie unter der Decke
 	sims(H, 'z', 32, -60, 60, 7.2, -1); sims(H, 'z', -32, -60, -25, 7.2, 1); sims(H, 'z', -32, 3, 60, 7.2, 1); sims(H, 'x', 60, -32, 32, 7.2, -1); sims(H, 'x', -60, -32, -5.6, 7.2, 1); sims(H, 'x', -60, 5.6, 32, 7.2, 1);
 	s.wandZ('leucht', L(0xffffff, 1.3), 31.95, -60, 60, 14.2, 14.26, -1); s.wandZ('leucht', L(0xffffff, 1.3), -31.95, -60, 60, 14.2, 14.26, 1);
@@ -1185,7 +1191,7 @@ export function baueHalle() {
 	const gruppe = new THREE.Group(); gruppe.name = 'halle';
 	const stoffe = baueStoffe(), kollision = [], boeden = [], lichter = [], raeume = [], gruben = [], anim0 = [], bereiche = [];
 	// Sperrfläche [x0, z0, x1, z1, oben] bzw. mit Unterkante als 6. Wert [x0, z0, x1, z1, oben, unten] (Möbel auf der Galerie, Grubenränder)
-	const sperre = (x0, z0, x1, z1, oben, unten) => { const e = [Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1), oben]; if (unten !== undefined) e.push(unten); kollision.push(e); };
+	const sperre = (x0, z0, x1, z1, oben, unten) => { const e = [Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1), oben]; if (unten !== undefined) e.push(unten); kollision.push(e); return e; };
 	const H = { gruppe, stoffe, s: null, pb: new Sammler(), sperre, boeden, lichter, raeume, gruben, anim: anim0, anim0, atlas: stoffe.atlas };
 	// Bereiche: je eine Gruppe mit eigenen Gittern; gezeichnet wird nur, was nah genug an der Kamera liegt (weit = Abstand zum Rahmen in m)
 	const bereich = (name, rahmen, weit, bau) => {
@@ -1214,7 +1220,7 @@ export function baueHalle() {
 	const bodenLokal = (lx, lz, fy) => {
 		if (!imRaum(lx, lz)) return null;
 		let best = 0;
-		if (lx < -34 && lx >= -60 && Math.abs(lz) < 5) best = -1.05; // Hafenbecken (Wasser)
+		if (lx < -34 && lx >= -60 && Math.abs(lz) < (lx < -50 ? 2.5 : 5)) best = -1.05; // Hafenbecken (Wasser), vorne zwischen den Stegen schmal
 		else for (const g of gruben) if (lx > g[0] && lx < g[2] && lz > g[1] && lz < g[3]) { best = g[4]; break; }
 		for (const b of boeden) {
 			if (lx < b.x0 || lx > b.x1 || lz < b.z0 || lz > b.z1) continue;

@@ -89,6 +89,7 @@ export class Boot {
 	// freie Stelle an Land neben dem Boot
 	ausstieg() {
 		const T = this.T, grund = T.api.grund;
+		if (this.ort === 'halle') return T.unterwelt.trockenBei(this.pos.x, this.pos.z, 14); // unter Tage (12.12. abends): nächster Fahrweg, Steg oder Kai – auch mitten im Kanal und in der Kammer
 		for (const [q, l] of [[1.5, 0], [-1.5, 0], [0, this.halbe + 0.8], [0, -this.halbe - 0.8], [2.2, 0.8], [-2.2, 0.8], [2.2, -0.8], [-2.2, -0.8], [0, this.halbe + 1.6]]) {
 			const [ox, oz] = dreheY(this.r, q, l), x = this.pos.x + ox, z = this.pos.z + oz;
 			if (this.ort === 'halle' ? T.unterwelt.imBecken(x, z, -0.3) : T.imTeich(x, z)) continue;

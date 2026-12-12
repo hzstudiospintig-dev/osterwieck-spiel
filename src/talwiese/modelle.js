@@ -1106,45 +1106,55 @@ export function baueSchleusenkammer({ einfahrt = true } = {}) {
 }
 
 // ───────────────────────── 14. Tunnel ─────────────────────────
-// Bootstunnel entlang −Z (z = 0 … −laenge), Wasserspiegel y = 0, Kanal x −2.5…2.5, Röhre x −3…4 (Laufsteg rechts bei x 2.5…4, y = 0.7), Scheitel 6 m.
+// Bootstunnel entlang −Z (z = 0 … −laenge), Wasserspiegel y = 0. 12.12. abends neu (Ole: Schleuse und Halle ein Raum, nirgends
+// stecken bleiben): 12 m breit wie das Hallenportal – Kanal x −2.5…2.5 in der Mitte, links und rechts je 3,5 m Fahrweg auf
+// Hallenbodenhöhe (y = 1), Wände bei x = ±6, Gewölbe bis 5,9 m. Bei z = 0 Stirnwand mit dem Tor zur Schleusenkammer (x ±2.5, bis y = 5).
+export const TUNNEL_B = 6, TUNNEL_KANAL = 2.5, TUNNEL_WEG = 1;
 export function baueTunnel(laenge) {
-	const gruppe = new THREE.Group(), L = Math.max(6, laenge), huelle = [];
-	const prof = [[-2.5, -1.5], [-2.5, 0.35], [-3, 0.35], [-3, 3.6]];
-	for (let i = 1; i < 10; i++) { const w = PI - i / 10 * PI; prof.push([0.5 + Math.cos(w) * 3.5, 3.6 + Math.sin(w) * 2.4]); }
-	prof.push([4, 3.6], [4, 0.7], [2.5, 0.7], [2.5, -1.5], [-2.5, -1.5]);
+	const gruppe = new THREE.Group(), L = Math.max(6, laenge), huelle = [], B = TUNNEL_B, K = TUNNEL_KANAL, W = TUNNEL_WEG, WAND = 3.8, SCHEITEL = 5.9;
+	const prof = [[-K, -1.5], [-K, W], [-B, W], [-B, WAND]];
+	for (let i = 1; i < 12; i++) { const w = PI - i / 12 * PI; prof.push([Math.cos(w) * B, WAND + Math.sin(w) * (SCHEITEL - WAND)]); }
+	prof.push([B, WAND], [B, W], [K, W], [K, -1.5], [-K, -1.5]);
 	const fT = (x, y) => mixF(0x55534f, 0x2e2d2b, weich(1.3, -0.3, y) * 0.85); // Anthrazit (Stil der Halle)
 	for (let i = 0; i < prof.length - 1; i++) {
 		const [x0, y0] = prof[i], [x1, y1] = prof[i + 1];
-		huelle.push(teil(viereck([x0, y0, 0], [x1, y1, 0], [x1, y1, -L], [x0, y0, -L], [0.5 - (x0 + x1) / 2, 2.2 - (y0 + y1) / 2, 0]), { uv: 3, f: fT }));
+		huelle.push(teil(viereck([x0, y0, 0], [x1, y1, 0], [x1, y1, -L], [x0, y0, -L], [-(x0 + x1) / 2, 2.6 - (y0 + y1) / 2, 0]), { uv: 3, f: fT }));
 	}
+	// Stirnwand zur Schleusenkammer mit Toröffnung (Kanal bis y = 5)
+	for (const [x0, x1, y0, y1] of [[-B, -K, -1.5, SCHEITEL], [K, B, -1.5, SCHEITEL], [-K, K, 5, SCHEITEL]]) huelle.push(teil(viereck([x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0], [0, 0, -1]), { uv: 3, f: fT }));
 	gruppe.add(netz(huelle, S.tunnel(), false));
-	const wg = new THREE.PlaneGeometry(5, L).rotateX(-PI / 2).translate(0, 0, -L / 2), wuv = wg.attributes.uv, wp = wg.attributes.position;
+	// Fahrwege: dunkler Belag mit hellem Randstreifen am Kanal und Leitlinie
+	const weg = [];
+	for (const s of [-1, 1]) {
+		weg.push(teil(kiste(s > 0 ? K : -B, W, -L, s > 0 ? B : -K, W + 0.02, 0), { f: 0x2b2c2f }));
+		weg.push(teil(kiste(s * (K + 0.06) - 0.06, W + 0.02, -L, s * (K + 0.06) + 0.06, W + 0.035, 0), { f: new THREE.Color(0.92, 0.9, 0.86) })); // Kante zum Wasser
+		weg.push(teil(kiste(s * 4.25 - 0.05, W + 0.02, -L, s * 4.25 + 0.05, W + 0.03, 0), { f: 0x8a8c90 })); // Leitlinie
+	}
+	gruppe.add(netz(weg, S.tunnelMetall(), false));
+	const wg = new THREE.PlaneGeometry(2 * K, L).rotateX(-PI / 2).translate(0, 0, -L / 2), wuv = wg.attributes.uv, wp = wg.attributes.position;
 	for (let i = 0; i < wuv.count; i++) wuv.setXY(i, wp.getX(i) / 4, wp.getZ(i) / 4);
 	const wasser = new THREE.Mesh(wg, S.wasser()); wasser.renderOrder = 2; gruppe.add(wasser);
-	// Spanten alle 6 m (mit Rohrhaltern und Geländerpfosten) als Instanzen
-	const spantForm = einmal('g:spant', () => {
+	// Spanten alle 6 m im Gewölbe, Wandpfeiler bis zum Weg
+	const spantForm = einmal('g:spant12', () => {
 		const t = [], grau = 0x151618;
-		t.push(teil(kiste(-3, 0.35, -0.16, -2.8, 3.6, 0.16), { f: grau }), teil(kiste(3.8, 0.7, -0.16, 4, 3.6, 0.16), { f: grau }));
-		for (let i = 0; i < 10; i++) { const w0 = PI - i / 10 * PI, w1 = PI - (i + 1) / 10 * PI; t.push(teil(stab([0.5 + Math.cos(w0) * 3.38, 3.6 + Math.sin(w0) * 2.28, 0], [0.5 + Math.cos(w1) * 3.38, 3.6 + Math.sin(w1) * 2.28, 0], 0.17, 0.17, 4), { f: grau })); }
-		for (const y of [2.32, 2.78]) t.push(teil(kiste(-2.82, y, -0.04, -2.55, y + 0.05, 0.04), { f: 0x1e1f21 }));
-		for (const z of [0, -2, -4]) t.push(teil(stab([2.62, 0.7, z], [2.62, 1.78, z], 0.024, 0.024, 6), { f: 0x2a2b2e }));
+		for (const s of [-1, 1]) t.push(teil(kiste(s * B - 0.2, W, -0.16, s * B + 0.2, WAND, 0.16), { f: grau }));
+		for (let i = 0; i < 12; i++) { const w0 = PI - i / 12 * PI, w1 = PI - (i + 1) / 12 * PI; t.push(teil(stab([Math.cos(w0) * (B - 0.12), WAND + Math.sin(w0) * (SCHEITEL - WAND - 0.12), 0], [Math.cos(w1) * (B - 0.12), WAND + Math.sin(w1) * (SCHEITEL - WAND - 0.12), 0], 0.17, 0.17, 4), { f: grau })); }
 		return mergeGeometries(t);
 	});
 	const nS = Math.floor(L / 6), spanten = new THREE.InstancedMesh(spantForm, S.tunnelMetall(), nS);
-	for (let k = 0; k < nS; k++) spanten.setMatrixAt(k, _m.makeTranslation(0, 0, -6 * k));
+	for (let k = 0; k < nS; k++) spanten.setMatrixAt(k, _m.makeTranslation(0, 0, -3 - 6 * k));
 	gruppe.add(spanten);
-	// Leuchten: Deckenleisten alle 6 m, Lichtleiste am Steg alle 3 m
+	// Leuchten: Deckenleisten alle 6 m, Lichtleisten an beiden Wänden über dem Weg alle 3 m
 	const nD = Math.floor((L - 3) / 6) + 1, nL = Math.floor((L - 1.5) / 3) + 1, c = new THREE.Color();
-	const leuchten = new THREE.InstancedMesh(einmal('g:leuchte', () => faerbe(new THREE.BoxGeometry(1, 1, 1), 0xffffff)), S.neon(), nD + nL);
-	for (let k = 0; k < nD; k++) { leuchten.setMatrixAt(k, _m.makeScale(0.34, 0.07, 2.6).setPosition(0.5, 5.93, -3 - 6 * k)); leuchten.setColorAt(k, c.setRGB(1.6, 1.8, 2.0)); }
-	for (let k = 0; k < nL; k++) { leuchten.setMatrixAt(nD + k, _m.makeScale(0.05, 0.05, 1.8).setPosition(2.49, 0.71, -1.5 - 3 * k)); leuchten.setColorAt(nD + k, c.setRGB(1.3, 1.26, 1.18)); }
+	const leuchten = new THREE.InstancedMesh(einmal('g:leuchte', () => faerbe(new THREE.BoxGeometry(1, 1, 1), 0xffffff)), S.neon(), nD + 2 * nL);
+	for (let k = 0; k < nD; k++) { leuchten.setMatrixAt(k, _m.makeScale(0.4, 0.07, 2.6).setPosition(0, SCHEITEL - 0.08, -3 - 6 * k)); leuchten.setColorAt(k, c.setRGB(1.6, 1.8, 2.0)); }
+	for (const [j, s] of [[0, -1], [1, 1]]) for (let k = 0; k < nL; k++) { const i = nD + j * nL + k; leuchten.setMatrixAt(i, _m.makeScale(0.05, 0.06, 1.8).setPosition(s * (B - 0.03), W + 0.5, -1.5 - 3 * k)); leuchten.setColorAt(i, c.setRGB(1.3, 1.26, 1.18)); }
 	gruppe.add(leuchten);
-	// Rohre, Kabeltrasse, Geländerholme über die ganze Länge
+	// Rohre und Kabeltrasse an der linken Wand, hoch über dem Weg
 	const lang = [], laengs = (x, y, rad, farbe) => lang.push(teil(stamm(rad, rad, L, 8), { p: [x, y, -L / 2], r: [PI / 2, 0, 0], f: farbe }));
-	laengs(-2.68, 2.5, 0.13, 0x1c1d1f); laengs(-2.72, 2.92, 0.08, 0x2a2b2e); laengs(-2.75, 3.12, 0.045, 0x3a3c40);
-	laengs(2.62, 1.78, 0.026, 0x2a2b2e); laengs(2.62, 1.25, 0.02, 0x2a2b2e);
-	lang.push(teil(kiste(3.9, 3.85, -L, 3.98, 4.4, 0), { f: 0x141517 }));
-	[0x101112, 0x1e1f21, 0x101112, 0x232427, 0x101112].forEach((farbe, i) => lang.push(teil(kiste(3.84, 3.9 + i * 0.1, -L, 3.9, 3.96 + i * 0.1, 0), { f: farbe })));
+	laengs(-B + 0.2, 3.2, 0.13, 0x1c1d1f); laengs(-B + 0.18, 3.55, 0.08, 0x2a2b2e); laengs(-B + 0.16, 3.72, 0.045, 0x3a3c40);
+	lang.push(teil(kiste(B - 0.1, 3.4, -L, B - 0.02, 3.95, 0), { f: 0x141517 }));
+	[0x101112, 0x1e1f21, 0x101112, 0x232427, 0x101112].forEach((farbe, i) => lang.push(teil(kiste(B - 0.16, 3.45 + i * 0.1, -L, B - 0.1, 3.51 + i * 0.1, 0), { f: farbe })));
 	gruppe.add(netz(lang, S.tunnelMetall(), false));
 	return { gruppe };
 }
