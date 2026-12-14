@@ -1302,6 +1302,7 @@ function fuehreKamera(dt, jetzt) {
 	}
 	kam.abstand += (frei - kam.abstand) * Math.min(1, dt * (frei < kam.abstand ? 18 : 3));
 	camera.position.copy(kZiel).addScaledVector(kRicht, kam.abstand);
+	kamAusAuto(camera.position, a); // 14.12.: nie im Inneren eines anderen Autos (Ole sah ins Auto ohne Dach)
 	if (wackel > 0.003) { camera.position.x += (Math.random() - 0.5) * wackel; camera.position.y += (Math.random() - 0.5) * wackel; wackel *= Math.max(0, 1 - dt * 7); } // Rumms nach einem Zusammenstoß
 	camera.lookAt(kZiel);
 	if (a?.istMoto) camera.rotateZ(-a.wank * 0.12);
@@ -1335,6 +1336,18 @@ const winkelDiff = (x, y) => Math.atan2(Math.sin(x - y), Math.cos(x - y));
 function objektiv(near, fov) {
 	if (camera.near === near && camera.fov === fov) return;
 	camera.near = near; camera.fov = fov; camera.updateProjectionMatrix();
+}
+// 14.12.2026 (Ole, Talwiese): Stand man dicht am Auto und zog die Sichtprüfung die Kamera heran, landete sie im Wagen –
+// man sah den hellen Innenraum ohne Dach. Liegt die Kamera in einem nahen Fahrzeug (außer dem eigenen), kommt sie über dessen Dach.
+const kamBox = new THREE.Box3();
+function kamAusAuto(p, eigen) {
+	for (const f of autos) {
+		if (!f || f === eigen || !f.kasten || !f.gruppe?.visible || Math.abs(p.x - f.pos.x) > 7 || Math.abs(p.z - f.pos.z) > 7) continue;
+		if (f._kamH === undefined) { kamBox.setFromObject(f.gruppe); f._kamH = Number.isFinite(kamBox.max.y) ? Math.min(4, Math.max(0.8, kamBox.max.y - f.gruppe.position.y)) : 1.6; }
+		const dx = p.x - f.pos.x, dz = p.z - f.pos.z, s = Math.sin(f.richtung), c = Math.cos(f.richtung);
+		const lz = dx * s + dz * c, lx = dx * c - dz * s, oben = f.pos.y + f._kamH;
+		if (Math.abs(lx) < f.kasten.hb + 0.25 && Math.abs(lz) < f.kasten.hl + 0.25 && p.y > f.pos.y - 0.3 && p.y < oben + 0.25) p.y = oben + 0.25;
+	}
 }
 function egoKamera(a, dt) {
 	const f = ich.figur, k = f.groesse / 1.8;
