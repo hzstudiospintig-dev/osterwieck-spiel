@@ -257,7 +257,7 @@ export class Wetter {
 		const w = this.werte(), fl = this.blitzStaerke();
 		// Optik-Update 15.12.2026: Wasser spiegelt den (immer klaren) Himmel des Spiegelbilds; unter grauer Decke leuchtete es deshalb weiß. Spiegelung folgt jetzt der Bewölkung.
 		const ws = L.wasserStoff; if (ws && this.wasserBasis === undefined) this.wasserBasis = ws.envMapIntensity;
-		if (w.f < 0.002 && fl < 0.002) { if (L.sonne.shadow) L.sonne.shadow.intensity = 1; if (ws) ws.envMapIntensity = this.wasserBasis; return; } // Wetter wirkt nicht: die Werte der Tageszeit bleiben
+		if (w.f < 0.002 && fl < 0.002) { if (L.sonne.shadow) L.sonne.shadow.intensity = 1; if (ws) { ws.envMapIntensity = this.wasserBasis; ws.emissive.setScalar(0); } return; } // Wetter wirkt nicht: die Werte der Tageszeit bleiben
 		const d = w.dunkel * w.f;
 		if (L.sonne.shadow) L.sonne.shadow.intensity = 1 - 0.85 * d; // diffuses Licht: weiche, schwache Schatten
 		L.sonne.intensity = b.sonne * (1 - d);
@@ -265,7 +265,6 @@ export class Wetter {
 		// tags bekommt das Himmelslicht einen Teil des verlorenen Sonnenlichts zurück, nachts bleibt es bei der alten Dämpfung.
 		const tag = weich(-4, 6, this.tz.stand.sonne);
 		L.himmelLicht.intensity = b.himmel * (1 - 0.4 * d + 0.55 * d * tag) + fl * 2.5;
-		if (ws) ws.envMapIntensity = this.wasserBasis * (1 - 0.85 * d);
 		if (L.nebel) { // Nebelfarbe: zum Grau der gleichen Helligkeit, etwas dunkler bei dichter Decke
 			const lum = 0.2126 * b.nebel.r + 0.7152 * b.nebel.g + 0.0722 * b.nebel.b;
 			this.grau.setRGB(lum, lum, lum).multiplyScalar(1 - 0.3 * w.dunkel);
@@ -273,6 +272,8 @@ export class Wetter {
 			L.nebel.color.copy(b.nebel).lerp(this.grau, m);
 			if (fl > 0.01) L.nebel.color.lerp(this.farbe.setRGB(1, 1, 1), fl * 0.6);
 		}
+		// Wasser unter Wolken: das (sehr helle, klare) Spiegelbild fast ausblenden, dafür ein matter Schein in der Farbe des grauen Himmels
+		if (ws) { ws.envMapIntensity = this.wasserBasis * (0.008 + Math.pow(1 - d, 1.4)); if (L.nebel) ws.emissive.copy(L.nebel.color).multiplyScalar(0.26 * d); }
 	}
 	wendeHimmel() {
 		const h = this.himmel; if (!h) return;

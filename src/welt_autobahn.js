@@ -138,7 +138,12 @@ export class Autobahn {
 				if (mitte) this.leit.push({ b, i, o: -(b.pl[i] + LEIT_MITTE), art: 'm' });
 			}
 		}
-		for (const L of this.leit) this.sperre(L.b, L.i, L.o, L.art === 'm' ? 0.28 : 0.14, 0.85);
+		this.leitJe = new Map();
+		for (const L of this.leit) {
+			this.sperre(L.b, L.i, L.o, L.art === 'm' ? 0.28 : 0.14, 0.85);
+			const k = Math.floor((L.b.x[L.i] + L.b.x[L.i + 1]) / 2 / K) + ',' + Math.floor((L.b.z[L.i] + L.b.z[L.i + 1]) / 2 / K);
+			let l = this.leitJe.get(k); if (!l) this.leitJe.set(k, l = []); l.push(L);
+		}
 	}
 	sperre(b, i, o, rad, hoch) {
 		const ax = b.x[i] - b.tz[i] * o, az = b.z[i] + b.tx[i] * o, bx = b.x[i + 1] - b.tz[i + 1] * o, bz = b.z[i + 1] + b.tx[i + 1] * o;
@@ -162,7 +167,6 @@ export class Autobahn {
 			const tx = b.tx[i] + (b.tx[i + 1] - b.tx[i]) * f, tz = b.tz[i] + (b.tz[i + 1] - b.tz[i]) * f, tl = Math.hypot(tx, tz) || 1;
 			const o = ((x - px) * -tz + (z - pz) * tx) / tl, pl = b.pl[i] + (b.pl[i + 1] - b.pl[i]) * f, pr = b.pr[i] + (b.pr[i + 1] - b.pr[i]) * f;
 			let aus = o < -pl ? -pl - o : o > pr ? o - pr : 0;
-			const roh = f * l2 === 0 ? 0 : 0; // (Platzhalter: Überstand am Ende wird unten über den Abstand zum Punkt erfasst)
 			const abstand = Math.hypot(x - px, z - pz), quer = Math.abs(o);
 			if (abstand > quer + 0.01) aus = Math.hypot(aus, Math.sqrt(Math.max(0, abstand * abstand - quer * quer))); // über das Ende hinaus
 			if (aus < bd) { bd = aus; best = { b, i, f, o, aus, y: b.y[i] + (b.y[i + 1] - b.y[i]) * f, br: b.br[i] && b.br[i + 1] }; }
@@ -190,7 +194,7 @@ export class Autobahn {
 					for (let k = 0; k < n; k++) pts.push([w.p[i] + dx * k / n, w.p[i + 1] + dz * k / n]);
 				}
 				pts.push([w.p[w.p.length - 2], w.p[w.p.length - 1]]);
-				const trifft = pts.some(p => { const q = this.naechste(p[0], p[1], this.hashB, 14); return q && q.aus < 4 + w.b / 2 && !q.br; });
+				const trifft = pts.some(p => { const q = this.naechste(p[0], p[1], this.hashT, 14); return q && q.aus < 4 + w.b / 2 && !q.br; });
 				if (!trifft || pts.length < 2) { bleibt.push(w); continue; }
 				// Deckhöhe = Gelände der Kachel (dort liegt die Füllung bis Brückenhöhe), leicht geglättet
 				const y0 = pts.map(p => hl(p[0], p[1])), y = y0.map((v, i) => { let s = 0, c = 0; for (let k = -2; k <= 2; k++) { const j = klemme(i + k, 0, y0.length - 1); s += y0[j]; c++; } return s / c; });
@@ -201,16 +205,18 @@ export class Autobahn {
 			d.wege = bleibt; t.wege = bleibt;
 		}
 		// 2. Objekte, die auf der Fahrbahn stehen würden: Autos aus dem Luftbild, Bäume, Büsche, Laternen, Sitze weglassen
-		const frei = (x, z, r) => { const q = this.naechste(x, z, this.hashB, r + 2); return q && q.aus < r; };
+		const frei = (x, z, r) => { const q = this.naechste(x, z, this.hashT, r + 2); return q && q.aus < r; };
 		const sieb = (liste, breite, teiler, r) => {
 			if (!liste || !liste.length || typeof liste[0] !== 'number') return liste;
 			const neu = []; for (let n = 0; n < liste.length; n += breite) if (!frei(K0x + liste[n] / teiler, K0z + liste[n + 1] / teiler, r)) for (let k = 0; k < breite; k++) neu.push(liste[n + k]);
 			return neu;
 		};
+		// Brückenbauwerke der Autobahn (und der Überführungen darüber) stehen im Gebäudemodell als flache „Häuser“ (Platten ≤ 3 m hoch): weg, die Brücke baut dieses Modul
+		if (d.haeuser?.length) d.haeuser = d.haeuser.filter(hs => { if (!(hs.h < 3.2) || !hs.f) return true; for (const r of hs.f) for (let i = 0; i < r.length; i += 2) if (frei(r[i], r[i + 1], 2.5)) return false; return true; });
 		d.autos = sieb(d.autos, 7, 10, 6.0); d.baeume = sieb(d.baeume, 5, 10, 3.5); d.buesche = sieb(d.buesche, 3, 10, 3.5);
 		if (d.laternen?.length) { d.laternen = d.laternen.filter(p => !frei(p[0], p[2], 4)); t.laternen = d.laternen; }
 		if (d.sitze?.length) d.sitze = d.sitze.filter(s => !frei(s[0], s[1], 5));
-		if (d.zaeune?.length) d.zaeune = d.zaeune.filter(zn => { for (let i = 0; i < zn.p.length; i += 2) if (frei(zn.p[i], zn.p[i + 1], 3)) return false; return true; });
+		if (d.zaeune?.length) d.zaeune = d.zaeune.filter(zn => !this.linieStoert(zn.p, 1.5));
 		// 3. Gelände angleichen: auf der Fahrbahn 25 cm unter dem Deck, daneben Böschung 1:2 (Einschnitt: Gelände höchstens so hoch, Damm: mindestens so hoch)
 		const sp = new Uint8Array(101 * 101);
 		for (let iz = 0; iz < 101; iz++) for (let ix = 0; ix < 101; ix++) {
@@ -235,6 +241,7 @@ export class Autobahn {
 		}
 	}
 	entferne(t) {
+		if (t.schildSperren) for (const [k, l] of this.sperrZ) { const r = l.filter(q => q.u !== t); if (r.length) this.sperrZ.set(k, r); else this.sperrZ.delete(k); }
 		for (const u of t.ueber || []) {
 			for (const H of [this.ueberZ, this.sperrZ]) for (const [k, l] of H) { const r = l.filter(s => s.u !== u); if (r.length) H.set(k, r); else H.delete(k); }
 		}
@@ -272,8 +279,7 @@ export class Autobahn {
 		const l = this.sperrZ.get(zk(Math.floor(x / ZELL), Math.floor(z / ZELL))); if (!l) return null;
 		const yy = y ?? this.refY;
 		for (const s of l) {
-			if (Math.abs(yy - s.y) > 3.2 && !(yy > s.y)) continue; // Fragender ist deutlich unter der Ebene
-			if (yy - s.y > 3.2) continue;                           // … oder deutlich darüber (Flug, andere Ebene)
+			if (Math.abs(yy - s.y) > 3.2) continue;                 // Fragender ist auf einer anderen Ebene (Brücke darüber/darunter, Flug)
 			const dx = s.bx - s.ax, dz = s.bz - s.az, f = klemme(((x - s.ax) * dx + (z - s.az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
 			if (Math.hypot(x - s.ax - dx * f, z - s.az - dz * f) - s.r < r) { const top = s.y + s.top; return { zaun: true, top, oben: top, art: 'l', seg: SEG, umfahrbar: false }; }
 		}
@@ -282,13 +288,23 @@ export class Autobahn {
 	// Alte OSM-Leitplanken entlang der Autobahn (daten/zaeune, Art l) fallen weg: Die Autobahn bringt ihre eigenen mit
 	bereinigeZaeune() {
 		const Z = this.welt.zaeune; if (!Z?.linien || this.zaeuneOk) return; this.zaeuneOk = true;
+		let weg = 0;
 		for (const [n, L] of Z.linien) Z.linien.set(n, L.filter(l => {
-			if (l[0] !== 'l') return true; const p = l[2];
-			for (let i = 0; i < p.length; i += 2) { const q = this.naechste(p[i], p[i + 1], this.hashB, 30); if (q && q.aus < 18) return false; }
-			return true;
+			const raus = this.linieStoert(l[2], l[0] === 'l' ? 18 : 1.2, l[0] === 'l'); if (raus) weg++; return !raus;
 		}));
+		this.zaeuneWeg = weg;
 	}
-	update() { if (this.bereit && !this.zaeuneOk && this.welt.zaeune?.bereit) this.welt.zaeune.bereit.then(() => this.bereinigeZaeune()); }
+	// Läuft die Linie (flache Liste x, z, …) über die Fahrbahn bzw. – bei Leitplanken – in ihre Nähe? Abgetastet alle 2 m, auch zwischen den Punkten.
+	linieStoert(p, r, nurPunkte = false) {
+		for (let i = 0; i < p.length; i += 2) {
+			const q = this.naechste(p[i], p[i + 1], this.hashT, r + 2); if (q && q.aus < r) return true;
+			if (nurPunkte || i + 3 >= p.length) continue;
+			const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], l = Math.hypot(dx, dz), n = Math.floor(l / 2);
+			for (let k = 1; k <= n; k++) { const t = this.naechste(p[i] + dx * k / (n + 1), p[i + 1] + dz * k / (n + 1), this.hashT, r + 2); if (t && t.aus < r) return true; }
+		}
+		return false;
+	}
+	update() { if (this.bereit && !this.zWarte && this.welt.zaeune?.bereit) { this.zWarte = true; this.welt.zaeune.bereit.then(() => this.bereinigeZaeune()); } }
 
 	// ---------- Kachel bauen ----------
 	stoffe() {
@@ -324,18 +340,22 @@ export class Autobahn {
 		for (const [bn, i0] of lauf || []) { // (Segmente dieser Kachel, einzeln: wenige je Kachel, einfach und sicher)
 			const b = this.bahnen[bn], p0 = this.punkt(b, i0, 0), p1 = this.punkt(b, i0, 1);
 			const br = b.br[i0] && b.br[i0 + 1];
-			// Fahrbahn: Randstreifen · Fahrstreifen · Standstreifen (4 Linien über die Breite)
-			for (const [a0, a1, a2, a3, c] of [[-p0.pl, p0.oL, p1.oL, -p1.pl, FARBE.stand], [p0.oL, p0.oR, p1.oL, p1.oR, FARBE.fahr], [p0.oR, p0.pr, p1.oR, p1.pr, b.art === 'a' ? FARBE.stand : FARBE.rampe]]) {
-				const arr = (o0, o1, o2, o3) => streifen(deck, p0, p1, o0, o1, o2, o3, 0, c, c, true);
-				if (a0 === -p0.pl) arr(-p0.pl, p0.oL, -p1.pl, p1.oL); else if (a0 === p0.oL) arr(p0.oL, p0.oR, p1.oL, p1.oR); else arr(p0.oR, p0.pr, p1.oR, p1.pr);
-			}
+			// Fahrbahn: Randstreifen · Fahrstreifen · Standstreifen
+			streifen(deck, p0, p1, -p0.pl, p0.oL, -p1.pl, p1.oL, 0, FARBE.stand, FARBE.stand, true);
+			streifen(deck, p0, p1, p0.oL, p0.oR, p1.oL, p1.oR, 0, FARBE.fahr, FARBE.fahr, true);
+			streifen(deck, p0, p1, p0.oR, p0.pr, p1.oR, p1.pr, 0, b.art === 'a' ? FARBE.stand : FARBE.rampe, b.art === 'a' ? FARBE.stand : FARBE.rampe, true);
 			// Linien (weiß): Randlinien, Fahrstreifenlinie gestrichelt (6 m Strich, 12 m Lücke), in den Ausfahrt-Zonen die rechte Randlinie gestrichelt
 			const strichBand = (oc, br_, gestrichelt, P, D) => { // Linie bei Seitenabstand oc (Mitte), Breite br_; Striche P = Periode, D = Länge
+				// Linien einer Rampe, die noch auf der Hauptfahrbahn liegen (Anfang/Ende der Rampe), entfallen: dort gelten die Linien der Hauptfahrbahn
+				const aufHaupt = (q, oq) => { if (b.art !== 'l') return false; if (i0 < 3 || i0 >= b.n - 4) return true; // Rampenenden: keine Linien (Anschluss an die Straße, nie Linien quer über eine Fahrbahn)
+				 const P = ort(q, oq), m = this.naechste(P[0], P[2], this.hashB, 1.5); return !!m && m.b.art === 'a' && m.aus <= 0.3; };
 				const a0 = (b.s[i0] / P) | 0;
-				if (!gestrichelt) { streifen(strich, p0, p1, oc(p0) - br_ / 2, oc(p0) + br_ / 2, oc(p1) - br_ / 2, oc(p1) + br_ / 2, 0.03, FARBE.weiss, FARBE.weiss, false); return; }
+				if (!gestrichelt) { if (aufHaupt(p0, oc(p0)) || aufHaupt(p1, oc(p1))) return; streifen(strich, p0, p1, oc(p0) - br_ / 2, oc(p0) + br_ / 2, oc(p1) - br_ / 2, oc(p1) + br_ / 2, 0.03, FARBE.weiss, FARBE.weiss, false); return; }
 				for (let k = a0 - 1; k <= a0 + 1; k++) {
 					const s0 = Math.max(k * P, b.s[i0]), s1 = Math.min(k * P + D, b.s[i0 + 1]); if (s1 - s0 < 0.2) continue;
+					if (false) continue;
 					const f0 = (s0 - b.s[i0]) / (b.s[i0 + 1] - b.s[i0] || 1), f1 = (s1 - b.s[i0]) / (b.s[i0 + 1] - b.s[i0] || 1), q0 = this.punkt(b, i0, f0), q1 = this.punkt(b, i0, f1);
+					if (aufHaupt(q0, oc(q0)) || aufHaupt(q1, oc(q1))) continue;
 					streifen(strich, q0, q1, oc(q0) - br_ / 2, oc(q0) + br_ / 2, oc(q1) - br_ / 2, oc(q1) + br_ / 2, 0.03, FARBE.weiss, FARBE.weiss, false);
 				}
 			};
@@ -343,7 +363,7 @@ export class Autobahn {
 				strichBand(p => p.oL - 0.15, 0.3, false);
 				const zone = b.zone[i0] || b.zone[i0 + 1];
 				strichBand(p => p.oR + 0.15, zone ? 0.3 : 0.3, zone, 6, 3);
-				const spuren = Math.round((p0.oR - p0.oL) / FS);
+				const spuren = Math.floor((p0.oR - p0.oL) / FS + 0.15);
 				for (let k = 1; k < spuren; k++) strichBand(p => p.oL + FS * k, 0.15, true, 18, 6);
 			} else if (b.zwei) { strichBand(() => 0, 0.15, true, 9, 3); strichBand(p => p.oL - 0.1, 0.2, false); strichBand(p => p.oR + 0.1, 0.2, false); }
 			else { strichBand(p => p.oL - 0.1, 0.2, false); strichBand(p => p.oR + 0.1, 0.2, false); }
@@ -361,12 +381,9 @@ export class Autobahn {
 			}
 		}
 		// Leitplanken (Bauliste von baueSperren): Außen- und Mittelleitplanke
-		for (const L of this.leit) {
-			const [bn, i0] = [L.b.nr, L.i], k = Math.floor((L.b.x[i0] + L.b.x[i0 + 1]) / 2 / K) + ',' + Math.floor((L.b.z[i0] + L.b.z[i0 + 1]) / 2 / K);
-			if (k !== t.i + ',' + t.j) continue;
-			const b = L.b, p0 = this.punkt(b, i0, 0), p1 = this.punkt(b, i0, 1), A = ort(p0, L.o), D = ort(p1, L.o), mitte = L.art === 'm', dick = mitte ? 0.14 : 0.07;
+		for (const L of this.leitJe.get(t.i + ',' + t.j) || []) {
+			const i0 = L.i, b = L.b, p0 = this.punkt(b, i0, 0), p1 = this.punkt(b, i0, 1), A = ort(p0, L.o), D = ort(p1, L.o), mitte = L.art === 'm', dick = mitte ? 0.14 : 0.07;
 			const ux = D[0] - A[0], uz = D[2] - A[2], l = Math.hypot(ux, uz) || 1, tx = ux / l, tz = uz / l;
-			const hoehen = [[0.50, 0.78]]; if (mitte) hoehen.push([0.50, 0.78]);
 			// Planke als Kasten entlang des Stücks (Mitte), dazu Pfosten alle 4 m (jeder Pfosten am Stückanfang)
 			const mx = (A[0] + D[0]) / 2, mz = (A[2] + D[2]) / 2, my = (A[1] + D[1]) / 2;
 			teil.kasten(mx, mz, tx, tz, l / 2 + 0.02, dick, my + 0.50, my + 0.80, FARBE.plank);
@@ -412,6 +429,51 @@ export class Autobahn {
 			for (const sd of [-1, 1]) { const o = sd * (hw + 0.4), P = ort(p0, o, -1.0), Q = ort(p1, o, -1.0), P2 = ort(p0, o, 0), Q2 = ort(p1, o, 0); beton.flaeche([P, Q, Q2, P2], -p0.tz * sd, 0, p0.tx * sd, FARBE.beton); }
 		}
 	}
-	baueSchild() { /* Wegweiser: folgt in Schritt 2 */ }
+	// ---------- Wegweiser (blau, weiße Schrift; Namen und Nummern aus OSM) ----------
+	schildBild(s) {
+		const key = [s.art, s.abstand, s.name, s.ref, s.dest, s.park].join('|');
+		this.schildM ||= new Map(); if (this.schildM.has(key)) return this.schildM.get(key);
+		const c = document.createElement('canvas'); c.width = 512; c.height = 320; const g = c.getContext('2d');
+		const blau = '#0b4f9f', weiss = '#ffffff';
+		g.fillStyle = blau; g.fillRect(0, 0, 512, 320); g.strokeStyle = weiss; g.lineWidth = 8; g.strokeRect(10, 10, 492, 300);
+		g.fillStyle = weiss; g.textBaseline = 'middle';
+		const text = (t, x, y, px, ausr = 'left', fett = true) => { g.font = `${fett ? 'bold ' : ''}${px}px "DIN Alternate","Arial Narrow",Arial,sans-serif`; g.textAlign = ausr; let q = px; while (g.measureText(t).width > 440 && q > 18) { q -= 2; g.font = `${fett ? 'bold ' : ''}${q}px "DIN Alternate","Arial Narrow",Arial,sans-serif`; } g.fillText(t, x, y); };
+		if (s.park) {
+			g.fillStyle = weiss; g.fillRect(36, 40, 110, 110); g.fillStyle = blau; g.font = 'bold 100px Arial'; g.textAlign = 'center'; g.fillText('P', 91, 98);
+			g.fillStyle = weiss; text('Parkplatz', 170, 70, 46, 'left'); text(s.name.replace('Parkplatz ', ''), 170, 125, 52, 'left');
+		} else {
+			if (s.ref) { g.fillStyle = weiss; g.fillRect(34, 36, 96, 70); g.fillStyle = blau; g.font = 'bold 52px Arial'; g.textAlign = 'center'; g.fillText(s.ref, 82, 73); }
+			g.fillStyle = weiss; text(s.name, s.ref ? 150 : 40, 72, 56, 'left');
+			const zweite = (s.dest || '').split(' · ').filter(q => q && q !== s.name).join(' · '); if (zweite) text(zweite, 40, 140, 40, 'left', false);
+		}
+		g.fillStyle = weiss;
+		if (s.art === 'aus') { // Pfeil schräg nach unten rechts auf die Ausfahrt
+			g.save(); g.translate(256, 235); g.rotate(Math.PI / 4); g.beginPath(); g.moveTo(-50, -22); g.lineTo(10, -22); g.lineTo(10, -52); g.lineTo(70, 0); g.lineTo(10, 52); g.lineTo(10, 22); g.lineTo(-50, 22); g.closePath(); g.fill(); g.restore();
+		} else { text(s.abstand + ' m', 480, 255, 62, 'right'); g.beginPath(); g.moveTo(40, 255); g.lineTo(150, 255); g.lineTo(130, 238); g.moveTo(150, 255); g.lineTo(130, 272); g.lineWidth = 9; g.strokeStyle = weiss; g.stroke(); }
+		const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.userData.geteilt = true;
+		const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0.0, side: THREE.DoubleSide, emissive: 0x0a1a30, emissiveMap: tex, emissiveIntensity: 0.0 });
+		mat.userData.geteilt = true; this.schildM.set(key, mat); return mat;
+	}
+	baueSchild(t, s, teil) {
+		const b = this.bahnen[s.bahn], dx = s.dx, dz = s.dz, rx = -dz, rz = dx, k = s.k, pr = b.pr[k] + 3.0;
+		const cx = s.x + rx * pr, cz = s.z + rz * pr, hw = 1.7, H = 2.15, y0 = b.y[k] + 2.1, y1 = y0 + H;
+		const mat = this.schildBild(s);
+		const V = [[-1, y1, 0, 0], [1, y1, 1, 0], [1, y0, 1, 1], [-1, y0, 0, 1]].map(([sg, y, u, v]) => [cx + rx * hw * sg - dx * 0.04, y, cz + rz * hw * sg - dz * 0.04, u, v]);
+		const g = new THREE.BufferGeometry();
+		g.setAttribute('position', new THREE.Float32BufferAttribute(V.flatMap(q => [q[0], q[1], q[2]]), 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(V.flatMap(() => [-dx, 0, -dz]), 3));
+		g.setIndex([0, 2, 1, 0, 3, 2]);
+		// Reihenfolge der Ecken: links oben, rechts oben, rechts unten, links unten (von vorn gesehen); UV (0,0) = links unten im Bild
+		g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 1, 1, 1, 1, 0, 0, 0], 2));
+		const m = new THREE.Mesh(g, mat); m.receiveShadow = false; m.castShadow = false; t.gruppe.add(m);
+		// Rückseite und Pfosten
+		const rueck = new Bau(), grau = C(0xb2b6ba);
+		rueck.kasten(cx, cz, dx, dz, 0.025, hw + 0.04, y0 - 0.04, y1 + 0.04, grau);
+		for (const o of [-1.2, 1.2]) {
+			const px = cx + rx * o, pz = cz + rz * o, boden = Math.min(this.welt.hoehe(px, pz) - 0.3, b.y[k] - 0.6);
+			rueck.kasten(px, pz, dx, dz, 0.06, 0.06, boden, y1, FARBE.pfosten);
+			this.trageSperre({ ax: px, az: pz, bx: px, bz: pz, y: b.y[k], r: 0.1, top: 3.0, u: t }, this.sperrZ); (t.schildSperren ||= []).push(px);
+		}
+		t.gruppe.add(rueck.mesh(this.M.teil, true, false));
+	}
 }
 const SEG = { um: false };

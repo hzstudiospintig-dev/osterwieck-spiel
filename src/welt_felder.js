@@ -10,6 +10,7 @@
 // bleiben als Lücken sichtbar. Mit der Entfernung wird der Bestand stufenlos flacher und dünner, bis nur noch das
 // Luftbild übrig ist: kein Umkreis, keine Kante. Je Kachel EIN Zeichenaufruf (alle Schichten zusammen).
 import * as THREE from 'three';
+import { SHADER_HEBE } from './boden_detail.js'; // Optik-Update 15.12.2026: dunkle Luftbild-Stellen wie beim Boden aufhellen
 
 const FELD = 5, N = 50; // Kantenlänge eines Felds in Metern, Felder je Kachelkante
 // Je Qualitätsstufe: R = bis dahin (Meter) reicht der Bewuchs, n = Zahl der Schichten. minimal: aus.
@@ -149,7 +150,7 @@ export class Felder {
 				if (vFeld.z > 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);    // Schicht zu weit weg: gar nicht erst zeichnen`);
 			sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 				uniform sampler2D uHalm; uniform vec4 uFeld; uniform float uLod;
-				varying vec3 vWelt; varying vec4 vFeld; varying float vNah; flat varying vec3 vReihe;`)
+				varying vec3 vWelt; varying vec4 vFeld; varying float vNah; flat varying vec3 vReihe;` + SHADER_HEBE)
 				.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 				float fHell = 1.0; vec3 fLuft = vec3(1.0);
 				#ifdef USE_MAP
@@ -173,7 +174,7 @@ export class Felder {
 					fHell = mix(1.0, (0.55 + 0.7 * fSpitze * fSpitze + 0.5 * vFeld.x * vFeld.x) * (0.86 + 0.28 * h1.b), vNah); // unten dunkel (Schatten im Bestand), Spitzen hell
 				}
 				#endif`)
-				.replace('#include <map_fragment>', 'diffuseColor.rgb = diffuseColor.rgb * fLuft * fHell + max(fHell - 1.0, 0.0) * vec3(0.02, 0.024, 0.011);'); // Spitzen etwas frischer als das (auf Äckern sehr dunkle) Luftbild
+				.replace('#include <map_fragment>', 'diffuseColor.rgb = diffuseColor.rgb * hebeSchatten(fLuft) * fHell + max(fHell - 1.0, 0.0) * vec3(0.02, 0.024, 0.011);'); // Spitzen etwas frischer als das (auf Äckern sehr dunkle) Luftbild
 		};
 		mat.customProgramCacheKey = () => 'feld-schichten';
 		return mat;

@@ -94,10 +94,13 @@ function verlauf(stufen, h, ziel) {
 }
 // Dämmerungs- und Nachthimmel (der Taghimmel wird schwarz, sobald die Sonne gut 2° unter dem Horizont steht):
 // Farbe am Horizont, im Zenit und das Abend-/Morgenrot über der Stelle, wo die Sonne steht.
-const HORIZONT = [[-10, F(0x16233f)], [-6, F(0x2f3d63)], [-3, F(0x7d86a8)], [0, F(0xb9b3bd)]];
-const ZENIT = [[-10, F(0x060a18)], [-6, F(0x101c40)], [-3, F(0x2a4580)], [0, F(0x4f78b8)]];
-const GLUT = [[-11, F(0x000000)], [-7, F(0x2a1408)], [-3, F(0x9a4a1c)], [0, F(0x6a3010)]];
-const NEBEL = [...HORIZONT, [3, F(0xcdb8ac)], [8, F(0xc9c9cf)], [12, F(0xbfd3e4)]];
+// Optik-Update 15.12.2026: Stützstellen bis +8° ergänzt. Kurz vor Sonnenuntergang wurde der Taghimmel am Horizont fast schwarz, danach die
+// Kuppel wieder heller (Helligkeit sprang), und der Nebel (helles Rosa) passte nicht zum dunklen Horizont. Jetzt legt sich die Kuppel schon
+// bei tiefer Sonne als Band über den Horizont (uRand), der Nebel nimmt durchgehend die Horizontfarbe, das Abendrot hält länger.
+const HORIZONT = [[-10, F(0x16233f)], [-6, F(0x2f3d63)], [-3, F(0x707a9c)], [0, F(0x9c9aac)], [4, F(0xa39c9c)], [8, F(0xc5c5be)]];
+const ZENIT = [[-10, F(0x060a18)], [-6, F(0x101c40)], [-3, F(0x284278)], [0, F(0x3f649e)]];
+const GLUT = [[-11, F(0x000000)], [-7, F(0x2a1408)], [-3, F(0x9a4a1c)], [0, F(0xa04a18)], [4, F(0x8a4a20)], [8, F(0x000000)]];
+const NEBEL = [...HORIZONT, [14, F(0xcbd9e5)], [30, F(0xdde8f1)]];
 const SONNE = [[-1, F(0xff7a3a)], [2, F(0xff9a55)], [8, F(0xffd0a0)], [22, F(0xfff1dc)]];
 const HIMMEL_OBEN = [[-10, F(0x6a8ad8)], [-3, F(0x8fa6dc)], [3, F(0xd6cfe0)], [10, F(0xcfe2ff)]];
 const HIMMEL_UNTEN = [[-10, F(0x2a3044)], [0, F(0x57544c)], [8, F(0xa39a7c)]]; // 15.12.2026: Rückstrahlung vom Boden am Tag etwas heller und wärmer (Schattenseiten nicht mehr blauschwarz)
@@ -158,11 +161,11 @@ export class Tageszeit {
 	baueNachthimmel() {
 		const aussen = { transparent: true, depthWrite: false, fog: false, opacity: 0 };
 		// Kuppel: Verlauf vom Horizont zum Zenit, dazu das Abendrot in Richtung der Sonne
-		this.kuppelWerte = { uHorizont: { value: new THREE.Color() }, uZenit: { value: new THREE.Color() }, uGlut: { value: new THREE.Color() }, uSonne: { value: new THREE.Vector3(1, 0, 0) }, uDeck: { value: 0 } };
+		this.kuppelWerte = { uHorizont: { value: new THREE.Color() }, uZenit: { value: new THREE.Color() }, uGlut: { value: new THREE.Color() }, uSonne: { value: new THREE.Vector3(1, 0, 0) }, uDeck: { value: 0 }, uRand: { value: 0 } };
 		this.kuppel = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.ShaderMaterial({
 			uniforms: this.kuppelWerte, side: THREE.BackSide, transparent: true, depthWrite: false, fog: false,
 			vertexShader: 'varying vec3 vRicht; void main() { vRicht = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-			fragmentShader: `uniform vec3 uHorizont; uniform vec3 uZenit; uniform vec3 uGlut; uniform vec3 uSonne; uniform float uDeck;
+			fragmentShader: `uniform vec3 uHorizont; uniform vec3 uZenit; uniform vec3 uGlut; uniform vec3 uSonne; uniform float uDeck; uniform float uRand;
 				varying vec3 vRicht;
 				void main() {
 					vec3 r = normalize(vRicht);
@@ -170,7 +173,7 @@ export class Tageszeit {
 					vec3 c = mix(uHorizont, uZenit, pow(hoch, 0.55));
 					float zurSonne = max(dot(normalize(vec2(r.x, r.z) + 1e-5), normalize(vec2(uSonne.x, uSonne.z) + 1e-5)), 0.0);
 					c += uGlut * (pow(zurSonne, 3.0) * exp(-hoch * 7.0) * step(-0.02, r.y));
-					gl_FragColor = vec4(c, uDeck);
+					gl_FragColor = vec4(c, max(uDeck, uRand * (1.0 - smoothstep(0.03, 0.3, hoch)) * (1.0 - 0.8 * zurSonne * zurSonne))); // uRand: nur das Band am Horizont (tiefe Sonne), darüber und zur Sonne hin bleibt der Taghimmel (Wolken, Abendrot)
 					#include <tonemapping_fragment>
 					#include <colorspace_fragment>
 				}`,
@@ -243,12 +246,16 @@ export class Tageszeit {
 		if (L.nebel) verlauf(NEBEL, h, L.nebel.color);
 		// Taghimmel folgt der echten Sonne (auch unter dem Horizont: Dämmerung); nachts liegt die Kuppel darüber
 		L.himmelsSonne.copy(this.sRicht);
+		// Optik-Update 15.12.2026: Unter etwa 1,5° Sonnenhöhe wird der Himmel-Shader sehr schnell fast schwarz, kurz danach war die Dämmerungskuppel
+		// wieder hell. Für den Himmel bleibt die Sonne deshalb bei 1,5° stehen, bis die Kuppel sie überblendet (das Licht folgt weiter der echten Sonne).
+		if (h < 1.5 && h > -6) { L.himmelsSonne.y = Math.sin(1.5 * RAD) * Math.hypot(L.himmelsSonne.x, L.himmelsSonne.z) / Math.cos(1.5 * RAD); L.himmelsSonne.normalize(); }
 		// Optik-Update 15.12.2026: Bei hoher Sonne war der Himmel fast weiß (zu viel Streuung für die Belichtung). Je höher die Sonne,
 		// desto weniger Streuung und Dunst: mittags kräftiges Blau, Wolken heben sich ab; bei flacher Sonne bleiben die alten Werte (Morgen-/Abendrot).
 		{ const u = L.himmel.material.uniforms, k = weich(8, 34, h); u.rayleigh.value = 1.6 - 1.0 * k; u.turbidity.value = 4.5 - 2.0 * k; u.mieCoefficient.value = 0.004 - 0.001 * k; }
 		L.himmel.visible = deck < 0.995;
 		const K = this.kuppelWerte;
-		this.kuppel.visible = deck > 0.005; K.uDeck.value = deck; K.uSonne.value.copy(this.sRicht);
+		const rand = 0.92 * (1 - weich(-2.3, 8, h)); // Horizontband der Kuppel schon bei tiefer Sonne (siehe HORIZONT)
+		this.kuppel.visible = deck > 0.005 || rand > 0.005; K.uDeck.value = deck; K.uRand.value = rand; K.uSonne.value.copy(this.sRicht);
 		verlauf(HORIZONT, h, K.uHorizont.value); verlauf(ZENIT, h, K.uZenit.value); verlauf(GLUT, h, K.uGlut.value);
 		this.sterne.visible = nacht > 0.01; this.sterne.material.opacity = nacht * nacht * 0.95;
 		const mondDa = mh > -1 && nacht > 0.05;

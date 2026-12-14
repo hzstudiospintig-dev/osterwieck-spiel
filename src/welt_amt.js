@@ -19,6 +19,8 @@ import { Sonderbauten } from './welt_sonderbauten.js';
 import { Details } from './welt_details.js';
 import { SonderbautenOrte } from './welt_orte2.js'; // Schilder und Bauten in Dardesheim/Badersleben (eigene Datei daten/stadt/sonderbauten_orte.json)
 import { Windpark } from './welt_windpark.js'; // Windpark Dardesheim: drehende Rotoren, rote Nachtlichter (14.12.2026)
+import { Autobahn } from './welt_autobahn.js'; // Autobahn A36 mit Rampen, Brücken, Leitplanken, Wegweisern (G4, 15.12.2026)
+import { Ortsschilder } from './welt_ortsschilder.js'; // Ortsschilder an allen Ortseingängen/-ausgängen im ganzen Gebiet (G3, 15.12.2026)
 import { sperrt } from './talwiese/sperre.js'; // Talwiese/Fallstein: dort fallen Bäume/Büsche der Welt weg
 import { ergaenzeBuesche, DICHTE } from './welt_unterholz.js'; // mehr Dichte: zusätzliche Büsche (Unterholz, Wiesen, Feldraine) beim Kachelbau
 import { baueHausTexturen, richteWandSchmutz, setzeHausMaterial } from './gebaeude_material.js'; // Putz, Fachwerk, Dachziegel, Fenster (Gebäude-Oberflächen)
@@ -256,6 +258,14 @@ export class Welt {
 		this.details = new Details(this); await this.details.lade(); // Fermenter, Schuppen, Solarreihen, Masten, Windräder, Tore: welt_details.js
 		this.sonder2 = new SonderbautenOrte(this); await this.sonder2.lade(); // Ortsschilder, Fassadenschilder, Kirchen der neuen Orte: welt_orte2.js
 		this.windpark = new Windpark(this); await this.windpark.lade(); // alle Windräder der neuen Orte an echten Standorten, drehend: welt_windpark.js
+		// Autobahn A36 (welt_autobahn.js): eigene Datei, eigenes Deck mit Höhe; boden() und blockiert() fragen sie zuerst (Brücken und Überführungen: zwei Ebenen über y)
+		this.autobahn = new Autobahn(this); await this.autobahn.lade();
+		this.ortsschilder = new Ortsschilder(this); await this.ortsschilder.lade(); // gelbe Ortstafeln, Vorder-/Rückseite, ein Gitter je Kachel (welt_ortsschilder.js)
+		if (this.autobahn.bereit) {
+			const boden0 = this.boden.bind(this), block0 = this.blockiert.bind(this), A = this.autobahn;
+			this.boden = (x, z, y, weit) => A.boden(x, z, y) || boden0(x, z, y, weit);
+			this.blockiert = (x, z, r = 0.35, y) => A.blockiert(x, z, r, y) || block0(x, z, r);
+		}
 		await this.ladeBaeume();
 		// weite Fläche außen herum, damit der Rand nicht ins Leere fällt
 		const aussen = new THREE.Mesh(new THREE.PlaneGeometry(30000, 30000), new THREE.MeshStandardMaterial({ color: 0x747a55, roughness: 1 }));
@@ -286,6 +296,7 @@ export class Welt {
 		this.parkautos?.update(kam);
 		this.sonder?.update();
 		this.sonder2?.update();
+		this.autobahn?.update();
 		this.details?.update(kam);
 		this.windpark?.update(kam);
 		this.felder?.update(kam);
@@ -501,6 +512,7 @@ export class Welt {
 			if (d.gras) { const b = atob(d.gras), g = new Uint8Array(b.length); for (let n = 0; n < b.length; n++) g[n] = b.charCodeAt(n); t.gras = g; t.grasV = d.grasVersatz || [0, 0]; }
 			if (d.fest) { const b = atob(d.fest), g = new Uint8Array(b.length); for (let n = 0; n < b.length; n++) g[n] = b.charCodeAt(n); t.fest = g; } // Bit je 2-m-Feld: befestigte Fläche ohne Weg (Parkplatz, Hof)
 			this.felder?.lies(t, d);
+			this.autobahn?.kachelDaten(t, d); // Autobahn: Überführungen, Objekte auf der Fahrbahn weg, Gelände angleichen (welt_autobahn.js)
 			t.zustand = 'daten'; this.bauSchlange.push(t);
 		} catch (e) { console.warn('Kachel', i, j, e); this.kacheln.delete(t.nr); t.bild.then(entsorgeBild); }
 		this.unterwegs--;
@@ -547,6 +559,8 @@ export class Welt {
 				this.parkautos?.baueKachel(t, d.autos);
 				this.sonder?.baueKachel(t);
 				this.sonder2?.baueKachel(t);
+				this.autobahn?.baueKachel(t);
+				this.ortsschilder?.baueKachel(t);
 				this.details?.baueKachel(t);
 				this.windpark?.baueKachel(t);
 				this.baueSitze(t, d.sitze); // nach Häusern, Autos und Sonderbauten: was dort im Weg stünde, entfällt
@@ -558,6 +572,7 @@ export class Welt {
 	}
 	entferne(t) {
 		if (this.bau?.t === t) this.bau = null; // halb gebaute Kachel: Bau abbrechen
+		this.autobahn?.entferne(t);
 		t.weg = true;
 		this.scene.remove(t.gruppe);
 		t.schein?.geometry.dispose(); // Leuchtpunkte der Laternen (kein Mesh, deshalb hier eigens)

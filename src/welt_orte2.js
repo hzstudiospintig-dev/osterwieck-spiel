@@ -21,6 +21,7 @@ export class SonderbautenOrte extends Sonderbauten {
 		const d = this.daten, K = this.welt.K;
 		this.aus = new Set(d.aus || []); this.anders = d.anders || {};
 		for (const b of d.bauten || []) {
+			if (b.name?.startsWith('ortsschild_')) continue; // die Ortsschilder aller Orte baut seit 15.12.2026 welt_ortsschilder.js (daten/strasse/ortsschilder.json)
 			const k = Math.floor(b.x / K) + ',' + Math.floor(b.z / K);
 			if (!this.jeKachel.has(k)) this.jeKachel.set(k, []);
 			this.jeKachel.get(k).push(b);

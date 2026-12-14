@@ -100,11 +100,21 @@ export function baueMaske(t, K, felder) {
 
 // Shader-Teil: kommt hinter #include <map_fragment>; c0 = Luftbild-Farbe. Erwartet: vWelt, vMapUv, uDet (Reichweite), uRausch, uMaske, uRicht,
 // uOrt (Kachel-Ecke), uFeldV (Versatz des Feld-Rasters), uWinter (0 Sommer … 1 Winter).
+// Gemeinsam für Boden (hier) und Feld-Bewuchs (welt_felder.js), damit beide gleich hell bleiben
+export const SHADER_HEBE = `
+// Optik-Update 15.12.2026: Die Luftbilder tragen eigene Schlagschatten (neben Häusern, unter Bäumen: blauschwarz). Fiel darauf noch der
+// Schatten im Spiel, wurde der Boden fast schwarz. Sehr dunkle Bildstellen werden deshalb aufgehellt und entfärbt (nur Rechnung, kein Bildabruf).
+vec3 hebeSchatten(vec3 cs) {
+	float ls = dot(cs, vec3(0.3, 0.55, 0.15)), du = 1.0 - smoothstep(0.02, 0.22, ls);
+	float heb = max(1.0, mix(1.0, min(0.13 / max(ls, 0.012), 4.0), du * 0.85));
+	return mix(cs, mix(vec3(ls), cs, 0.45) * vec3(1.06, 1.0, 0.88), du * 0.8) * heb;
+}
+`;
 export const SHADER_KOPF = `
 varying vec3 vWelt;
 uniform sampler2D uDetail; uniform float uKorn;
 uniform sampler2D uRausch, uMaske, uRicht; uniform float uDet, uWinter, uHatRicht; uniform vec2 uOrt, uFeldV;
-`;
+${SHADER_HEBE}`;
 export const SHADER_KORN = `#include <map_fragment>
 float dist = distance(vWelt, cameraPosition);
 {
@@ -114,12 +124,7 @@ float dist = distance(vWelt, cameraPosition);
 	float lu = dot(cg, vec3(0.3, 0.55, 0.15));
 	vec3 nat = mix(vec3(lu), cg, 0.9) * vec3(1.0 + 0.05 * uWinter, 1.0 - 0.02 * uWinter, 1.0 - 0.1 * uWinter);
 	diffuseColor.rgb = mix(cg, nat, gr * (0.6 + 0.4 * uWinter));
-	// Optik-Update 15.12.2026: Die Luftbilder tragen eigene Schlagschatten (neben Häusern, unter Bäumen: blauschwarz). Fiel darauf noch der
-	// Schatten im Spiel, wurde der Boden fast schwarz. Sehr dunkle Bildstellen werden deshalb aufgehellt und entfärbt (nur Rechnung, kein Bildabruf).
-	vec3 cs = diffuseColor.rgb;
-	float ls = dot(cs, vec3(0.3, 0.55, 0.15)), du = 1.0 - smoothstep(0.02, 0.22, ls);
-	float heb = max(1.0, mix(1.0, min(0.13 / max(ls, 0.012), 4.0), du * 0.85));
-	diffuseColor.rgb = mix(cs, mix(vec3(ls), cs, 0.45) * vec3(1.06, 1.0, 0.88), du * 0.8) * heb;
+	diffuseColor.rgb = hebeSchatten(diffuseColor.rgb);
 }
 float detNah = uDet > 0.0 ? 1.0 - smoothstep(uDet * 0.35, uDet, dist) : 0.0;
 float kornNah = uDet > 0.0 ? 0.0 : 1.0 - smoothstep(uKorn * 0.3, uKorn, dist);
@@ -130,6 +135,7 @@ if (detNah > 0.0) {
 #ifdef USE_MAP
 	float e = 0.0011;
 	mi = 0.25 * (texture2D(map, vMapUv + vec2(e, 0.0)).rgb + texture2D(map, vMapUv - vec2(e, 0.0)).rgb + texture2D(map, vMapUv + vec2(0.0, e)).rgb + texture2D(map, vMapUv - vec2(0.0, e)).rgb);
+	mi = hebeSchatten(mi); // wie c0 aufgehellt, sonst schärft die Differenz zu stark
 #endif
 	c0 = max(c0 + (c0 - mix(c0, mi, 0.9)) * 1.1 * detNah, 0.0);
 	vec2 p = vWelt.xz;
