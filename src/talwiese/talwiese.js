@@ -237,7 +237,7 @@ class Talwiese {
 		this.zeit += dt;
 		if (this.modus && this.api.ich.imAuto >= 0) this.beende(true); // per Fahrzeug-Menü ins Auto: Boot/Hängematte freigeben
 		const kam = this.api.camera.position;
-		const nah = Math.hypot(kam.x - this.mitte.x, kam.z - this.mitte.z) < 900 || kam.y < -3;
+		const nah = Math.hypot(kam.x - this.mitte.x, kam.z - this.mitte.z) < 900 || (kam.y < -3 && !!this.unterwelt?.nah(kam.x, kam.z)); // Fix 14.12.: tiefes Gelände anderswo ist keine Unterwelt
 		this.gruppe.visible = nah;
 		this.licht.length = 0;
 		for (const t of this.teile) t.update?.(dt, jetzt, nah);

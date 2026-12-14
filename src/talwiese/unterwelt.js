@@ -144,7 +144,10 @@ export class Unterwelt {
 	inHalle(p) { if (p.y > HALLE_Y + 17 || p.y < HALLE_Y - 4) return false; const [lx, lz] = this.lokal(p.x, p.z); return this.halle.imRaum(lx, lz, 0.5); } // alle Räume der Halle (Zentrale, Gänge, Kartbahn, Stunthalle …)
 	inSchacht(p) { if (p.y > SCHACHT_OBEN + 5 || p.y < WASSER_UNTEN - 3) return false; const [lx, lz] = this.schachtLokal(p.x, p.z); return Math.abs(lx) < 3.3 && Math.abs(lz) < 7.3; }
 	inTunnel(p) { if (p.y > WASSER_UNTEN + 7 || p.y < WASSER_UNTEN - 3) return false; const [lx, lz] = this.tunnelLokal(p.x, p.z); return Math.abs(lx) < TUNNEL_B + 0.3 && lz < 0.6 && lz > -TUNNEL - 0.6; }
-	unterTage(p) { return p.y < -4 && (this.inHalle(p) || this.inSchacht(p) || this.inTunnel(p)); }
+	// Nur in der Nähe der Anlage gilt die Unterwelt. Fix 14.12.: Gelände westlich der Stadt liegt unter Welthöhe −1,5 / −12 m;
+	// dort hielt die Sichtprüfung jeden Punkt für Fels (Kamera klebte am Kopf) und blockiert() sperrte alles.
+	nah(x, z) { return Math.hypot(x - this.H.x, z - this.H.z) < 400; }
+	unterTage(p) { return p.y < -4 && this.nah(p.x, p.z) && (this.inHalle(p) || this.inSchacht(p) || this.inTunnel(p)); }
 	// Wasser unter Tage, auf dem das Boot fährt: Schacht (unten), Tunnel, Hafenbecken der Halle
 	wasserUnten(x, z, rand = 0) {
 		if (this.imBecken(x, z, rand)) return true;
@@ -173,7 +176,7 @@ export class Unterwelt {
 
 	// ---------- Boden, Kollision, Sicht (main.js über talwiese.js) ----------
 	boden(x, z, y) {
-		if (y === undefined || y > -1.5) return null;
+		if (y === undefined || y > -1.5 || !this.nah(x, z)) return null;
 		const p = { x, y, z };
 		if (this.inSchacht(p)) return { y: WASSER_UNTEN, b: 1 }; // Schleusenkammer: nur Wasser
 		if (this.imTunnelRaum(x, z)) { const [tx] = this.tunnelLokal(x, z); return { y: Math.abs(tx) < TUNNEL_KANAL ? WASSER_UNTEN : HALLE_Y, b: 1 }; } // Tunnel: Kanal (Wasser) und Fahrwege auf Hallenhöhe
@@ -185,7 +188,7 @@ export class Unterwelt {
 	}
 	blockiert(x, z, r) {
 		const ich = this.T.api.ich;
-		if (ich.pos.y > -12) return undefined;
+		if (ich.pos.y > -12 || !this.nah(ich.pos.x, ich.pos.z)) return undefined;
 		const nass = this.imWasser(ich.pos); // wer schon im Wasser ist, darf sich darin bewegen (und wird herausgeholt)
 		if (this.imTunnelRaum(x, z)) { // Tunnel: Wände, Stirnwand an der Schleuse, Kanalkante
 			const [tx, tz] = this.tunnelLokal(x, z), ax = Math.abs(tx);
@@ -210,7 +213,7 @@ export class Unterwelt {
 		return null;
 	}
 	sicht(x, y, z) {
-		if (y > -1.5) return undefined;
+		if (y > -1.5 || !this.nah(x, z)) return undefined;
 		const p = new V3(x, y, z);
 		if (this.inHalle(p)) { const [lx, lz] = this.lokal(x, z), ly = y - HALLE_Y; return !this.halle.sichtFrei(lx, ly, lz); }
 		if (this.inSchacht(p)) { const [lx, lz] = this.schachtLokal(x, z); return !(Math.abs(lx) < 2.8 && Math.abs(lz) < 6.8 && y < SCHACHT_OBEN + 3.6); }
