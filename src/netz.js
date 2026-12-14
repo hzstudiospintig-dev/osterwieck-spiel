@@ -51,6 +51,9 @@ export class Netz {
 	// Mitspieler: einem Spiel mit Code beitreten.
 	async tritt(code) {
 		this.istGastgeber = false; this.code = code;
+		// Wiederverbinden: alte Verbindung sauber schließen, damit sie keine Meldungen mehr auslöst
+		const altPeer = this.peer; this.zumGastgeber = null;
+		try { altPeer?.destroy?.(); } catch { /* egal */ }
 		if (LOKAL) { this.meineId = 'lokal-' + Math.random().toString(36).slice(2, 8); return this.lokalStart(code); }
 		const Peer = await ladePeer();
 		await new Promise((ok, fehler) => {
@@ -69,15 +72,16 @@ export class Netz {
 				this.zumGastgeber = leitung;
 				leitung.on('open', () => { clearTimeout(zeit); ok(); });
 				leitung.on('data', daten => this.beiNachricht('gastgeber', daten));
-				leitung.on('close', () => this.beiTrennung());
-				leitung.on('error', () => this.beiTrennung());
+				leitung.on('close', () => { if (this.zumGastgeber === leitung) this.beiTrennung(); });
+				leitung.on('error', () => { if (this.zumGastgeber === leitung) this.beiTrennung(); });
 			});
 		});
 	}
 
 	// Lokaler Testweg: jede Nachricht trägt Absender und Empfänger.
 	lokalStart(code) {
-		const kanal = new BroadcastChannel(PRAEFIX + code.toLowerCase());
+		this.kanal?.close(); // Wiederverbinden im Testweg: alter Kanal zu
+		const kanal = new BroadcastChannel(PRAEFIX + code.toLowerCase()); this.kanal = kanal;
 		this.peer = { lokal: true };
 		const leitung = an => ({ open: true, send: daten => kanal.postMessage({ von: this.meineId, an, daten }), close() { this.open = false; } });
 		if (!this.istGastgeber) this.zumGastgeber = leitung('gastgeber');

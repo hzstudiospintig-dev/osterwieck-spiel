@@ -512,15 +512,15 @@ startMenue = starteMenue({
 		let fertig, abbruch;
 		const begruessung = new Promise((ok, nein) => { fertig = ok; abbruch = nein; });
 		netz.beiNachricht = (id, m) => {
-			if (m?.t === 'willkommen') fertig(m);
+			if (m?.t === 'willkommen') { if (wiederWillkommen) wiederWillkommen(m); else fertig(m); }
 			else if (m?.t === 'voll') abbruch(new Error('Das Spiel ist voll (6 Spieler).'));
 			else vomGastgeber(m);
 		};
-		netz.beiTrennung = () => { getrennt = true; dauerTipp = 'Verbindung zum Gastgeber verloren. Du spielst allein weiter.'; for (const id of [...andere.keys()]) entferneAnderen(id); };
+		netz.beiTrennung = () => verbindeNeu(code); // Leitung zu: von selbst neu verbinden (siehe verbindeNeu)
 		await netz.tritt(code);
 		netz.sende({ t: 'hallo', n: ich.name, k: ich.look });
 		const m = await Promise.race([begruessung, new Promise((_, nein) => setTimeout(() => nein(new Error('Der Gastgeber antwortet nicht. Lädt seine Welt noch?')), 30000))]);
-		ich.id = netz.meineId;
+		ich.id = netz.meineId; letztesW = performance.now();
 		ich.start.set(zahl(m.start?.[0]), zahl(m.start?.[1]), zahl(m.start?.[2]));
 		zeitVomGastgeber = m.zeit && typeof m.zeit === 'object' ? { z: +m.zeit.z, r: +m.zeit.r } : null; // nur wenn der Gastgeber einen Zeit-Testschalter nutzt
 		zeigeRaum(code);
@@ -1459,6 +1459,12 @@ function vomMitspieler(id, m) {
 }
 
 function begruesse(id, m) {
+	// Wiederverbinden (14.12.): Der Mitspieler nennt seine alte Kennung. Sitzplätze und geholte Fahrzeuge gehen an die neue, der alte Eintrag verschwindet.
+	if (typeof m.alt === 'string' && m.alt !== id && andere.has(m.alt)) {
+		for (const a of autos) { for (let s = 0; s < a.plaetze.length; s++) if (a.plaetze[s] === m.alt) a.plaetze[s] = id; if (a.besitzer === m.alt) a.besitzer = id; }
+		netz.trenne(m.alt); netz.leitungen.delete(m.alt);
+		const alt = andere.get(m.alt); alt.figur.gruppe.removeFromParent(); scene.remove(alt.schild); andere.delete(m.alt);
+	}
 	if (andere.size >= MAX_SPIELER - 1) { netz.sendeAn(id, { t: 'voll' }); netz.trenne(id); return; }
 	holeAnderen(id, m.n, m.k);
 	const p = starts[andere.size % starts.length];
@@ -1468,12 +1474,36 @@ function begruesse(id, m) {
 
 // Mitspieler: Weltstand vom Gastgeber
 let letztesW = 0, getrennt = false;
+// Wiederverbinden (Fix 14.12.2026): Bricht die Leitung ab oder kommt 8 s nichts vom Gastgeber (iPad: App-Wechsel, Bildschirm aus, langer Ruckler),
+// verbindet sich der Mitspieler von selbst neu – die Welt bleibt geladen, Fahrzeug und Platz bleiben (der Gastgeber übernimmt sie per „alt“).
+// Erst nach 2 Minuten ohne Erfolg: allein weiter.
+let wiederWillkommen = null, wiederLaeuft = false, wiederCode = '';
+async function verbindeNeu(code) {
+	wiederCode = code || wiederCode || netz.code; // ohne Angabe: der Code dieses Spiels
+	if (wiederLaeuft || netz.istGastgeber || !wiederCode) return;
+	wiederLaeuft = true; getrennt = true;
+	for (const id of [...andere.keys()]) entferneAnderen(id);
+	const bis = performance.now() + 120000;
+	while (performance.now() < bis) {
+		dauerTipp = 'Verbindung zum Gastgeber unterbrochen – verbinde neu …';
+		try {
+			await netz.tritt(wiederCode);
+			await new Promise((ok, nein) => { wiederWillkommen = ok; netz.sende({ t: 'hallo', n: ich.name, k: ich.look, alt: ich.id }); setTimeout(() => nein(new Error('Gastgeber antwortet nicht')), 10000); });
+			wiederWillkommen = null; ich.id = netz.meineId; letztesW = performance.now(); getrennt = false; wiederLaeuft = false;
+			kurzTipp('Wieder verbunden.', 2500);
+			return;
+		} catch (e) { wiederWillkommen = null; console.warn('Neu verbinden:', e?.message || e); await new Promise(r => setTimeout(r, 3000)); }
+	}
+	wiederLaeuft = false;
+	dauerTipp = 'Verbindung zum Gastgeber verloren. Du spielst allein weiter (Menü: Spiel neu laden, dann neu beitreten).';
+}
 function vomGastgeber(m) {
 	if (m?.t === 'rz') { rennen?.empfange(m); return; } // Rennen
 	if (m?.t === 'rg') { rennen?.netzGruppe(m, false); return; } // Rennen/Drift mit mehreren
 	if (m?.t === 'st') { empfangeStoss(m); return; } // Stoß beim Rammen für mein Auto
-	if (!m || m.t !== 'w' || !autos.length) return;
-	letztesW = performance.now();
+	if (!m || m.t !== 'w') return;
+	letztesW = performance.now(); // auch schon während des Ladens: sonst merkt der Mitspieler einen Abbruch nie (Fix 14.12.)
+	if (!autos.length) return;
 	const gesehen = new Set();
 	for (const e of Array.isArray(m.sp) ? m.sp.slice(0, MAX_SPIELER) : []) {
 		if (!e || e.id === ich.id) continue;
@@ -1546,8 +1576,9 @@ takt.onmessage = () => {
 	funke(jetzt);
 	// Lebenszeichen prüfen: Wer sich länger nicht meldet (Browser zu, Netz weg), wird entfernt.
 	if (netz.istGastgeber) {
-		for (const s of [...andere.values()]) if (jetzt - s.zuletzt > (s.da ? 6000 : 60000)) { netz.leitungen.delete(s.id); entferneAnderen(s.id); }
-	} else if (netz.aktiv && letztesW && !getrennt && jetzt - letztesW > 8000) { getrennt = true; netz.beiTrennung(); }
+		// Erst nach 45 s Stille raus (vorher 6 s: ein kurzer Hänger am iPad nahm den Mitspieler aus dem Verteiler, er bekam nie wieder Daten; Fix 14.12.)
+		for (const s of [...andere.values()]) if (jetzt - s.zuletzt > (s.da ? 45000 : 180000)) { netz.trenne(s.id); netz.leitungen.delete(s.id); entferneAnderen(s.id); }
+	} else if (netz.aktiv && letztesW && !getrennt && jetzt - letztesW > 8000) verbindeNeu(); // 8 s nichts vom Gastgeber: neu verbinden
 };
 
 // ---------- Anzeige ----------
