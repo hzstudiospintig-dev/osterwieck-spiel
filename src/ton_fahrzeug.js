@@ -9,6 +9,7 @@ const G6 = [0.13, 0.24, 0.36, 0.5, 0.68, 1.18], G7 = [0.11, 0.19, 0.28, 0.38, 0.
 
 // Motorprofil aus dem Datenblatt des Fahrzeugs (spec.technik.motor)
 export function profilVon(a) {
+	if (a.istFlugzeug) return a.flug?.invers ? { art: 'prop', pegel: 0.55, reichweite: 520, hell: 1.25, zyl: 4 } : { art: 'prop', pegel: 0.5, reichweite: 440, hell: 0.85, zyl: 4 }; // Pfeil P1 heller und kräftiger, Lerche tiefer und ruhiger
 	if (a.istHeli) return a.spec?.schnell ? { art: 'heli', pegel: 0.68, reichweite: 520, hell: 1.35, blatt: 1.18 } : { art: 'heli', pegel: 0.6, reichweite: 420, hell: 1, blatt: 1 }; // Falke FX: kräftiger, heller, schneller schlagende Blätter
 	if (a.istMoto) return { art: 'moto', pegel: 0.32, reichweite: 90 };
 	const T = a.spec?.technik || {}, text = T.motor || '', vmax = (T.vmax || 200) / 3.6;
@@ -140,6 +141,45 @@ class Rotor {
 	}
 }
 
+// ---------- Flugzeug: Kolbenmotor mit Propeller (14.12.2026) ----------
+// Zündfolge = Grundton (je nach Drehzahl ca. 40–110 Hz) mit Obertönen, dazu das „Blattschlagen“ des Propellers (Pegel schwankt mit der Blattfrequenz),
+// Luftrauschen und Fahrtwind mit dem Tempo. z.rotor = Drehzahl 0..1 (Leerlauf 0,25), z.gas = Schub 0..1.
+class Propeller {
+	constructor(ctx, bus, p) {
+		this.ctx = ctx; this.p = p;
+		this.o = [osz(ctx, 'sawtooth', 50), osz(ctx, 'square', 25), osz(ctx, 'sawtooth', 100.6)];
+		this.fr = [1, 0.5, 2.01];
+		const gew = [0.5, 0.3, 0.18];
+		this.mix = pegel(ctx, 1);
+		this.o.forEach((o, i) => { const k = pegel(ctx, gew[i]); o.connect(k); k.connect(this.mix); });
+		const sh = ctx.createWaveShaper(); sh.curve = kurve();
+		this.lp = filter(ctx, 'lowpass', 900, 0.9); this.out = pegel(ctx, 0);
+		this.mix.connect(sh); sh.connect(this.lp); this.lp.connect(this.out); this.out.connect(bus);
+		// Blattschlagen: Rauschen im Takt der Blätter
+		this.wq = rauschQuelle(ctx, 'weiss'); this.bf = filter(ctx, 'bandpass', 700, 0.8); this.bg = pegel(ctx, 0.5); this.bk = pegel(ctx, 0.5);
+		this.lfo = osz(ctx, 'sine', 40); this.lk = pegel(ctx, 0.5); this.lfo.connect(this.lk); this.lk.connect(this.bg.gain);
+		this.wq.connect(this.bf); this.bf.connect(this.bg); this.bg.connect(this.bk); this.bk.connect(bus);
+		// Fahrtwind
+		this.wf = filter(ctx, 'bandpass', 500, 0.6); this.wg = pegel(ctx, 0); this.wq.connect(this.wf); this.wf.connect(this.wg); this.wg.connect(bus);
+		this.teile = [...this.o, this.wq, this.lfo];
+		this.knoten = [this.mix, sh, this.lp, this.out, this.bf, this.bg, this.bk, this.lfo, this.lk, this.wf, this.wg];
+	}
+	update(dt, z) {
+		const c = this.ctx, t = c.currentTime, p = this.p, ro = klemme(z.rotor ?? 0, 0, 1), v = Math.abs(z.v), gas = z.gas ?? ro;
+		const drehz = 650 + 1900 * ro;                       // U/min des Motors (Leerlauf ca. 800, Vollgas ca. 2600)
+		const f = drehz / 60 * (p.zyl / 2);                  // Zündfrequenz (Viertakt: jede zweite Umdrehung zündet jeder Zylinder)
+		this.o.forEach((o, i) => o.frequency.setTargetAtTime(f * this.fr[i], t, 0.05));
+		this.lp.frequency.setTargetAtTime((380 + 1500 * ro + 900 * gas) * p.hell, t, 0.06);
+		this.out.gain.setTargetAtTime(p.pegel * Math.pow(ro, 1.2) * (0.5 + 0.5 * gas), t, 0.08);
+		this.lfo.frequency.setTargetAtTime(Math.max(2, drehz / 60 * 2), t, 0.1);                  // zwei Blätter
+		this.lk.gain.setTargetAtTime(0.45 * ro, t, 0.1);
+		this.bf.frequency.setTargetAtTime(500 + 900 * ro, t, 0.1);
+		this.bk.gain.setTargetAtTime(p.pegel * 0.5 * Math.pow(ro, 1.5) * (0.4 + 0.6 * gas), t, 0.1);
+		this.wf.frequency.setTargetAtTime(300 + 11 * v, t, 0.1);
+		this.wg.gain.setTargetAtTime(Math.pow(weich(12, 80, v), 1.2) * 0.35, t, 0.15);
+	}
+}
+
 // ---------- Reifen: Quietschen, Rollen, Fahrtwind ----------
 // Je Belag-Code (untergrund.js): f = Mitte des Rollgeräuschs, g = Lautstärke, rau = Tiefe des Rüttelns, quiek = Anteil Quietschen, schrub = Anteil Schlittern
 const ROLL = [
@@ -208,8 +248,8 @@ export class FahrzeugStimme {
 			k.connect(ziel); this.ketten.push(this.fern, this.pan);
 		}
 		const p = this.p;
-		this.motor = p.art === 'heli' ? new Rotor(ctx, this.bus, p, eigen) : p.art === 'moto' ? new Elektro(ctx, this.bus, p) : new Verbrenner(ctx, this.bus, p);
-		this.reifen = p.art === 'heli' || (!eigen && leicht) ? null : new Reifen(ctx, this.bus, eigen && p.art !== 'heli');
+		this.motor = p.art === 'prop' ? new Propeller(ctx, this.bus, p) : p.art === 'heli' ? new Rotor(ctx, this.bus, p, eigen) : p.art === 'moto' ? new Elektro(ctx, this.bus, p) : new Verbrenner(ctx, this.bus, p);
+		this.reifen = p.art === 'heli' || p.art === 'prop' || (!eigen && leicht) ? null : new Reifen(ctx, this.bus, eigen && p.art !== 'heli');
 	}
 	update(dt, z) {
 		if (this.tot) return;

@@ -16,7 +16,8 @@ import { Felder } from './welt_felder.js';
 import { Bewuchs } from './welt_bewuchs.js'; // Nahbewuchs nur Stufe hoch (Block Bewuchs 07.12.2026)
 import { Sonderbauten } from './welt_sonderbauten.js';
 import { Details } from './welt_details.js';
-import { sperrt } from './talwiese/sperre.js'; // Talwiese: dort fallen Bäume/Büsche der Welt weg
+import { sperrt } from './talwiese/sperre.js'; // Talwiese/Fallstein: dort fallen Bäume/Büsche der Welt weg
+import { ergaenzeBuesche, DICHTE } from './welt_unterholz.js'; // mehr Dichte: zusätzliche Büsche (Unterholz, Wiesen, Feldraine) beim Kachelbau
 import { baueHausTexturen, richteWandSchmutz, setzeHausMaterial } from './gebaeude_material.js'; // Putz, Fachwerk, Dachziegel, Fenster (Gebäude-Oberflächen)
 import { fensterTeile, tuerTeile, band, dachTeile, schornstein, fallrohr } from './gebaeude_detail.js';  // Feinteile der Häuser als Geometrie (nur Stufe mittel/hoch)
 import { B as BEL } from './fahrzeuge/untergrund.js';
@@ -104,15 +105,15 @@ const PLATTENWEG = { breit: 3.9, spur: 1.1, luecke: 0.7 }; // Plattenweg quer: R
 // Häuser (gebaeude_*.js): haus = Ausbau beim Bauen der Kachel (0 nur Texturen · 1 + Fensterbänke, Rinnen, Firste, Schornsteine, Biber- und Kiesdächer, Normalenbilder · 2 + Fensterrahmen mit Tiefe, Läden, Türgewände, Fallrohre, Attika),
 // hausNah = nur so nah an der Kachel werden Fensterbänke/-rahmen, Läden, Türgewände gezeichnet, hausWeit = Rinnen, Firste, Schornsteine, Sockelkanten.
 // Neu am 08.12.2026 (Ole: „ich will gar nichts mehr laden sehen“): fein2 = bis dahin Gelände alle 5 m (dahinter 10 m), zaun = Umkreis der Zaun-Gitter (welt_zaeune.js),
-// bewF = Faktor auf Reichweite des Nahbewuchses (welt_bewuchs.js, nur hoch/ultra), vorSek = so viele Sekunden voraus werden Kacheln in Fahrtrichtung versorgt,
+// unter = Dosis der zusätzlichen Büsche beim Kachelbau (welt_unterholz.js: Unterholz, Wiesen-Sträucher, Feldraine; 0 = keine), bewF = Faktor auf Reichweite des Nahbewuchses (welt_bewuchs.js, nur hoch/ultra), vorSek = so viele Sekunden voraus werden Kacheln in Fahrtrichtung versorgt,
 // laden = gleichzeitige Kachel-Abrufe, bau = Zeitbudget je Bild für den Kachelbau in ms (normal / bei langer Schlange).
 // Stufe „ultra“ (nur im Menü, nur starker PC): etwa doppelte Nah-Radien. Alt → neu der übrigen Stufen: siehe LIESMICH „Radien je Stufe“.
 const FEINHEIT = {
-	minimal: { baumNah: 0, baumZahl: 0, gras: 0, grasZahl: 0, fein: -1, fein2: 320, korn: 0, detail: 0, busch: 180, buschNah: 14, buschZahl: 60, autoNah: 0, autoZahl: 0, autoWeit: 130, haus: 0, hausNah: 0, hausWeit: 0, zaun: 110, bewF: 1, vorSek: 3, laden: 4, bau: [4, 10] },
-	niedrig: { baumNah: 0, baumZahl: 0, gras: 0, grasZahl: 0, fein: -1, fein2: 320, korn: 30, detail: 0, busch: 240, buschNah: 24, buschZahl: 120, autoNah: 0, autoZahl: 0, autoWeit: 230, haus: 0, hausNah: 0, hausWeit: 0, zaun: 150, bewF: 1, vorSek: 3, laden: 4, bau: [4, 10] },
-	mittel: { baumNah: 75, baumZahl: 150, gras: 22, grasZahl: 1500, fein: 55, fein2: 340, korn: 55, detail: 40, busch: 320, buschNah: 38, buschZahl: 300, autoNah: 60, autoZahl: 48, autoWeit: 360, haus: 1, hausNah: 85, hausWeit: 180, zaun: 220, bewF: 1, vorSek: 3, laden: 6, bau: [4, 10] },
-	hoch: { baumNah: 160, baumZahl: 420, gras: 42, grasZahl: 4800, fein: 160, fein2: 420, korn: 90, detail: 90, busch: 450, buschNah: 65, buschZahl: 700, autoNah: 150, autoZahl: 170, autoWeit: 800, haus: 2, hausNah: 130, hausWeit: 260, zaun: 450, bewF: 1.3, vorSek: 4, laden: 6, bau: [5, 12] },
-	ultra: { baumNah: 260, baumZahl: 900, gras: 70, grasZahl: 9000, fein: 260, fein2: 700, korn: 110, detail: 120, busch: 700, buschNah: 100, buschZahl: 1400, autoNah: 220, autoZahl: 300, autoWeit: 1200, haus: 2, hausNah: 200, hausWeit: 420, zaun: 900, bewF: 2, vorSek: 6, laden: 10, bau: [6, 14] },
+	minimal: { baumNah: 0, baumZahl: 0, gras: 0, grasZahl: 0, fein: -1, fein2: 320, korn: 0, detail: 0, busch: 180, buschNah: 14, buschZahl: 60, autoNah: 0, autoZahl: 0, autoWeit: 130, haus: 0, hausNah: 0, hausWeit: 0, zaun: 110, unter: 0, bewF: 1, vorSek: 3, laden: 4, bau: [4, 10] },
+	niedrig: { baumNah: 0, baumZahl: 0, gras: 0, grasZahl: 0, fein: -1, fein2: 320, korn: 30, detail: 0, busch: 240, buschNah: 24, buschZahl: 120, autoNah: 0, autoZahl: 0, autoWeit: 230, haus: 0, hausNah: 0, hausWeit: 0, zaun: 150, unter: 0.12, bewF: 1, vorSek: 3, laden: 4, bau: [4, 10] },
+	mittel: { baumNah: 75, baumZahl: 150, gras: 22, grasZahl: 1500, fein: 55, fein2: 340, korn: 55, detail: 40, busch: 320, buschNah: 38, buschZahl: 300, autoNah: 60, autoZahl: 48, autoWeit: 360, haus: 1, hausNah: 85, hausWeit: 180, zaun: 220, unter: 0.5, bewF: 1, vorSek: 3, laden: 6, bau: [4, 10] },
+	hoch: { baumNah: 160, baumZahl: 420, gras: 42, grasZahl: 4800, fein: 160, fein2: 420, korn: 90, detail: 90, busch: 450, buschNah: 65, buschZahl: 700, autoNah: 150, autoZahl: 170, autoWeit: 800, haus: 2, hausNah: 130, hausWeit: 260, zaun: 450, unter: 1, bewF: 1.3, vorSek: 4, laden: 6, bau: [5, 12] },
+	ultra: { baumNah: 260, baumZahl: 900, gras: 70, grasZahl: 9000, fein: 260, fein2: 700, korn: 110, detail: 120, busch: 700, buschNah: 100, buschZahl: 1400, autoNah: 220, autoZahl: 300, autoWeit: 1200, haus: 2, hausNah: 200, hausWeit: 420, zaun: 900, unter: 1.7, bewF: 2, vorSek: 6, laden: 10, bau: [6, 14] },
 };
 
 // Kann der Browser Bilder abseits des Hauptablaufs entpacken und dabei gleich wenden (createImageBitmap mit
@@ -210,7 +211,7 @@ export class Welt {
 		this._ziel = new THREE.Vector3();
 		this.Q = FEINHEIT.hoch;
 		// Werte, die mehrere Materialien gemeinsam lesen (Kamera-Ort, Umkreis der Baummodelle, Reichweite der Körnung)
-		this.U = { kam: { value: new THREE.Vector3() }, nah: { value: 0 }, baumBand: { value: 1 }, buschNah: { value: 0 }, korn: { value: 75 }, detail: { value: null }, det: { value: 70 }, winter: { value: 1 - GRUEN }, rausch: { value: null }, leer: { value: null }, leerR: { value: null } };
+		this.U = { kam: { value: new THREE.Vector3() }, nah: { value: 0 }, baumBand: { value: 1 }, buschNah: { value: 0 }, buschFern: { value: 450 }, korn: { value: 75 }, detail: { value: null }, det: { value: 70 }, winter: { value: 1 - GRUEN }, rausch: { value: null }, leer: { value: null }, leerR: { value: null } };
 		this.poolOrt = new THREE.Vector3(1e9, 0, 1e9); this.grasOrt = new THREE.Vector3(1e9, 0, 1e9); this.poolAlt = true;
 		aktuelleWelt = this;
 	}
@@ -299,7 +300,7 @@ export class Welt {
 		this.weit = q.weit; this.fein = q.schatten >= 2048;
 		this.Q = FEINHEIT[q.name] || (q.schatten >= 4096 ? FEINHEIT.hoch : q.schatten >= 2048 ? FEINHEIT.mittel : q.schatten > 0 ? FEINHEIT.niedrig : FEINHEIT.minimal);
 		if (this.baumFaktor && this.baumFaktor !== 1) this.Q = { ...this.Q, baumNah: Math.round(this.Q.baumNah * this.baumFaktor), baumZahl: Math.round(Math.min(320, this.Q.baumZahl * this.baumFaktor)) };
-		this.U.korn.value = this.Q.korn; this.U.det.value = this.Q.detail || 0; // Boden: Detail je Material (boden_detail.js)
+		this.U.buschFern.value = this.Q.busch; this.U.korn.value = this.Q.korn; this.U.det.value = this.Q.detail || 0; // Boden: Detail je Material (boden_detail.js)
 		if (this.S && this.hausTexturen) setzeHausMaterial(this.S, this.hausTexturen, this.Q.haus || 0); // Gebäude: Normalenbilder an/aus
 		this.U.baumBand.value = Math.max(1, this.Q.baumNah * 0.25); // Breite der Überblendung Modell ↔ Baumbild (25 % des Umkreises)
 		this.poolAlt = true; this.grasAlt = true; if (this.parkautos) this.parkautos.alt = true;
@@ -340,7 +341,7 @@ export class Welt {
 	// Abstand der Stelle zum Rand der Kachel (0 = in der Kachel)
 	abstand(t, px, pz) {
 		const K = this.K, dx = Math.max(t.i * K - px, 0, px - (t.i + 1) * K), dz = Math.max(t.j * K - pz, 0, pz - (t.j + 1) * K);
-		return Math.hypot(dx, dz);
+		return this.flugHoehe ? Math.hypot(dx, dz, this.flugHoehe) : Math.hypot(dx, dz); // im Flugzeug zählt die Flughöhe mit: von oben nur grobe Stufen und weniger Kleinkram
 	}
 	bodenStufe(t, px, pz) { // 1 = alle 2,5 m, 2 = alle 5 m, 4 = alle 10 m
 		const d = this.abstand(t, px, pz);
@@ -351,11 +352,14 @@ export class Welt {
 		const T = this.tempo, jetzt = performance.now(), dt = (jetzt - T.zeit) / 1000;
 		if (T.zeit && dt > 0.004 && dt < 0.6) {
 			const vx = (kam.x - T.px) / dt, vz = (kam.z - T.pz) / dt;
-			if (Math.hypot(vx, vz) > 140) T.x = T.z = 0;
+			// Sprung (Teleport, Neustart) = Tempo 0. Bis 14.12.2026 stand hier 140 m/s: schnellere Flugzeuge bekamen nie Vorausladen. Jetzt bis 450 m/s, Sprung ab 250 m in einem Bild.
+			if (Math.hypot(vx, vz) > 450 || Math.hypot(kam.x - T.px, kam.z - T.pz) > 250) T.x = T.z = 0;
 			else { const f = Math.min(1, dt * 4); T.x += (vx - T.x) * f; T.z += (vz - T.z) * f; }
 		} else if (dt >= 0.6) T.x = T.z = 0;
 		T.px = kam.x; T.pz = kam.z; T.zeit = jetzt;
 	}
+	// Mehr Bau-Zeit und mehr gleichzeitige Abrufe bei hohem Tempo (m/s der Kamera): 0 bis 14 ms
+	schnellPlus() { const v = Math.hypot(this.tempo.x, this.tempo.z); return v > 40 ? Math.min(14, (v - 40) * 0.1) : 0; }
 	// Abstand einer Stelle zur Vorhalt-Strecke (Kamera → Ort in 3 Sekunden). Im Stand und zu Fuß ist das der Abstand zur Kamera.
 	abstandVor(x, z) {
 		const V = this.vor, l2 = V.dx * V.dx + V.dz * V.dz;
@@ -368,7 +372,7 @@ export class Welt {
 		if (!sofort && jetzt - this.letztePflege < (v > 20 ? 120 : 300)) return;
 		this.letztePflege = jetzt;
 		// Vorhalt: ab 30 km/h wird der Ort in 3 Sekunden mit versorgt (höchstens 40 % der Sichtweite voraus)
-		const vs = this.Q.vorSek || 3, lv = v < 8 ? 0 : Math.min(v * vs, this.weit * (vs > 3 ? 0.5 : 0.4)), V = this.vor; // Ultra: 6 s voraus
+		const vs = this.flugModus ? Math.max(5, this.Q.vorSek || 3) : this.Q.vorSek || 3, lv = v < 8 ? 0 : Math.min(v * vs, this.weit * (this.flugModus ? 0.7 : vs > 3 ? 0.5 : 0.4)), V = this.vor; // Ultra: 6 s voraus · im Flugzeug (flugModus, main.js) mindestens 5 s und bis 70 % der Sichtweite
 		V.x = px; V.z = pz; V.dx = lv ? T.x / v * lv : 0; V.dz = lv ? T.z / v * lv : 0;
 		const K = this.K, ci = Math.floor(px / K), cj = Math.floor(pz / K), reich = Math.ceil((this.weit + lv) / K);
 		if (this.halte && jetzt > this.halteBis) this.halte = null;
@@ -383,13 +387,18 @@ export class Welt {
 		}
 		if (H) for (let i = H[0] - 1; i <= H[0] + 1; i++) for (let j = H[1] - 1; j <= H[1] + 1; j++) if (this.gibtEs(i, j) && !this.kacheln.has(nr(i, j))) wunsch.push({ i, j, d: 0 });
 		wunsch.sort((a, b) => a.d - b.d);
+		// Kacheln in der Bau-Schlange, die inzwischen weit hinter der Fahrstrecke liegen (schneller Flug), gar nicht erst bauen
+		for (let n = this.bauSchlange.length - 1; n >= 0; n--) {
+			const t = this.bauSchlange[n];
+			if (this.abstandVor((t.i + 0.5) * K, (t.j + 0.5) * K) > this.weit + K * 1.6 && !gehalten(t.i, t.j)) { this.bauSchlange.splice(n, 1); this.kacheln.delete(t.nr); t.bild.then(entsorgeBild); }
+		}
 		this.wunsch = wunsch; this.pumpe();
 		let umgebaut = false;
 		for (const t of [...this.kacheln.values()]) {
 			if (t.zustand !== 'da') continue;
 			if (this.abstandVor((t.i + 0.5) * K, (t.j + 0.5) * K) > this.weit + K * 1.6 && !gehalten(t.i, t.j)) { this.entferne(t); continue; }
 			const d = this.abstand(t, px, pz);
-			if (t.buesche) { t.buesche.visible = d < this.Q.busch; t.buesche.geometry = d > this.Q.buschNah ? this.S.buschWeit : this.S.buschGeo; } // weiter weg die einfachste Form
+			if (t.buesche) { t.buesche.count = DICHTE.aus ? t.buschBasis : t.buschVoll; t.buesche.visible = d < this.Q.busch; t.buesche.geometry = d > this.Q.buschNah ? this.S.buschWeit : this.S.buschGeo; } // weiter weg die einfachste Form
 			if (t.masten) t.masten.visible = d < 300;
 				if (t.hausDetail) { t.hausDetail.visible = d < this.Q.hausWeit; for (const c of t.hausDetailNah) c.m.visible = this.hausNah(c, px, pz); } // Feinteile der Häuser (Fensterbänke, Rinnen, Schornsteine …) nur nah
 			if (t.fleck) t.fleck.visible = d < 260;
@@ -402,7 +411,7 @@ export class Welt {
 	// Startet Abrufe, bis die Höchstzahl gleichzeitig läuft – beim Durchgang von pflege() und gleich nach jedem fertigen
 	// Abruf (früher nur alle 0,3 s vier Stück: nach einem Sprung dauerte das Füllen der Umgebung entsprechend lange).
 	pumpe() {
-		const hoechstens = this.Q.laden || (this.Q.fein < 0 ? 4 : 6); // Handy-Stufen (minimal/niedrig) 4, Ultra 10
+		const hoechstens = (this.Q.laden || (this.Q.fein < 0 ? 4 : 6)) + (this.Q.laden >= 6 && this.schnellPlus() > 0 ? 6 : 0); // Handy-Stufen (minimal/niedrig) 4, Ultra 10; im schnellen Flug +6
 		while (this.unterwegs < hoechstens && this.wunsch.length) {
 			const w = this.wunsch.shift();
 			if (!this.kacheln.has(nr(w.i, w.j))) this.hole(w.i, w.j);
@@ -445,7 +454,8 @@ export class Welt {
 	// Baut Kacheln in Schritten (Boden · Häuser · Wege · Grün · Rest) mit Zeitbudget je Aufruf: Ein Bild trägt höchstens
 	// das Budget plus einen Schritt, statt wie früher eine ganze Kachel am Stück. Die dringendste Kachel (nah an der
 	// Fahrstrecke) zuerst; sichtbar wird eine Kachel erst, wenn sie fertig ist.
-	baueNaechste(budget = !this.geladen ? 40 : (this.Q.bau || [4, 10])[this.bauSchlange.length > 8 ? 1 : 0]) {
+	// Schnell unterwegs (Flugzeug, Heli; ab 40 m/s) auf starken Stufen (Budget ≥ 5 ms): bis zu 14 ms mehr je Bild, damit die Kacheln vor der Maschine fertig werden (Bildrate sinkt dafür etwas).
+	baueNaechste(budget = !this.geladen ? 40 : (this.Q.bau || [4, 10])[this.bauSchlange.length > 8 ? 1 : 0] + ((this.Q.bau || [4])[0] >= 5 ? this.schnellPlus() : 0)) {
 		// Erst bauen, wenn die Baummodelle da sind (update() läuft schon während des Ladens; baueGruen braucht die Baumarten).
 		if (!this.baumArten) return;
 		const beginn = performance.now();
@@ -948,8 +958,10 @@ export class Welt {
 		// Nahe der Kamera stehen die feinen Formen aus einem Vorrat (je Form ein Zeichenaufruf, wie bei den Bäumen);
 		// die einfache Form blendet sich dort aus, die feine dahinter.
 		const buschFlick = nah => sh => {
-			sh.uniforms.uKam = this.U.kam; sh.uniforms.uBuschNah = this.U.buschNah;
-			sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uKam;\nuniform float uBuschNah;')
+			sh.uniforms.uKam = this.U.kam; sh.uniforms.uBuschNah = this.U.buschNah; sh.uniforms.uBuschFern = this.U.buschFern;
+			sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uKam;\nuniform float uBuschNah;\nuniform float uBuschFern;')
+				// weit weg schrumpfen die Büsche sanft in den Boden (letzte 22 % vor der Grenze Q.busch) statt schlagartig zu verschwinden
+				.replace('#include <begin_vertex>', `#include <begin_vertex>\n${nah ? '' : '{ vec4 f0 = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0); transformed *= 1.0 - smoothstep(uBuschFern * 0.78, uBuschFern, distance(f0.xz, uKam.xz)); }'}`)
 				.replace('#include <project_vertex>', `#include <project_vertex>\n{ vec4 fuss = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0); if (distance(fuss.xz, uKam.xz) ${nah ? '>=' : '<'} uBuschNah) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`);
 		};
 		S.busch = new THREE.MeshLambertMaterial({ map: T.laub, vertexColors: true }); S.busch.userData.geteilt = true;
@@ -1767,6 +1779,7 @@ export class Welt {
 				for (let k = 0; k < teile; k++) st.push([ax + dx * (k + 0.5) / teile, az + dz * (k + 0.5) / teile, zn.h ? Math.min(zn.h, 3.2) : 1.3, 3, Math.atan2(dz, dx)]);
 			}
 		}
+		const nBasis = st.length; t.buschExtra = ergaenzeBuesche(this, t, st, this.Q.unter) * 11; // mehr Dichte (14.12.2026): Unterholz, Wiesen-Sträucher, Feldraine (stehen am Ende der Liste; ?dichte=aus / DICHTE.aus blendet sie wieder aus)
 		if (st.length) {
 			// Grüntöne: satt, dunkel, gelblich, bläulich, hell (das Laub-Bild und die Schattierung des Körpers kommen dazu)
 			const TON = [[0.3, 0.43, 0.22], [0.24, 0.38, 0.21], [0.38, 0.46, 0.2], [0.27, 0.4, 0.26], [0.34, 0.47, 0.25]].map(c => [c[0] * (1 + 0.08 * (1 - GRUEN)), c[1] * (1 - 0.08 * (1 - GRUEN)), c[2] * (1 - 0.05 * (1 - GRUEN))]); // 08.12.2026 gedeckt (vorher 0,3–0,52 / 0,5–0,7)
@@ -1776,7 +1789,7 @@ export class Welt {
 			st.forEach((s, n) => {
 				const [x, z, hoch, form, winkel] = s, zf = k => streu(Math.round(x * 10), Math.round(z * 10), k), y = this.hoehe(x, z) - 0.15;
 				const ton = TON[Math.floor(zf(4) * TON.length) % TON.length], hell = 0.88 + zf(5) * 0.26;
-				farbe.setRGB(ton[0] * hell + (zf(6) - 0.5) * 0.06, ton[1] * hell, ton[2] * hell + (zf(8) - 0.5) * 0.05);
+				const tf = s[5] || 1; farbe.setRGB((ton[0] * hell + (zf(6) - 0.5) * 0.06) * tf, ton[1] * hell * tf, (ton[2] * hell + (zf(8) - 0.5) * 0.05) * tf);
 				ort.set(x, y, z);
 				let dreh, breit, h, tief;
 				if (form === 3) { // Hecke: längs der Reihe, schmal; Stücke überlappen (Abstand 2 m, Länge 2,9 m)
@@ -1790,7 +1803,7 @@ export class Welt {
 				P.set([x, y, z, breit, h, tief, dreh, form, farbe.r, farbe.g, farbe.b], n * 11);
 			});
 			fern.castShadow = this.Q.baumNah > 60; fern.receiveShadow = true; fern.computeBoundingSphere();
-			t.buesche = fern; this.ziel.add(fern);
+			t.buesche = fern; t.buschBasis = nBasis; t.buschVoll = st.length; this.ziel.add(fern);
 		}
 	}
 	// Die nächsten Büsche in den feinen Formen hinstellen (die einfache Form der Kachel blendet sich dort im Shader aus).
@@ -1801,7 +1814,7 @@ export class Welt {
 		for (let i = Math.floor((kam.x - reich) / K); i <= Math.floor((kam.x + reich) / K); i++) for (let j = Math.floor((kam.z - reich) / K); j <= Math.floor((kam.z + reich) / K); j++) {
 			const t = this.kacheln.get(nr(i, j)); if (!t || t.zustand !== 'da' || !t.buschListe) continue;
 			const P = t.buschListe;
-			for (let o = 0; o < P.length; o += 11) { const dd = Math.hypot(P[o] - kam.x, P[o + 2] - kam.z); if (dd < reich) treffer.push({ P, o, dd }); }
+			for (let o = 0, ende = P.length - (DICHTE.aus ? t.buschExtra || 0 : 0); o < ende; o += 11) { const dd = Math.hypot(P[o] - kam.x, P[o + 2] - kam.z); if (dd < reich) treffer.push({ P, o, dd }); }
 		}
 		if (treffer.length > Q.buschZahl) { // dichtes Gebüsch: nur die nächsten, der Umkreis schrumpft entsprechend
 			treffer.sort((a, b) => a.dd - b.dd); treffer.length = Q.buschZahl;

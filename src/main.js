@@ -5,6 +5,8 @@ import { Auto, FUHRPARK, setzeFahrzeugLicht, fahrzeugLichtAn, pflegeFahrzeugLich
 import { Spuren } from './fahrzeuge/spuren.js';
 import { Heli, Landeplatz, LANDEPLATZ } from './heli.js';
 import { HELI_SCHNELL, baueHeliSchnell } from './heli_schnell.js';
+import { Flugzeug, FLUGZEUG_KUNST, FLUGZEUG_BUSCH, flugKamera, flugEgoDrehung } from './flugzeug.js'; // zwei Kleinflugzeuge Art 18–19 (14.12.2026)
+import { baueKunstflug, baueBuschflieger } from './flugzeug_modelle.js';
 import { Moto, MOTOS, MOTO_ART0, baueMotoModell } from './moto.js';
 import { Netz, neuerCode, MAX_SPIELER } from './netz.js';
 import { starteMenue } from './menue.js';
@@ -22,7 +24,9 @@ import { pflegeTon } from './ton.js'; // Ton
 import { starteEinstellungen, ladeWerte } from './einstellungen.js'; // Einstellungen: Qualität, Sichtweite, Schatten, Bewuchs, Bildrate, Hilfe, Ton, Kamera
 import { Waffen } from './waffen.js'; // Waffenrad (Q halten) und Paintball überall (12.12.2026)
 import { Wild } from './wild.js'; // Rehe und Füchse, selten und scheu (12.12.2026)
+import { starteFallstein } from './fallstein/fallstein.js'; // Fallstein: Dreieckshütte am Kleinen Fallstein mit geheimer Insel „Wolke 7“ (hängt sich an die Talwiese)
 import { starteTalwiese, ladeTalwieseDaten } from './talwiese/talwiese.js'; // Talwiese: Sitzecke, Boot, Hängematten, Schleuse, Untergrund-Halle
+import { Wetter } from './wetter.js'; // Echtes Wetter von Osterwieck (Open-Meteo): Wolken, Regen, Schnee, Nebel, Wind (14.12.2026)
 
 const el = id => document.getElementById(id);
 const V3 = THREE.Vector3;
@@ -30,6 +34,7 @@ const V3 = THREE.Vector3;
 // ---------- Grundgerüst: Bild, Szene, Kamera, Licht ----------
 const canvas = el('spiel');
 let himmel = null; // Himmel: Wolken, Sonnenglanz, Vögel (himmel.js)
+let wetter = null; // Wetter: echte Wetterdaten, Regen, Schnee, Nebel (wetter.js)
 let welt = null, tageszeit = null, zeitVomGastgeber = null; // tageszeit: Sonne, Nacht, Laternen (tageszeit.js)
 const PARAM = new URLSearchParams(location.search);
 const HANDY = matchMedia('(pointer: coarse)').matches || PARAM.has('touch');
@@ -66,7 +71,7 @@ function setzeStufe() {
 const EMPFINDLICH = { niedrig: 0.6, normal: 1, hoch: 1.5, sehr: 2.2 };
 const einst = starteEinstellungen({
 	geraet: () => geraet(),
-	kontext: { qualitaetFest: () => wunschStufe >= 0, stufeName: () => STUFEN[stufe].name, weit: () => qEff().weit, meldung: t => kurzTipp(t) },
+	kontext: { qualitaetFest: () => wunschStufe >= 0, stufeName: () => STUFEN[stufe].name, weit: () => qEff().weit, meldung: t => kurzTipp(t), wetterText: () => wetter?.text() || '' },
 	aendere(key, wert) {
 		if (key === 'qualitaet') {
 			if (wunschStufe >= 0) return;
@@ -78,6 +83,7 @@ const einst = starteEinstellungen({
 		else if (key === 'fps') { MESSEN = PARAM.has('fps') || wert === 'an'; el('mess').hidden = !MESSEN; }
 		else if (key === 'hilfe') document.body.classList.toggle('ohneHilfe', wert === 'aus');
 		else if (key === 'himmelLeben') himmel?.setzeAn(wert === 'an'); // Himmel
+		else if (key === 'wetter') wetter?.setzeModus(wert); // Wetter: echt | schoen | aus
 	},
 });
 document.body.classList.toggle('ohneHilfe', einst.werte.hilfe === 'aus');
@@ -116,7 +122,9 @@ const fzNachId = new Map();
 const fz = id => fzNachId.get(id) || null;
 const HELI_ART = FUHRPARK.length;   // „Art“ eines Fahrzeugs: 0 bis 7 = Auto aus FUHRPARK (5 = roter Golf, entfallen, Platz bleibt), 8 = Hubschrauber (immer die Nummer nach dem letzten Auto)
 const HELI2_ART = SPORT_ART0 + SPORTWAGEN.length; // zweiter, schneller Hubschrauber „Falke FX“: Art 14, hinter den Sportwagen (Ältere Spielstände/Clients kennen die Art nicht und ignorieren sie)
-const LETZTE_ART = DRIFT_ART0 + DRIFTWAGEN.length - 1; // Driftwagen hinter dem schnellen Hubschrauber (vorher HELI2_ART); // Rennen: Sportwagen Art 11–13 hinter den Motorrädern
+const FLUG_ART0 = DRIFT_ART0 + DRIFTWAGEN.length; // Kleinflugzeuge hinter den Driftwagen: Art 18 = Pfeil P1 (Kunstflug), 19 = Lerche L2 (Buschflieger); bestehende Nummern bleiben
+const FLUGZEUGE = [FLUGZEUG_KUNST, FLUGZEUG_BUSCH];
+const LETZTE_ART = FLUG_ART0 + FLUGZEUGE.length - 1; // Driftwagen hinter dem schnellen Hubschrauber (vorher HELI2_ART); // Rennen: Sportwagen Art 11–13 hinter den Motorrädern
 const MOTO_LETZTE = MOTO_ART0 + MOTOS.length - 1; // Motorräder (Stark Varg grau/weiß) hängen hinter dem Hubschrauber: Art 9 und 10, keine festen Fahrzeuge in der Welt
 const ERSTE_SPAWN_ID = 100;
 // Grenzen für geholte Fahrzeuge: je Spieler, insgesamt, und nach so vielen Millisekunden ohne Insassen verschwinden sie
@@ -131,6 +139,7 @@ let wackel = 0;                     // Kamerawackeln nach einem Zusammenstoß (M
 // imAuto = Kennung des Fahrzeugs, in dem ich sitze (-1 = zu Fuß) · sitz = mein Platz darin (0 = Fahrer/Pilot)
 // bank = Sitzen auf einer Bank (null = nicht), siehe „Hinsetzen“
 const ich = { id: 'gastgeber', name: 'Spieler', look: null, figur: null, pos: new V3(), blick: 0, tempo: 0, vy: 0, imAuto: -1, sitz: -1, start: new V3(), amBoden: true, bank: null };
+let fallstein = null; // Fallstein (src/fallstein/): Dreieckshütte, geheime Insel
 let talwiese = null, waffen = null, wild = null;                // Talwiese am Teich (src/talwiese/): übernimmt Boot, Hängematte, Waffen, Hoverbike, Fahrten
 let sitzplaetze = null;             // Funktion der Welt: Sitzplätze im Umkreis (nur die Welt aus Amtsdaten hat welche)
 const andere = new Map();           // Kennung → Mitspieler
@@ -140,18 +149,19 @@ let einstiegWunsch = -1, einstiegZeit = 0;
 let spawnWunsch = 0;                // wann ich zuletzt ein Fahrzeug mit „direkt einsteigen“ beim Gastgeber bestellt habe (ms)
 let dauerTipp = '';
 // ego = Ego-Sicht (aus den Augen der Figur) im jetzigen Modus; egoJe merkt sie getrennt für zu Fuß, Auto und Heli
-const kam = { gier: 0, neig: 0.3, abstand: 4.2, versatz: 0, mausZeit: 0, zoom: 1, modus: 'fuss', zoomJe: { fuss: 1, auto: 1, heli: 1, moto: 1 }, ego: false, egoJe: { fuss: false, auto: false, heli: false, moto: false }, egoVersteckt: false };
+const kam = { gier: 0, neig: 0.3, abstand: 4.2, versatz: 0, mausZeit: 0, zoom: 1, modus: 'fuss', zoomJe: { fuss: 1, auto: 1, heli: 1, moto: 1, flug: 1 }, ego: false, egoJe: { fuss: false, auto: false, heli: false, moto: false, flug: false }, egoVersteckt: false };
 // Kamera-Stufen wie in GTA (Controller: Ansicht/Share/Touchpad kurz · Tastatur: C): Name und Zoom-Faktor auf den Grundabstand
 // (zu Fuß 4,2 m · Auto 9 m · Hubschrauber 17 m). Zu Fuß, im Auto und im Heli merkt sich das Spiel den Zoom getrennt (kam.zoomJe).
 const KAM_STUFEN = {
 	fuss: [['nah', 0.7], ['mittel', 1], ['weit', 1.8]],
 	auto: [['nah', 0.7], ['mittel', 1], ['weit', 1.5], ['Verfolger', 2.6]],
 	heli: [['nah', 0.7], ['mittel', 1], ['weit', 1.6], ['sehr weit', 2.6]],
+	flug: [['nah', 0.6], ['mittel', 1], ['weit', 1.8], ['sehr weit', 3]],       // Flugzeuge: Grundabstand 13–15 m
 	moto: [['nah', 0.7], ['mittel', 1], ['weit', 1.6], ['Verfolger', 2.8]],   // Motorrad: Grundabstand 5,6 m
 };
 // Zu Fuß / Auto / Heli gewechselt? Dann den Zoom des alten Modus merken und den des neuen holen.
 function gleicheKamModus() {
-	const a = fz(ich.imAuto), m = a ? (a.istHeli ? 'heli' : a.istMoto ? 'moto' : 'auto') : 'fuss';
+	const a = fz(ich.imAuto), m = a ? (a.istFlugzeug ? 'flug' : a.istHeli ? 'heli' : a.istMoto ? 'moto' : 'auto') : 'fuss';
 	if (m !== kam.modus) {
 		kam.zoomJe[kam.modus] = kam.zoom; kam.zoom = kam.zoomJe[m];
 		kam.egoJe[kam.modus] = kam.ego; kam.ego = kam.egoJe[m]; kam.modus = m;
@@ -290,7 +300,8 @@ const taste = (...codes) => codes.some(c => tasten.has(c)) ? 1 : 0;
 // Tastatur, Touch-Steuerknüppel und Controller zusammengefasst: vor/quer von -1 bis 1 (quer: links positiv).
 // Im Auto zählen gas/brems (0 bis 1, analog): Der Controller gibt Gas mit RT und bremst mit LT, sein linker Stick lenkt nur.
 const begrenze = v => Math.max(-1, Math.min(1, v));
-const RUHE = { vor: 0, quer: 0, rennen: false, gas: 0, brems: 0, stopp: false, handbremse: false, hupe: false, hoch: 0 };
+const RUHE = { vor: 0, quer: 0, gier: 0, rennen: false, gas: 0, brems: 0, stopp: false, handbremse: false, hupe: false, hoch: 0 };
+const imFlugzeugAmSteuer = () => ich.imAuto >= 0 && ich.sitz === 0 && !!fz(ich.imAuto)?.istFlugzeug; // Flugzeug: LB/RB sind Seitenruder, nicht Karte
 const HALT = { ...RUHE, handbremse: true }; // Tuning-Menü offen: Das Auto bleibt stehen
 const steuer = () => (auswahl.offen || karte.offen || schnell.offen || einst.offen || rennen?.menueOffen) ? RUHE : tuning.offen ? HALT : ({ // Fahrzeug-Menü offen: Figur und Fahrzeug bekommen keine Eingaben
 	vor: begrenze(taste('KeyW') - taste('KeyS') - touch.y - pad.ly),
@@ -301,7 +312,8 @@ const steuer = () => (auswahl.offen || karte.offen || schnell.offen || einst.off
 	stopp: touch.bremse,                // Touch-Knopf „Bremse“: nur bremsen, nicht rückwärts
 	handbremse: !!taste('Space') || touch.hand || pad.haelt(KNOPF.A) || pad.haelt(KNOPF.RB),
 	hupe: !!taste('KeyH') || pad.haelt(KNOPF.L3) || touch.hupe,
-	hoch: begrenze(taste('Space') - taste('ShiftLeft', 'ShiftRight') + (touch.hoch ? 1 : 0) - (touch.runter ? 1 : 0) + pad.rt - pad.lt), // Hubschrauber
+	hoch: begrenze(taste('Space') - taste('ShiftLeft', 'ShiftRight') + (touch.hoch ? 1 : 0) - (touch.runter ? 1 : 0) + pad.rt - pad.lt), // Hubschrauber · Flugzeug: Schub mehr/weniger
+	gier: begrenze(taste('KeyZ') - taste('KeyX') + (pad.haelt(KNOPF.LB) ? 1 : 0) - (pad.haelt(KNOPF.RB) ? 1 : 0)), // Flugzeug: Seitenruder (Z/X bzw. Y/X auf deutscher Tastatur, Schultertasten)
 });
 
 // Controller einmal pro Bild: rechter Stick = Kamera, dazu die Knöpfe (Belegung wie in GTA, siehe LIESMICH.md).
@@ -463,7 +475,7 @@ function bedieneController(dt, jetzt) {
 	}
 	const drin = ich.imAuto >= 0;
 	// Karte (LB) und Schnellmenü (Menü/Options)
-	if (pad.gedrueckt(KNOPF.LB)) { karte.oeffne(); return; }
+	if (pad.gedrueckt(KNOPF.LB) && !imFlugzeugAmSteuer()) { karte.oeffne(); return; }
 	if (pad.gedrueckt(KNOPF.MENUE)) { schnell.oeffne(); return; }
 	if (pad.gedrueckt(KNOPF.Y)) einAus();
 	// X: zu Fuß springen · als Fahrer am Startbogen (Sportwagen) Rennen starten, im Rennen halten = abbrechen · als Mitfahrer Sitz wechseln
@@ -577,11 +589,18 @@ async function starteWelt() {
 		tageszeit.uebernimm(zeitVomGastgeber);
 		// Talwiese (11.12.2026) wird nach dem Himmel gestartet, siehe unten
 		{ const { Himmel } = await import('./himmel.js'); himmel = new Himmel({ scene, camera, tageszeit, welt, param: PARAM, stufe: () => alsHoch(STUFEN[stufe].name), an: einst.werte.himmelLeben !== 'aus' }); } // Himmel
+		// Wetter (14.12.2026): echte Daten von Open-Meteo; Fehler dürfen das Spiel nicht aufhalten
+		try {
+			wetter = new Wetter({ scene, camera, renderer, param: PARAM, stufe: () => STUFEN[stufe].name, modus: einst.werte.wetter });
+			wetter.verbinde({ tageszeit, himmel });
+			wetter.drinnen = () => talwiese?.unterwelt?.unterTage?.(camera.position) || false; // unter Tage (Talwiese-Halle, Schacht, Tunnel) kein Niederschlag
+		} catch (e) { console.warn('Wetter nicht geladen:', e); wetter = null; }
 		// Talwiese (11.12.2026): Fehler dort dürfen das Spiel nicht aufhalten
 		try {
 			talwiese = await starteTalwiese({ scene, camera, renderer, welt, ich, andere, kam, grund, sonne, himmelLicht, steuer, tasten, pad, touch, kurzTipp, allein, netz, tageszeit: () => tageszeit, zustand: () => zustand });
 			if (talwiese && sitzplaetze) { const weltSitze = sitzplaetze; sitzplaetze = (x, z, r) => { const a = weltSitze(x, z, r), b = talwiese.sitze(x, z, r); return b.length ? [...a, ...b].sort((p, q) => p.abstand - q.abstand) : a; }; }
 		} catch (e) { console.warn('Talwiese nicht geladen:', e); talwiese = null; }
+		try { fallstein = starteFallstein(talwiese); wetter?.meldeDrinnen(() => fallstein?.drinnen?.()); } catch (e) { console.warn('Fallstein nicht geladen:', e); fallstein = null; } // Fallstein: nutzt Steuerung und Anzeige der Talwiese; unter Hütten- und Segeldach kein Regen
 	}
 	try { // Waffenrad und Paintball überall (src/waffen.js)
 		waffen = new Waffen({ scene, camera, renderer, welt, ich, andere, pad, touch, kurzTipp, zustand: () => zustand, ton: talwiese?.ton,
@@ -1027,6 +1046,7 @@ function baueFahrzeug(id, art, besitzer) {
 	const geholt = besitzer !== undefined;
 	const kz = geholt ? 'HZ OW ' + (100 + id % 900) : undefined;
 	const a = art === HELI_ART ? new Heli(id, scene)
+		: art >= FLUG_ART0 ? new Flugzeug(id, scene, FLUGZEUGE[art - FLUG_ART0]) // Kleinflugzeuge
 		: art >= DRIFT_ART0 ? new Drift(id, scene, { art, kz, glanz: alsHoch(STUFEN[stufe].name) === 'hoch' }) // Driftwagen, ab Werk getunt
 		: art === HELI2_ART ? new Heli(id, scene, HELI_SCHNELL)
 		: art >= SPORT_ART0 ? new Sport(id, scene, { art, kz, glanz: alsHoch(STUFEN[stufe].name) === 'hoch' }) // Rennen
@@ -1080,7 +1100,7 @@ function pflegeSpawns(jetzt) {
 
 // Freie Stelle neben mir für ein Auto bzw. einen Hubschrauber: ebener Boden, kein Haus/Baum/Mauer, kein anderes
 // Fahrzeug, kein Spieler. Gesucht wird zuerst vorn im Blick, dann rundherum, erst nah, dann weiter weg.
-function sucheSpawnplatz(heli) {
+function sucheSpawnplatz(heli, flugArt = -1) {
 	const drin = fz(ich.imAuto), mitte = drin ? drin.pos : ich.pos, blick = drin ? drin.richtung : kam.gier;
 	const frei = (x, z, r) => {
 		const g = grund.boden(x, z, mitte.y, 60);
@@ -1088,7 +1108,12 @@ function sucheSpawnplatz(heli) {
 		const s = Math.sin(r), c = Math.cos(r);
 		// Prüfpunkte: Auto = Mitte, Bug, Heck und die vier Räder · Heli = zwei Ringe (Rotor) um die Mitte
 		const punkte = [[0, 0]];
-		if (heli) for (let k = 0; k < 12; k++) { const w = k * Math.PI / 6, d = k % 2 ? 5.6 : 2.8; punkte.push([Math.sin(w) * d, Math.cos(w) * d]); }
+		if (flugArt >= 0) { // Flugzeug: Rumpf, Flügelspitzen links/rechts und eine kurze Rollstrecke voraus (Start von Wiese oder Straße)
+			const sp = flugArt === FLUG_ART0 ? 3.8 : 5.6, ln = flugArt === FLUG_ART0 ? 3.4 : 4.3;
+			punkte.push([0, ln], [0, -ln], [sp, 0], [-sp, 0], [sp / 2, 0], [-sp / 2, 0]);
+			for (let k = 1; k <= 5; k++) punkte.push([0, ln + k * 5]);
+		}
+		else if (heli) for (let k = 0; k < 12; k++) { const w = k * Math.PI / 6, d = k % 2 ? 5.6 : 2.8; punkte.push([Math.sin(w) * d, Math.cos(w) * d]); }
 		else punkte.push([0, 1.8], [0, -1.8], [0.85, 1.35], [-0.85, 1.35], [0.85, -1.35], [-0.85, -1.35]);
 		for (const [px, pz] of punkte) {
 			const wx = x + c * px + s * pz, wz = z - s * px + c * pz, h = grund.boden(wx, wz, g.y, 60);
@@ -1099,7 +1124,7 @@ function sucheSpawnplatz(heli) {
 		for (const p of leute) if (Math.hypot(p.x - x, p.z - z) < (heli ? 6.5 : 2.4)) return null;
 		return { x, y: g.y, z, r };
 	};
-	const start = (heli ? 10 : 4.5) + (drin ? (drin.istHeli ? 6 : 2) : 0);
+	const start = (flugArt >= 0 ? 14 : heli ? 10 : 4.5) + (drin ? (drin.istHeli ? 6 : 2) : 0);
 	for (const mal of [1, 1.4, 1.9, 2.6, 3.6, 5]) for (const w of [0, -0.7, 0.7, -1.57, 1.57, -2.4, 2.4, 3.14]) {
 		const d = start * mal, ort = frei(mitte.x + Math.sin(blick + w) * d, mitte.z + Math.cos(blick + w) * d, blick);
 		if (ort) return ort;
@@ -1110,10 +1135,10 @@ function sucheSpawnplatz(heli) {
 // Aus dem Fahrzeug-Menü: Fahrzeug dieser Art holen. einsteigen = gleich auf den Fahrersitz (nur wer zu Fuß ist).
 function holeFahrzeug(art, einsteigen = true) {
 	if (zustand !== 'spiel' || !Number.isInteger(art) || art < 0 || art > LETZTE_ART || FUHRPARK[art]?.entfallen) return false;
-	const drift = art >= DRIFT_ART0, heli = art === HELI_ART || art === HELI2_ART, sport = (art >= SPORT_ART0 && art < HELI2_ART) || drift, moto = art > HELI_ART && art < SPORT_ART0, name = drift ? DRIFTWAGEN[art - DRIFT_ART0].name : art === HELI2_ART ? HELI_SCHNELL.spec.name : heli ? 'Hubschrauber' : sport ? SPORTWAGEN[art - SPORT_ART0].name : moto ? MOTOS[art - MOTO_ART0].name : FUHRPARK[art].name; // Rennen: Sportwagen ohne Tuning-Vorlage (fair)
+	const flug = art >= FLUG_ART0, drift = art >= DRIFT_ART0 && !flug, heli = art === HELI_ART || art === HELI2_ART || flug, sport = (art >= SPORT_ART0 && art < HELI2_ART) || drift, moto = art > HELI_ART && art < SPORT_ART0, name = flug ? FLUGZEUGE[art - FLUG_ART0].spec.name : drift ? DRIFTWAGEN[art - DRIFT_ART0].name : art === HELI2_ART ? HELI_SCHNELL.spec.name : heli ? 'Hubschrauber' : sport ? SPORTWAGEN[art - SPORT_ART0].name : moto ? MOTOS[art - MOTO_ART0].name : FUHRPARK[art].name; // Rennen: Sportwagen ohne Tuning-Vorlage (fair)
 	if (!macheFrei(ich.id, true)) { kurzTipp('Deine ' + SPAWN.jeSpieler + ' geholten Fahrzeuge sind besetzt. Erst muss eins leer sein.', 3500); return false; }
-	const ort = sucheSpawnplatz(heli);
-	if (!ort) { kurzTipp('Hier ist kein Platz für ' + (heli ? 'den Hubschrauber' : moto ? 'das Motorrad' : 'das Auto') + '. Geh auf eine freie Fläche.', 3500); return false; }
+	const ort = sucheSpawnplatz(heli, flug ? art : -1);
+	if (!ort) { kurzTipp('Hier ist kein Platz für ' + (flug ? 'das Flugzeug (freie Fläche von ca. 25 × 15 m, Wiese oder Straße)' : heli ? 'den Hubschrauber' : moto ? 'das Motorrad' : 'das Auto') + '. Geh auf eine freie Fläche.', 3500); return false; }
 	const ein = einsteigen && ich.imAuto < 0;
 	if (allein()) {
 		macheFrei(ich.id);
@@ -1132,7 +1157,8 @@ function holeFahrzeug(art, einsteigen = true) {
 let foto = null;
 function fahrzeugBild(art) {
 	let a = fz(art), temp = null;
-	if (!a && art >= DRIFT_ART0) { temp = baueDriftModell(DRIFTWAGEN[art - DRIFT_ART0]); a = { gruppe: temp.gruppe }; } // Driftwagen: Modell nur fürs Bild
+	if (!a && art >= FLUG_ART0) { temp = (art === FLUG_ART0 ? baueKunstflug : baueBuschflieger)(); a = { gruppe: temp.gruppe, istHeli: true, istFlug: art }; } // Kleinflugzeuge: Modell nur fürs Bild
+	else if (!a && art >= DRIFT_ART0) { temp = baueDriftModell(DRIFTWAGEN[art - DRIFT_ART0]); a = { gruppe: temp.gruppe }; } // Driftwagen: Modell nur fürs Bild
 	else if (!a && art === HELI2_ART) { temp = baueHeliSchnell(); a = { gruppe: temp.gruppe, istHeli: true }; } // zweiter Hubschrauber: Modell nur fürs Bild
 	else if (!a && art >= SPORT_ART0) { temp = baueSportModell(SPORTWAGEN[art - SPORT_ART0]); a = { gruppe: temp.gruppe }; } // Rennen: Sportwagen-Modell nur fürs Bild
 	else if (!a && art >= MOTO_ART0) { temp = baueMotoModell(MOTOS[art - MOTO_ART0]); a = { gruppe: temp.gruppe, istMoto: true }; temp.gruppe.rotation.order = 'YXZ'; } // Motorräder stehen nicht fest in der Welt: Modell nur fürs Bild bauen
@@ -1147,15 +1173,15 @@ function fahrzeugBild(art) {
 	const versteckt = g.children.filter(o => o.visible && (o.userData.platz || o.isLight || o.userData.fleck)); // Insassen, Lichtkegel, Schattenfleck
 	for (const o of versteckt) o.visible = false;
 	foto.szene.add(g); g.position.set(0, 0, 0); g.quaternion.identity(); g.rotation.y = 0.75; g.visible = true;
-	const heli = !!a.istHeli, d = heli ? 23 : a.istMoto ? 5.2 : 8;
-	foto.kamera.position.set(0, d * 0.3 + (heli ? 1.4 : a.istMoto ? 0.25 : 0.6), d); foto.kamera.lookAt(heli ? -1.4 : 0, heli ? 1.4 : a.istMoto ? 0.55 : 0.62, heli ? -1.2 : 0);
+	const heli = !!a.istHeli && !a.istFlug, d = a.istFlug ? (a.istFlug === FLUG_ART0 ? 14 : 17.5) : heli ? 23 : a.istMoto ? 5.2 : 8;
+	foto.kamera.position.set(0, d * 0.3 + (heli ? 1.4 : a.istMoto ? 0.25 : 0.6), d); foto.kamera.lookAt(heli ? -1.4 : 0, heli || a.istFlug ? 1.3 : a.istMoto ? 0.55 : 0.62, heli ? -1.2 : 0);
 	const vorZiel = renderer.getRenderTarget(), farbe = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
 	renderer.setRenderTarget(foto.ziel); renderer.setClearColor(0x000000, 0); renderer.clear();
 	renderer.render(foto.szene, foto.kamera);
 	renderer.readRenderTargetPixels(foto.ziel, 0, 0, B, H, foto.roh);
 	renderer.setRenderTarget(vorZiel); renderer.setClearColor(farbe, alpha);
 	if (eltern) { eltern.add(g); g.position.copy(pos); g.quaternion.copy(quat); g.visible = sichtbar; }
-	else { foto.szene.remove(g); for (const mt of [...temp.licht.vorn, ...temp.licht.hinten, temp.intern?.kz]) { mt?.map?.dispose(); mt?.dispose(); } if (art === HELI2_ART) g.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); }
+	else { foto.szene.remove(g); for (const mt of [...temp.licht.vorn, ...temp.licht.hinten, temp.intern?.kz]) { mt?.map?.dispose(); mt?.dispose(); } if (art === HELI2_ART || art >= FLUG_ART0) g.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); }
 	for (const o of versteckt) o.visible = true;
 	// Bildpunkte auf eine Leinwand: oben/unten tauschen und von linearen Werten auf Bildschirm-Helligkeit umrechnen
 	const c = document.createElement('canvas'); c.width = B; c.height = H;
@@ -1172,7 +1198,7 @@ function fahrzeugBild(art) {
 const ANTRIEB_NAME = { front: 'Frontantrieb', heck: 'Heckantrieb', allrad: 'Allrad' };
 const auswahl = starteAuswahl({
 	// art = Nummer im Netz; entfallene Autos (roter Golf) stehen nicht im Menü, die übrigen behalten ihre Art
-	arten: [...FUHRPARK.map((f, art) => ({ art, f })).filter(e => !e.f.entfallen).map(({ art, f }) => ({ art, name: f.name, unter: ANTRIEB_NAME[f.antrieb] + ' · 5 Plätze' })), { art: HELI_ART, name: 'Hubschrauber', unter: 'fliegt · 4 Plätze' }, ...MOTOS.map((mo, i) => ({ art: MOTO_ART0 + i, name: mo.name, unter: 'Elektro-Motocross · 1 Platz' })), ...SPORTWAGEN.map((sw, i) => ({ art: SPORT_ART0 + i, name: sw.name, unter: sw.kurz + ' · Rennen' })), { art: HELI2_ART, name: HELI_SCHNELL.spec.name, unter: 'fliegt schnell · 4 Plätze' }, ...DRIFTWAGEN.map((d, i) => ({ art: DRIFT_ART0 + i, name: d.name, unter: d.kurz + ' · getunt' }))], // Rennen: 3 Sportwagen · Drift: 3 Driftwagen
+	arten: [...FUHRPARK.map((f, art) => ({ art, f })).filter(e => !e.f.entfallen).map(({ art, f }) => ({ art, name: f.name, unter: ANTRIEB_NAME[f.antrieb] + ' · 5 Plätze' })), { art: HELI_ART, name: 'Hubschrauber', unter: 'fliegt · 4 Plätze' }, ...MOTOS.map((mo, i) => ({ art: MOTO_ART0 + i, name: mo.name, unter: 'Elektro-Motocross · 1 Platz' })), ...SPORTWAGEN.map((sw, i) => ({ art: SPORT_ART0 + i, name: sw.name, unter: sw.kurz + ' · Rennen' })), { art: HELI2_ART, name: HELI_SCHNELL.spec.name, unter: 'fliegt schnell · 4 Plätze' }, ...DRIFTWAGEN.map((d, i) => ({ art: DRIFT_ART0 + i, name: d.name, unter: d.kurz + ' · getunt' })), ...FLUGZEUGE.map((f, i) => ({ art: FLUG_ART0 + i, name: f.spec.name, unter: f.spec.kurz }))], // Rennen: 3 Sportwagen · Drift: 3 Driftwagen
 	bild: fahrzeugBild,
 	beiWahl: (art, einsteigen) => holeFahrzeug(art, einsteigen),
 	beiOeffnen: () => { // Maus freigeben (zum Anklicken), Stand der eigenen Fahrzeuge zeigen
@@ -1231,6 +1257,7 @@ function pflegeTuning(jetzt) {
 const kZiel = new V3(), kRicht = new V3();
 function fuehreKamera(dt, jetzt) {
 	let soll;
+	camera.up.set(0, 1, 0); // das Flugzeug kippt die Hochrichtung der Kamera mit; sonst immer senkrecht
 	gleicheKamModus();
 	const a = fz(ich.imAuto);
 	if (tuning.offen && a && !a.istHeli) { zeigeIchFigur(); tuning.kamera(camera, a, dt, jetzt); return; } // Tuning-Menü offen: Vorschau-Kamera aus tuning.js
@@ -1252,6 +1279,12 @@ function fuehreKamera(dt, jetzt) {
 	}
 	if (kam.ego && ich.figur) { egoKamera(a, dt); return; }
 	zeigeIchFigur();
+	if (a?.istFlugzeug) { // Flugzeug: Verfolgerkamera folgt der Lage (auch in Schleife und Rolle), siehe flugzeug.js
+		flugKamera(camera, a, kam, dt, grund);
+		if (wackel > 0.003) { camera.position.x += (Math.random() - 0.5) * wackel; camera.position.y += (Math.random() - 0.5) * wackel; wackel *= Math.max(0, 1 - dt * 7); }
+		objektiv(0.4, 60 + 12 * Math.min(1, a.v / a.flug.vMax)); // je schneller, desto weiter der Blickwinkel
+		return;
+	}
 	const cn = Math.cos(kam.neig);
 	kRicht.set(-Math.sin(kam.gier) * cn, Math.sin(kam.neig), -Math.cos(kam.gier) * cn);
 	// Sicht frei? Entlang der Linie zur Kamera prüfen, ob Gelände im Weg ist.
@@ -1320,7 +1353,7 @@ function egoKamera(a, dt) {
 		const marke = a.id + ':' + ich.sitz, ry = egoAuge.y - a.pos.y;
 		if (marke !== egoMarke) { egoMarke = marke; egoGlatt.y = ry; }
 		else egoGlatt.y += (ry - egoGlatt.y) * (1 - Math.exp(-dt * EGO.glaetten * (a.istMoto ? 1.4 : 1)));
-		egoAuge.y = a.pos.y + egoGlatt.y;
+		if (!a.istFlugzeug) egoAuge.y = a.pos.y + egoGlatt.y; // Flugzeug: Lage kippt und rollt, keine Höhenglättung
 		// Umsehen: Abweichung von der Fahrzeugrichtung begrenzen; die Kamera klebt am Fahrzeug (keine Nachlaufverzögerung)
 		const grenze = a.istHeli ? EGO.umsehenHeli : EGO.umsehen;
 		kam.versatz = THREE.MathUtils.clamp(winkelDiff(kam.versatz, 0), -grenze, grenze);
@@ -1346,9 +1379,12 @@ function egoKamera(a, dt) {
 	const hoch = THREE.MathUtils.clamp(0.3 - kam.neig - senk - (a?.istMoto ? 0.3 : 0), -1.2, a || ich.bank ? EGO.hoch : 1.2), cn = Math.cos(hoch);
 	camera.position.copy(egoAuge);
 	if (wackel > 0.003) { camera.position.y += (Math.random() - 0.5) * wackel * 0.3; wackel *= 0.9; }
-	kZiel.set(egoAuge.x + Math.sin(kam.gier) * cn, egoAuge.y + Math.sin(hoch), egoAuge.z + Math.cos(kam.gier) * cn);
-	camera.lookAt(kZiel);
-	if (roll) camera.rotateZ(roll);
+	if (a?.istFlugzeug) flugEgoDrehung(camera, a, kam.versatz, hoch); // Flugzeug: Blick folgt der Lage des Flugzeugs (Schräglage, Nase)
+	else {
+		kZiel.set(egoAuge.x + Math.sin(kam.gier) * cn, egoAuge.y + Math.sin(hoch), egoAuge.z + Math.cos(kam.gier) * cn);
+		camera.lookAt(kZiel);
+		if (roll) camera.rotateZ(roll);
+	}
 	objektiv(near, fov);
 }
 // Eigene Figur wieder ganz zeigen, wenn die Ego-Sicht sie (oder den Kopf) versteckt hatte.
@@ -1607,8 +1643,12 @@ function zeigeAn(jetzt) {
 		el('hoehe').hidden = !drin.istHeli;
 		if (drin.istHeli) {
 			const g = welt.boden(drin.pos.x, drin.pos.z, drin.pos.y, 3000);
-			el('hoehe').textContent = 'Höhe ' + Math.max(0, Math.round(drin.pos.y - (g ? g.y : drin.pos.y))) + ' m';
-			if (!tipp && ich.sitz === 0 && drin.rotor < 0.95) tipp = 'Rotor fährt hoch …';
+			el('hoehe').textContent = 'Höhe ' + Math.max(0, Math.round(drin.pos.y - (g ? g.y : drin.pos.y))) + ' m' + (drin.istFlugzeug ? ' · Schub ' + Math.round(drin.schub * 100) + ' %' : '');
+			if (drin.istFlugzeug) { // Flugzeug: Hinweise zu Schub, Abheben, Überziehen
+				if (!tipp && ich.sitz === 0 && drin.amBoden) tipp = drin.schub < 0.1 && drin.v < 1 ? (mitPad ? 'RT halten: Gas geben' : nurText ? 'Knopf Schub + halten: Gas geben' : 'Leertaste halten: Gas geben') : drin.v > drin.flug.vRot * 0.85 ? (mitPad ? 'Linken Stick zurück: abheben' : nurText ? 'Knüppel zurück: abheben' : 'S: ziehen, abheben') : '';
+				else if (!tipp && ich.sitz === 0 && drin.v < drin.flug.vAbriss * 0.95) tipp = 'Zu langsam: mehr Schub, Nase runter';
+			}
+			else if (!tipp && ich.sitz === 0 && drin.rotor < 0.95) tipp = 'Rotor fährt hoch …';
 			else if (!tipp && ich.sitz === 0 && drin.amBoden) tipp = mitPad ? 'RT: abheben' : nurText ? 'Steigen halten zum Abheben' : 'Leertaste: abheben';
 		}
 		if (!tipp && !tuning.offen && aufTuning()) tipp = (mitPad ? 'Steuerkreuz runter' : nurText ? 'Auto-Knopf oben rechts' : 'T') + ': Tuning';
@@ -1626,7 +1666,7 @@ function zeigeAn(jetzt) {
 		if (!tipp && !nah && garage?.inHalle(ich.pos.x, ich.pos.z, 3)) tipp = 'Tuning: mit einem Auto in die Halle fahren';
 		if (sitzNah && !tipp) tipp = nurText ? (SITZ_NAME[sitzNah.art] || 'Sitzplatz') : (mitPad ? 'Y' : 'E') + ': Hinsetzen';
 	}
-	touch.zeige({ drin: !!drin, nah: !!nah || !!(talwiese && (talwiese.lenkt() || talwiese.angebot())), lenkt: ich.sitz === 0, heli: !!drin?.istHeli, moto: !!drin?.istMoto, fahrerFrei: !!drin && !drin.plaetze[0], sitz: ich.bank ? 'sitzt' : sitzNah ? 'frei' : '' });
+	touch.zeige({ drin: !!drin, nah: !!nah || !!(talwiese && (talwiese.lenkt() || talwiese.angebot())), lenkt: ich.sitz === 0, heli: !!drin?.istHeli, flug: !!drin?.istFlugzeug, moto: !!drin?.istMoto, fahrerFrei: !!drin && !drin.plaetze[0], sitz: ich.bank ? 'sitzt' : sitzNah ? 'frei' : '' });
 	if (MESSEN) el('mess').textContent = fps + ' Bilder/s · ' + rechenMs.toFixed(1) + ' ms · Stufe ' + STUFEN[stufe].name;
 	if (!tipp && Math.hypot(ich.pos.x, ich.pos.z) > welt.radius - 40) tipp = 'Rand der Spielwelt.';
 	el('tipp').textContent = tipp;
@@ -1639,7 +1679,7 @@ function halteImFeld() {
 	const f = welt.radius / d;
 	if (ich.imAuto >= 0) {
 		if (ich.sitz !== 0) return; // Mitfahrer: das Fahrzeug hält der Fahrer im Feld
-		const a = fz(ich.imAuto); a.pos.x *= f; a.pos.z *= f; a.tempo = 0; if (a.istHeli) a.vx = a.vz = 0; a.uebernimm(); ich.pos.copy(a.pos);
+		const a = fz(ich.imAuto); a.pos.x *= f; a.pos.z *= f; if (!a.istFlugzeug) a.tempo = 0; if (a.istHeli) a.vx = a.vz = 0; a.uebernimm(); ich.pos.copy(a.pos);
 	} else { ich.pos.x *= f; ich.pos.z *= f; }
 }
 
@@ -1683,7 +1723,7 @@ function bild(jetzt) {
 				const s = steuer();
 				// Auto: gas, brems, stopp, lenk, handbremse, hupe · Hubschrauber: vor, lenk, hoch
 				const ziehS = a.istMoto && taste('KeyS') && s.gas > 0.15; // Motorrad: S zusammen mit Gas zieht das Vorderrad hoch, S allein bremst
-				a.fahre(dt, { gas: s.gas, brems: ziehS ? Math.min(1, pad.lt + Math.max(0, touch.y) * 1.25) : s.brems, stopp: s.stopp, vor: s.vor, lenk: s.quer, handbremse: s.handbremse, hupe: s.hupe, hoch: s.hoch,
+				a.fahre(dt, { gas: s.gas, brems: ziehS ? Math.min(1, pad.lt + Math.max(0, touch.y) * 1.25) : s.brems, stopp: s.stopp, vor: s.vor, lenk: s.quer, gier: s.gier, handbremse: s.handbremse, hupe: s.hupe, hoch: s.hoch,
 					zug: a.istMoto ? Math.max(taste('ArrowDown'), ziehS ? 1 : 0, Math.max(0, pad.ly), touch.hoch ? 1 : 0) : 0, druck: a.istMoto ? Math.max(taste('ArrowUp'), Math.max(0, -pad.ly)) : 0 }, grund);
 				if (a.ereignis) pflegeMotoEreignis(a); // Wheelie-Abwurf, Landung nach Sprung (Motorrad und Autos)
 				ramm.fahrer(a, jetzt); bremseAnFiguren(a, jetzt); // Rammen: mein Auto gegen alle anderen Fahrzeuge
@@ -1724,8 +1764,14 @@ function bild(jetzt) {
 	zeigeAn(jetzt);
 	tageszeit?.update(jetzt, zustand === 'spiel' ? ich.pos : null);
 	himmel?.update(jetzt, zustand === 'spiel' ? ich.pos : null); // Himmel / Vögel
+	if (wetter) { try { wetter.update(jetzt, zustand === 'spiel'); } catch (e) { console.warn('Wetter:', e); wetter = null; } } // Wetter (nach Tageszeit und Himmel, vor Talwiese-Licht)
 	talwiese?.nachLicht(); // Talwiese: Feuer, Halle, Licht unter Tage
 	welt.zaeune?.pflege(camera.position.x, camera.position.z); // Zäune
+	{ // Flugzeug: schnelleres Vorausladen in Flugrichtung und von oben nur grobe Bodenstufen (welt_amt.js)
+		const fa = zustand === 'spiel' && ich.imAuto >= 0 ? fz(ich.imAuto) : null;
+		const fl = !!(fa?.istFlugzeug && (!fa.amBoden || fa.v > 10));
+		welt.flugModus = fl; welt.flugHoehe = fl ? Math.max(0, fa.pos.y - (grund.boden(fa.pos.x, fa.pos.z, fa.pos.y, 3000)?.y ?? fa.pos.y)) : 0;
+	}
 	welt.update();
 	renderer.render(scene, camera);
 	rechenMs += (performance.now() - t0 - rechenMs) * 0.05; // gleitender Mittelwert der Rechenzeit je Bild
@@ -1733,6 +1779,6 @@ function bild(jetzt) {
 requestAnimationFrame(bild);
 
 // Zum Prüfen in der Browser-Konsole: window.spiel
-window.spiel = { karte, schnell, pad, touch, renderer, Moto, ramm, tuning, oeffneTuning, aufTuning, get garage() { return garage; }, get stolper() { return stolper; }, ich, autos, fz, SPAWN, auswahl, holeFahrzeug, andere, netz, kam, tasten, touch, pad, steuer, get spuren() { return spuren; }, camera, scene, platzWechsel, setzeFahrzeugLicht, get platz() { return platz; }, get stufe() { return STUFEN[stufe].name; }, get welt() { return welt; }, get tageszeit() { return tageszeit; }, get zustand() { return zustand; }, get sitzplaetze() { return sitzplaetze; }, SITZ,get fps() { return fps; }, get talwiese() { return talwiese; }, get wild() { return wild; }, get waffen() { return waffen; }, get rechenMs() { return rechenMs; }, einAus, geheNach, grund };
+window.spiel = { karte, schnell, pad, touch, renderer, Moto, ramm, tuning, oeffneTuning, aufTuning, get garage() { return garage; }, get stolper() { return stolper; }, ich, autos, fz, SPAWN, auswahl, holeFahrzeug, andere, netz, kam, tasten, touch, pad, steuer, get spuren() { return spuren; }, camera, scene, platzWechsel, setzeFahrzeugLicht, get platz() { return platz; }, get stufe() { return STUFEN[stufe].name; }, get welt() { return welt; }, get tageszeit() { return tageszeit; }, get zustand() { return zustand; }, get sitzplaetze() { return sitzplaetze; }, SITZ,get fps() { return fps; }, get talwiese() { return talwiese; }, get fallstein() { return fallstein; }, get wild() { return wild; }, get waffen() { return waffen; }, get rechenMs() { return rechenMs; }, get wetter() { return wetter; },einAus, geheNach, grund };
 
 Object.defineProperty(window.spiel, "rennen", { get: () => rennen }); // Rennen: zum Prüfen in der Konsole

@@ -7,6 +7,8 @@
 //   · Schotter, Feldweg, Acker, unbefestigte Reste (Belag-Code aus welt.boden()) → Steine in drei Grautönen
 //   · unter Bäumen  → Laub (flache Blättchen, herbstlich)
 //   · Wiesen        → kleine Büsche (Brombeer-/Hartriegel-Büsche), vereinzelt
+//   · Mehr Dichte (14.12.2026): Farn und Waldkraut unter Bäumen auf Waldboden (Fallstein, Talwiese-Hang), Wildblumen in Gruppen und hohes Gras
+//     (Flecken und Feldraine) auf Wiesen. Jede Art ein InstancedMesh; ?dichte=aus schaltet sie ab. Kein Pflanzenteil hat Kollision.
 // Je Art EIN InstancedMesh um die Kamera. Die Plätze kommen aus einem festen Zufallsraster (kein Flackern beim Laufen);
 // nach außen werden die Teile dünner und kleiner, bis sie ganz verschwinden. Auf jeder anderen Stufe ist alles unsichtbar
 // und es läuft nichts (update() kehrt sofort zurück).
@@ -14,6 +16,8 @@ import * as THREE from 'three';
 import { B as BEL } from './fahrzeuge/untergrund.js';
 import { LANDEPLATZ } from './heli.js';
 import { natur, GRUEN } from './boden_detail.js'; // gedeckte Naturgrüns, Jahreszeit
+import { sperrt } from './talwiese/sperre.js'; // Sperrkreise (Talwiese, Fallstein-Hütte …): dort wächst nichts dazu
+import { waldBoden, wegRand, DICHTE } from './welt_unterholz.js'; // mehr Dichte 14.12.2026: Farn, Waldkraut, Wildblumen, hohes Gras
 
 const nr = (i, j) => (i + 512) * 1024 + (j + 512); // wie in welt_amt.js
 // fester Zufallswert 0…1 aus zwei ganzen Zahlen und einer Nummer (wie in welt_amt.js)
@@ -99,6 +103,53 @@ function stoppelForm() {
 	}
 	return f.gitter();
 }
+// Farn: sieben bogig überhängende Wedel (je vier Abschnitte, zur Spitze heller)
+function farnForm() {
+	const f = new Form();
+	for (let n = 0; n < 7; n++) {
+		const a = n / 7 * 6.283 + streu(n, 1, 96) * 0.5, l = 0.3 + streu(n, 2, 96) * 0.14, dx = Math.cos(a), dz = Math.sin(a), px = -dz, pz = dx;
+		let alt = [[0, 0.03, 0], [0, 0.03, 0]], t0 = 0;
+		for (let k = 1; k <= 4; k++) {
+			const t = k / 4, br = 0.075 * Math.pow(Math.sin(Math.PI * Math.min(t * 1.08, 1)), 0.7), y = 0.03 + 0.26 * Math.sin(t * 1.55) - 0.05 * t * t, r = l * t;
+			const neu = [[dx * r + px * br, y, dz * r + pz * br], [dx * r - px * br, y, dz * r - pz * br]], h0 = 0.45 + 0.5 * t0, h1 = 0.45 + 0.55 * t;
+			f.dreieck(alt[0], alt[1], neu[0], h0, h0, h1); f.dreieck(alt[1], neu[1], neu[0], h0, h1, h1);
+			alt = neu; t0 = t;
+		}
+	}
+	return f.gitter();
+}
+// Waldkraut: sechs flache, runde Blätter dicht am Boden (Sauerklee, Waldmeister)
+function krautForm() {
+	const f = new Form();
+	for (let n = 0; n < 6; n++) {
+		const a = n / 6 * 6.283 + streu(n, 1, 97) * 0.9, r = 0.03 + streu(n, 2, 97) * 0.08, cx = Math.cos(a) * r, cz = Math.sin(a) * r, y = 0.03 + streu(n, 3, 97) * 0.09, s = 0.05 + streu(n, 4, 97) * 0.03, w = streu(n, 5, 97) * 3;
+		const e = k => [cx + Math.cos(w + k * 1.5708) * s * (k % 2 ? 0.7 : 1), y + (k === 0 ? 0.01 : 0), cz + Math.sin(w + k * 1.5708) * s * (k % 2 ? 0.7 : 1)];
+		f.dreieck([cx, y + 0.02, cz], e(0), e(1), 1, 0.7, 0.85); f.dreieck([cx, y + 0.02, cz], e(1), e(2), 1, 0.85, 0.6); f.dreieck([cx, y + 0.02, cz], e(2), e(3), 1, 0.6, 0.8); f.dreieck([cx, y + 0.02, cz], e(3), e(0), 1, 0.8, 0.7);
+	}
+	return f.gitter();
+}
+// Wildblume: drei Stängel mit je einem flachen Blütenstern (Blütenfarbe kommt aus der Instanzfarbe; Stängel dunkler)
+function blumeForm() {
+	const f = new Form();
+	for (let n = 0; n < 3; n++) {
+		const a = n * 2.1 + streu(n, 1, 98), r = 0.02 + streu(n, 2, 98) * 0.06, x = Math.cos(a) * r, z = Math.sin(a) * r, h = 0.7 + streu(n, 3, 98) * 0.3;
+		halm(f, x, z, 0.012, -Math.sin(a), Math.cos(a), 0.02, 0.01, h, [0.28, 0.4, 0.5]);
+		const cx = x + 0.02, cz = z + 0.01, s = 0.045;
+		for (let k = 0; k < 5; k++) { const w0 = k / 5 * 6.283, w1 = (k + 1) / 5 * 6.283; f.dreieck([cx, h + 0.01, cz], [cx + Math.cos(w0) * s, h, cz + Math.sin(w0) * s], [cx + Math.cos(w1) * s, h, cz + Math.sin(w1) * s], 1.5, 1.2, 1.2); }
+	}
+	return f.gitter();
+}
+// Hohes Gras: neun lange, überhängende Halme mit Samenständen (an Feldrainen und in ungemähten Flecken)
+function hochgrasForm() {
+	const f = new Form();
+	for (let n = 0; n < 9; n++) {
+		const a = n / 9 * 6.283 + streu(n, 1, 99) * 0.6, r = 0.01 + streu(n, 2, 99) * 0.05, len = 0.05 + streu(n, 3, 99) * 0.14, h = 0.65 + streu(n, 4, 99) * 0.35, x = Math.cos(a) * r, z = Math.sin(a) * r;
+		halm(f, x, z, 0.022, -Math.sin(a), Math.cos(a), Math.cos(a) * len, Math.sin(a) * len, h, [0.5, 0.85, 1]);
+		const ox = x + Math.cos(a) * len, oz = z + Math.sin(a) * len;
+		f.dreieck([ox - 0.014, h * 0.82, oz], [ox + 0.014, h * 0.82, oz], [ox + Math.cos(a) * 0.03, h * 1.04, oz + Math.sin(a) * 0.03], 1.1, 1.1, 1.3);
+	}
+	return f.gitter();
+}
 // Stein: gedrückter, eckiger Brocken (Ikosaeder, Ecken leicht durcheinander), flache Schattierung
 function steinForm() {
 	const g = new THREE.IcosahedronGeometry(0.5, 0), p = g.attributes.position, c = [];
@@ -169,6 +220,10 @@ export class Bewuchs {
 			stein: art('stein', steinForm(), fest, 9000, 0.7, 26),
 			laub: art('laub', laubForm(), pflanze, 12000, 1, 36),
 			busch: art('busch', buschForm(), busch, 1400, 5.5, 75),
+			farn: art('farn', farnForm(), pflanze, 9000, 1, 42),
+			kraut: art('kraut', krautForm(), pflanze, 9000, 1, 34),
+			blume: art('blume', blumeForm(), pflanze, 8000, 0.8, 26),
+			hochgras: art('hochgras', hochgrasForm(), pflanze, 9000, 0.8, 26),
 		};
 		this.gebaut = true;
 	}
@@ -205,7 +260,7 @@ export class Bewuchs {
 		}
 		const imSperr = (x, z) => { for (const q of sperr) { if (x < q.x0 || x > q.x1 || z < q.z0 || z > q.z1) continue; let drin = false; const p = q.p; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) { if ((p[i + 1] > z) !== (p[j + 1] > z) && x < (p[j] - p[i]) * (z - p[i + 1]) / (p[j + 1] - p[i + 1]) + p[i]) drin = !drin; } if (drin) return true; } return false; };
 		const lege = (a, x, y, z, yaw, sx, sy, sz, r, g, b) => { // eine Instanz eintragen (Matrix und Farbe direkt in die Zahlenfelder)
-			if (platz(x, z) || (sperr.length && imSperr(x, z))) return;
+			if (platz(x, z) || (sperr.length && imSperr(x, z)) || sperrt(x, z)) return;
 			const n = a.n++, o = n * 16, c = Math.cos(yaw), s = Math.sin(yaw), M = a.mat;
 			M[o] = sx * c; M[o + 1] = 0; M[o + 2] = -sx * s; M[o + 3] = 0; M[o + 4] = 0; M[o + 5] = sy; M[o + 6] = 0; M[o + 7] = 0;
 			M[o + 8] = sz * s; M[o + 9] = 0; M[o + 10] = sz * c; M[o + 11] = 0; M[o + 12] = x; M[o + 13] = y; M[o + 14] = z; M[o + 15] = 1;
@@ -308,6 +363,70 @@ export class Bewuchs {
 				farbe.setRGB(f[0] * v, f[1] * v, f[2] * v, THREE.SRGBColorSpace);
 				lege(a, x, w.hoehe(x, z) - 0.1, z, streu(ia, ib, 34) * 6.283, gr * (1 + streu(ia, ib, 35) * 0.4), gr * (0.7 + streu(ia, ib, 36) * 0.5), gr, farbe.r, farbe.g, farbe.b);
 			});
+		}
+		// --- Mehr Dichte (14.12.2026): Wildblumen und hohes Gras auf Wiesen (ein Rasterlauf für beide), Farn und Waldkraut unter Bäumen ---
+		if (!DICHTE.aus) {
+			const ab = A.blume, ah = A.hochgras, bunt = [[1, 1, 0.94], [1, 0.84, 0.16], [0.66, 0.46, 0.92], [1, 0.55, 0.7], [0.46, 0.62, 1], [1, 0.62, 0.2], [1, 1, 0.94]];
+			const hg = [[0.42, 0.44, 0.17], [0.5, 0.5, 0.2], [0.36, 0.4, 0.15], [0.56, 0.52, 0.24]].map(c => natur(c[0], c[1], c[2]));
+			lauf(ab, (tk, x, z, ia, ib, klein) => {
+				const art = w.felder ? w.felder.artBei(tk, x, z) : 0; if (art > 1) return;
+				const sp = Math.floor((x - tk.i * K - (tk.grasV?.[0] || 0)) / 2), ze = Math.floor((z - tk.j * K - (tk.grasV?.[1] || 0)) / 2);
+				const grasda = tk.gras && sp >= 0 && ze >= 0 && sp < 125 && ze < 125 && tk.gras[ze * 125 + sp];
+				if (!grasda) { // kein Gras im Luftbild: nur am Rand von Feld-, Gras- und Schotterwegen wuchert hohes Gras (und selten Blumen)
+					if (!wegRand(tk, K, x, z) || streu(ia, ib, 53) > 0.8) return;
+					if (ah.n >= ah.max) return;
+					const c = hg[Math.floor(streu(ia, ib, 44) * hg.length)], v = 0.8 + streu(ia, ib, 45) * 0.3, hh = (0.35 + streu(ia, ib, 46) * 0.45) * klein, wi = 0.7 + streu(ia, ib, 47) * 0.5;
+					if (hh < 0.1) return;
+					if (streu(ia, ib, 54) < 0.2 && ab.n < ab.max) { const bc = bunt[Math.floor(streu(ia, ib, 55) * bunt.length)]; farbe.setRGB(bc[0], bc[1], bc[2], THREE.SRGBColorSpace); lege(ab, x, w.hoehe(x, z) - 0.03, z, streu(ia, ib, 52) * 6.283, 1, hh * 0.9, 1, farbe.r, farbe.g, farbe.b); return; }
+					farbe.setRGB(c[0] * v, c[1] * v, c[2] * v, THREE.SRGBColorSpace);
+					lege(ah, x, w.hoehe(x, z) - 0.04, z, streu(ia, ib, 48) * 6.283, wi, hh, wi, farbe.r, farbe.g, farbe.b);
+					return;
+				}
+				const rain = (w.felder ? w.felder.artBei(tk, x + 3, z) >= 2 || w.felder.artBei(tk, x - 3, z) >= 2 || w.felder.artBei(tk, x, z + 3) >= 2 || w.felder.artBei(tk, x, z - 3) >= 2 : false);
+				const fl = streu(Math.floor(x / 6), Math.floor(z / 6), 41), bl = streu(Math.floor(x / 9), Math.floor(z / 9), 42), u2 = streu(ia, ib, 43);
+				const dh = rain ? 0.6 : fl > 0.6 ? 0.2 + (fl - 0.6) * 1.2 : 0, db = bl > 0.7 ? 0.7 : rain ? 0.15 : 0;
+				if (u2 < dh) { // hohes Gras
+					if (ah.n >= ah.max || w.boden(x, z).b !== BEL.WIESE) return;
+					const c = hg[Math.floor(streu(ia, ib, 44) * hg.length)], v = 0.85 + streu(ia, ib, 45) * 0.3, hh = (0.5 + streu(ia, ib, 46) * 0.5) * klein, wi = 0.8 + streu(ia, ib, 47) * 0.6;
+					if (hh < 0.1) return;
+					farbe.setRGB(c[0] * v, c[1] * v, c[2] * v, THREE.SRGBColorSpace);
+					lege(ah, x, w.hoehe(x, z) - 0.04, z, streu(ia, ib, 48) * 6.283, wi, hh, wi, farbe.r, farbe.g, farbe.b);
+				} else if (streu(ia, ib, 49) < db) { // Wildblumen
+					if (ab.n >= ab.max || w.boden(x, z).b !== BEL.WIESE) return;
+					const c = bunt[Math.floor(bl * 977 % 1 * bunt.length)], v = 0.9 + streu(ia, ib, 50) * 0.2, hh = (0.4 + streu(ia, ib, 51) * 0.4) * klein;
+					if (hh < 0.12) return;
+					farbe.setRGB(Math.min(1, c[0] * v), Math.min(1, c[1] * v), Math.min(1, c[2] * v), THREE.SRGBColorSpace);
+					lege(ab, x, w.hoehe(x, z) - 0.03, z, streu(ia, ib, 52) * 6.283, 1, hh, 1, farbe.r, farbe.g, farbe.b);
+				}
+			});
+			// Farn und Waldkraut: auf Waldboden (kein Gras im Luftbild, kein Weg, kein Hof) im Kronenbereich der Bäume
+			{
+				const af = A.farn, ak = A.kraut, R = af.R, ff = [[0.3, 0.5, 0.17], [0.34, 0.54, 0.18], [0.42, 0.52, 0.17], [0.28, 0.44, 0.16], [0.5, 0.48, 0.16]].map(c => natur(c[0], c[1], c[2]));
+				const kk = [[0.3, 0.52, 0.2], [0.4, 0.58, 0.22], [0.26, 0.44, 0.17]].map(c => natur(c[0], c[1], c[2]));
+				const i0 = Math.floor((cx - R - 6) / K), i1 = Math.floor((cx + R + 6) / K), j0 = Math.floor((cz - R - 6) / K), j1 = Math.floor((cz + R + 6) / K);
+				for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+					const tk = w.kacheln.get(nr(i, j)); if (!tk || tk.zustand !== 'da' || !tk.baeume) continue;
+					const Bm = tk.baeume;
+					for (let o = 0; o < Bm.length; o += 10) {
+						const bx = Bm[o], bz = Bm[o + 2], dd = Math.hypot(bx - cx, bz - cz); if (dd > R + 6 || Bm[o + 3] < 6 || Bm[o + 1] < -1e3) continue;
+						const kr = Math.min(4.6, Math.max(1.4, Bm[o + 3] * 0.26)) * 1.5 + 1.2, fk = 1 - Math.pow(Math.max(dd - 6, 0) / R, 2);
+						for (let n = 0; n < Math.round(11 * fk) + Math.round(12 * fk) && (af.n < af.max || ak.n < ak.max); n++) {
+							const ka = Math.round(bx * 10) + n * 5, kb = Math.round(bz * 10) - n * 11, istFarn = n < Math.round(11 * fk);
+							const ang = streu(ka, kb, 60) * 6.283, ra = 0.6 + kr * Math.sqrt(streu(ka, kb, 61)), x = bx + Math.cos(ang) * ra, z = bz + Math.sin(ang) * ra;
+							const d = Math.hypot(x - cx, z - cz); if (d > R) continue;
+							const u = d / R; if (streu(ka, kb, 62) > 1 - u * u * 0.7) continue;
+							const tx = kachel(x, z); if (!tx || !waldBoden(tx, K, x, z)) continue;
+							const art = w.felder ? w.felder.artBei(tx, x, z) : 0; if (art > 1) continue;
+							const kl = 1 - u * u * u, v = 0.8 + streu(ka, kb, 63) * 0.4, sc = (0.7 + streu(ka, kb, 64) * 0.7) * kl;
+							if (sc < 0.2) continue;
+							const c = istFarn ? ff[Math.floor(streu(ka, kb, 65) * ff.length)] : kk[Math.floor(streu(ka, kb, 65) * kk.length)];
+							farbe.setRGB(c[0] * v, c[1] * v, c[2] * v, THREE.SRGBColorSpace);
+							const ar = istFarn ? af : ak; if (ar.n >= ar.max) continue;
+							lege(ar, x, w.hoehe(x, z) - 0.02, z, streu(ka, kb, 66) * 6.283, sc, sc, sc, farbe.r, farbe.g, farbe.b);
+						}
+					}
+				}
+			}
 		}
 		for (const k in A) { const a = A[k]; a.m.count = a.n; a.m.visible = a.n > 0; a.m.instanceMatrix.needsUpdate = true; a.m.instanceColor.needsUpdate = true; }
 		this.statistik = Object.fromEntries(Object.keys(A).map(k => [k, A[k].n]));

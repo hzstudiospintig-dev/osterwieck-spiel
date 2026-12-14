@@ -132,7 +132,8 @@ function aktualisiere(dt, k, ctx) {
 		if (!s) { s = new FahrzeugStimme(ctx, TON.gruppen.motor, a, !!w.eigen, LEICHT); TON.stimmen.set(a, s); }
 		const selbst = w.eigen && (ich.sitz === 0), gefahren = !a.istHeli && jetzt - (a.fahrZeit || 0) < 300 && a.gasTon !== undefined;
 		const z = { v: a.istHeli ? a.tempo : (a.fahrt ?? Math.abs(a.tempo)), belag: a.belag ?? 1, schlupf: Math.max(a.schlupfV || 0, a.schlupfH || 0), luft: !!a.luft, rotor: a.rotor, nah: w.nah ?? 1, pan: 0 };
-		if (a.istHeli) { if (selbst && a.hochTon !== undefined) z.gas = klemme(Math.abs(a.hochTon) * 0.6 + Math.abs(a.vorTon || 0) * 0.5, 0, 1); }
+		if (a.istFlugzeug) z.gas = klemme(a.schub ?? a.rotor, 0, 1); // Flugzeug: Schubregler (bei Mitspielern aus der Propeller-Drehzahl)
+		else if (a.istHeli) { if (selbst && a.hochTon !== undefined) z.gas = klemme(Math.abs(a.hochTon) * 0.6 + Math.abs(a.vorTon || 0) * 0.5, 0, 1); }
 		else if (gefahren) z.gas = a.gasTon;
 		if (!w.eigen) { const dx = a.pos.x - lx, dz = a.pos.z - lz; z.pan = klemme((dx * TON.rechts.x + dz * TON.rechts.z) / Math.max(w.dist, 1), -1, 1) * 0.85; }
 		s.update(dt, z);

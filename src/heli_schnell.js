@@ -22,14 +22,14 @@ const lerp = (a, b, t) => a + (b - a) * t;
 
 // ---- Querschnitts-Hülle: Jeder Schnitt (z, w, cy, hL, hU) ist unten eine Halbellipse (Höhe hL), oben eine (Höhe hU), Halbbreite w, Mitte auf Höhe cy.
 // Die Schnitte laufen von der Nase (großes z) nach hinten. t0…t1 = Winkelbereich (0 = linke Seite, π/2 = oben, π = rechte Seite, 3π/2 = unten).
-function schnittBei(secs, z) {
+export function schnittBei(secs, z) {
 	for (let i = 0; i < secs.length - 1; i++) {
 		const a = secs[i], b = secs[i + 1];
 		if (z <= a.z && z >= b.z) { const t = (a.z - z) / (a.z - b.z); return { z, w: lerp(a.w, b.w, t), cy: lerp(a.cy, b.cy, t), hL: lerp(a.hL, b.hL, t), hU: lerp(a.hU, b.hU, t) }; }
 	}
 	return secs[secs.length - 1];
 }
-function huelle(secs, t0, t1, n = 16, skala = 1) {
+export function huelle(secs, t0, t1, n = 16, skala = 1) {
 	const pos = [], idx = [];
 	for (const s of secs) for (let j = 0; j < n; j++) {
 		const t = t0 + (t1 - t0) * j / (n - 1), sn = Math.sin(t);

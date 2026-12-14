@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import * as M from './modelle.js';
 import { nachAbstand } from './ton.js';
+import { SPERRE, sperrt } from './sperre.js';
+import { wegBei, DICHTE } from '../welt_unterholz.js';
 
 const V3 = THREE.Vector3;
 const RINGE = 8;
@@ -183,6 +185,54 @@ varying vec3 vTwWelt; uniform float uZeit; uniform sampler2D uWellen; uniform ve
 		}
 	}
 
+	// ---------- Mehr Pflanzen (14.12.2026, Wunsch Ole: „wirkt kahl und flach“) ----------
+	// Zusätzliche Gräser, Farne und Wildblumen rund um den Teich, rein dekorativ (keine Kollision, nichts in den Blockern). Sie entstehen einmal,
+	// sobald die vier Kacheln der Talwiese stehen (damit die Höhe stimmt), und sind in zufälliger Reihenfolge angelegt: die Stufe (FEINHEIT.unter)
+	// und die Entfernung bestimmen nur, wie viele vom Anfang der Reihe gezeichnet werden (Dosis; nach außen dünnt es sanft aus statt aufzupoppen).
+	// Frei bleiben: Teich samt Ufersaum, Sperrkreise (Sitzecke, Wäldchen, Schleuse, Pumpenhaus, Boot), Blocker, Wege der Welt, Bootsplätze.
+	extraBaue() {
+		const T = this.T, w = T.api.welt, K = w.K, d = T.d, P = T.poly, boot = d.boot;
+		const tile = (x, z) => { const t = w.kacheln.get((Math.floor(x / K) + 512) * 1024 + Math.floor(z / K) + 512); return t && t.zustand === 'da' && !t.unfertig ? t : null; };
+		const x0 = -4525, x1 = -4335, z0 = -1075, z1 = -920;
+		for (const [x, z] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) if (!tile(x, z)) return false; // noch nicht gebaut: später wieder versuchen
+		const imTeich = (x, z) => { let drin = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) drin = !drin; } return drin; };
+		const kantenAbstand = (x, z) => { let m = 1e9; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[j], b = P[i], dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1, u = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2)); m = Math.min(m, Math.hypot(x - a[0] - dx * u, z - a[1] - dz * u)); } return m; };
+		const rnd = (a, b, n) => { let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(n + 1, 2147483647); h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
+		const punkte = [];
+		for (let ia = 0; ia < (x1 - x0) / 1.2; ia++) for (let ib = 0; ib < (z1 - z0) / 1.2; ib++) {
+			const x = x0 + (ia + rnd(ia, ib, 1)) * 1.2, z = z0 + (ib + rnd(ia, ib, 2)) * 1.2;
+			const fleck = rnd(Math.floor(x / 14), Math.floor(z / 14), 3), dicht = 0.35 + 0.65 * fleck;
+			if (rnd(ia, ib, 4) > dicht) continue;
+			if (Math.hypot(x - boot.x, z - boot.z) < 10) continue; // Bootsplätze (mehrere Boote am Ufer)
+			if (imTeich(x, z) || kantenAbstand(x, z) < 1.1) continue;
+			let frei = true; for (const s of SPERRE) if ((x - s[0]) ** 2 + (z - s[1]) ** 2 < (s[2] + 1.5) ** 2) { frei = false; break; }
+			if (!frei || sperrt(x, z)) continue;
+			for (const k of T.blocker) if (Math.hypot(k.x - x, k.z - z) < (k.hx !== undefined ? Math.hypot(k.hx, k.hz) : k.r) + 0.8) { frei = false; break; }
+			if (!frei) continue;
+			const t = tile(x, z); if (!t || wegBei(t, K, x, z) || wegBei(t, K, x + 1.5, z) || wegBei(t, K, x - 1.5, z) || wegBei(t, K, x, z + 1.5) || wegBei(t, K, x, z - 1.5)) continue;
+			const nahUfer = kantenAbstand(x, z) < 7, r = rnd(ia, ib, 5), blumen = rnd(Math.floor(x / 9), Math.floor(z / 9), 6) > 0.8;
+			const art = blumen && r < 0.3 ? 'blume' : fleck > 0.5 && r < (nahUfer ? 0.1 : 0.28) ? 'farn' : 'gras';
+			if (art === 'gras' && rnd(ia, ib, 9) > 0.25) continue; // Gras ist mit 128 Dreiecken je Büschel der Kostenpunkt: nur ein Teil der Plätze
+			punkte.push({ x, y: w.hoehe(x, z) + 0.01, z, art, o: rnd(ia, ib, 7) });
+		}
+		punkte.sort((a, b) => a.o - b.o); // zufällige Reihenfolge: jede Teilmenge vom Anfang ist gleichmäßig verteilt
+		const g = this.extra = M.baueGras(punkte); g.gruppe.name = 'extra-pflanzen'; this.gruppe.add(g.gruppe);
+		this.extraGesamt = g.gruppe.children.map(m => m.count);
+		g.gruppe.children.forEach(m => { m.frustumCulled = false; m.castShadow = false; });
+		this.extraAnzahl = punkte.length;
+		return true;
+	}
+	extraUpdate(kam, dNah) {
+		if (DICHTE.aus) return;
+		const Q = this.T.api.welt.Q, dosis = Math.pow(Math.min(1, (Q?.unter || 0) / 1.7), 1.6); // hoch ≈ 0,43 · mittel ≈ 0,14 · niedrig ≈ 0,02 · ultra 1
+		if (dosis <= 0) { if (this.extra) this.extra.gruppe.visible = false; return; }
+		if (!this.extra) { if ((this.extraT = (this.extraT || 0) + 1) % 30 !== 1 || dNah > 500 || !this.extraBaue()) return; }
+		const g = this.extra, ab = Math.max(0, Math.min(1, (200 - dNah) / 90)); // 110–200 m: dünnt nach außen sanft aus
+		g.gruppe.visible = ab > 0 && kam.y > -3; if (!g.gruppe.visible) return;
+		g.gruppe.children.forEach((m, i) => { m.count = Math.floor(this.extraGesamt[i] * dosis * ab); });
+		g.update(this.T.zeit);
+	}
+
 	update(dt, jetzt, nah) {
 		if (!nah) return;
 		const T = this.T, t = T.zeit, kam = T.api.camera.position;
@@ -191,6 +241,7 @@ varying vec3 vTwWelt; uniform float uZeit; uniform sampler2D uWellen; uniform ve
 		const dNah = Math.hypot(kam.x - T.mitte.x, kam.z - T.mitte.z), sichtbar = dNah < 260 && kam.y > -3;
 		this.schilf.gruppe.visible = this.gras.gruppe.visible = this.seerosen.gruppe.visible = sichtbar;
 		this.schilf.update(t); this.gras.update(t);
+		this.extraUpdate(kam, dNah);
 		if (dNah < 400) this.bewegeEnten(dt, kam);
 		const nacht = T.dunkel();
 		// Glühwürmchen
