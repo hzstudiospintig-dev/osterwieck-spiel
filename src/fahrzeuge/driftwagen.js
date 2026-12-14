@@ -6,7 +6,7 @@
 //   Oni Kaku   – kantiges 80er-Coupé, lila/orange zweifarbig, Radlauf-Verbreiterungen, weiße Felgen
 // Folierung (vinyl): Farbflächen, die der Baukasten direkt auf die Hülle legt (fleck/strich, kein Bild nötig).
 // „Getunt“: ab Werk tiefer, Sportauspuff, Neon, dunkle Scheiben, eigenes Kennzeichen (Tuning-Daten wie aus der Tuning-Halle, tuning.js),
-// dazu ein Fahrwerk für Drift: wenig Halt hinten, viel Gegenlenk-Hilfe, Drift bleibt lange stehen.
+// dazu ein Fahrwerk wie der 3er E90 (Heckantrieb), nur mit mehr Leistung und direkterer Lenkung (Ole 15.12.2026, siehe DRIFT_FAHR).
 // Art-Nummern: DRIFT_ART0 … DRIFT_ART0 + 2, hinter dem schnellen Hubschrauber (Art 14). Hinten anfügen, nie umsortieren.
 import { Auto, LICHT_AUS, kennzeichen } from '../autos.js';
 import { baueKarosserie } from './karosserie.js';
@@ -53,17 +53,22 @@ export const DRIFT_MODELLE = {
 		felge: { typ: 'v', n: 8, zoll: 17, farbe: 0xf0f1f2, bett: 0x15161a } }),
 };
 
-// Fahrwerk für Drift: Heckantrieb, hinten wenig Halt und viel Rutschen unter Last, starke Gegenlenk-Hilfe, Drift bleibt stehen (driftlust 1)
-const DRIFT_FAHR = { zug: 9.5, griffV: 1.18, griffH: 0.98, rutschH: 0.78, traege: 0.92, daempf: 0.85, gegenlenk: 0.95, fang: 1.25, driftlust: 1 };
+// Fahrwerk (15.12.2026, Ole: „viel zu schwammig … so wie Toms BMW, nur mit mehr PS, ein bisschen aufs Driften ausgelegt, nicht übertrieben“).
+// Grundlage sind die Werte des 3er E90 (ANTRIEB.heck in autos.js): hinten mehr Halt als vorn, also ohne Gas neutral und ruhig (vorher war das
+// Heck immer lose: griffH 0.98 < griffV 1.18, das Auto schwamm schon beim Geradeauslenken). Dazu etwas mehr Seitenhalt (Sportreifen), eine
+// direktere Lenkung (lenkRate 11 statt 8) und mehr Dämpfung. Das Heck kommt nur mit Gas (rutschH) und pendelt sich bei vollem Einschlag und
+// Vollgas bei ca. 30–40° ein, statt zum Dreher zu werden (driftHalt); Gas weg oder Gegenlenken fängt es in gut 1 s (fang).
+// Gemessen mit werkzeug/pruefe_fahrwerk.js (Vergleich mit dem E90 steht in ANFORDERUNGEN.md, Abschnitt G2).
+const DRIFT_FAHR = { zug: 8.5, griffV: 1.04, griffH: 1.08, rutschH: 0.8, driftHalt: 0.6, traege: 0.98, daempf: 1.12, gegenlenk: 0.7, fang: 1.3, driftlust: 0.8, lenkRate: 11 };
 export const DRIFT_ART0 = 15;
 export const DRIFTWAGEN = [
 	{ modell: 'kaze', typ: 'coupe', farbe: 0xf0f1f2, metallic: false, name: 'Kaze RS weiß', kz: 'KAZE 7', antrieb: 'heck', fahr: { ...DRIFT_FAHR },
 		tuning: { h: 3, ap: 2, n: 2, g: 2, k: 'KAZE 7' },
 		technik: { motor: '2,0 l Vierzylinder Turbo, 250 kW (340 PS), Heckantrieb, 6-Gang', kw: 250, kg: 1240, vmax: 250, null100: 4.6, cwA: 0.66 }, kurz: 'Drift · kompakt · wendig' },
-	{ modell: 'ronin', typ: 'coupe', farbe: 0x0d0e10, metallic: true, name: 'Ronin GT schwarz', kz: 'RONIN', antrieb: 'heck', fahr: { ...DRIFT_FAHR, zug: 10.5, traege: 1.0 },
+	{ modell: 'ronin', typ: 'coupe', farbe: 0x0d0e10, metallic: true, name: 'Ronin GT schwarz', kz: 'RONIN', antrieb: 'heck', fahr: { ...DRIFT_FAHR, zug: 9.5, traege: 1.05, rutschH: 0.88, driftHalt: 0.65 },
 		tuning: { h: 3, ap: 2, n: 5, g: 3, k: 'RONIN' },
 		technik: { motor: '3,0 l Reihensechser Biturbo, 330 kW (450 PS), Heckantrieb, 6-Gang', kw: 330, kg: 1420, vmax: 270, null100: 4.1, cwA: 0.68 }, kurz: 'Drift · viel Leistung · lang' },
-	{ modell: 'oni', typ: 'coupe', farbe: 0x5b2a9e, metallic: true, name: 'Oni Kaku lila', kz: 'ONI 13', antrieb: 'heck', fahr: { ...DRIFT_FAHR, zug: 9, griffH: 0.94, traege: 0.88 },
+	{ modell: 'oni', typ: 'coupe', farbe: 0x5b2a9e, metallic: true, name: 'Oni Kaku lila', kz: 'ONI 13', antrieb: 'heck', fahr: { ...DRIFT_FAHR, zug: 8, traege: 0.93, rutschH: 0.7, driftHalt: 0.7 },
 		tuning: { h: 3, ap: 1, n: 8, g: 2, k: 'ONI 13' },
 		technik: { motor: '1,6 l Vierzylinder Sauger, 180 kW (245 PS), Heckantrieb, 5-Gang', kw: 180, kg: 1010, vmax: 225, null100: 5.2, cwA: 0.7 }, kurz: 'Drift · leicht · verspielt' },
 ];

@@ -114,6 +114,12 @@ float dist = distance(vWelt, cameraPosition);
 	float lu = dot(cg, vec3(0.3, 0.55, 0.15));
 	vec3 nat = mix(vec3(lu), cg, 0.9) * vec3(1.0 + 0.05 * uWinter, 1.0 - 0.02 * uWinter, 1.0 - 0.1 * uWinter);
 	diffuseColor.rgb = mix(cg, nat, gr * (0.6 + 0.4 * uWinter));
+	// Optik-Update 15.12.2026: Die Luftbilder tragen eigene Schlagschatten (neben Häusern, unter Bäumen: blauschwarz). Fiel darauf noch der
+	// Schatten im Spiel, wurde der Boden fast schwarz. Sehr dunkle Bildstellen werden deshalb aufgehellt und entfärbt (nur Rechnung, kein Bildabruf).
+	vec3 cs = diffuseColor.rgb;
+	float ls = dot(cs, vec3(0.3, 0.55, 0.15)), du = 1.0 - smoothstep(0.02, 0.22, ls);
+	float heb = max(1.0, mix(1.0, min(0.13 / max(ls, 0.012), 4.0), du * 0.85));
+	diffuseColor.rgb = mix(cs, mix(vec3(ls), cs, 0.45) * vec3(1.06, 1.0, 0.88), du * 0.8) * heb;
 }
 float detNah = uDet > 0.0 ? 1.0 - smoothstep(uDet * 0.35, uDet, dist) : 0.0;
 float kornNah = uDet > 0.0 ? 0.0 : 1.0 - smoothstep(uKorn * 0.3, uKorn, dist);

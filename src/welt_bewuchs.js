@@ -195,6 +195,9 @@ export class Bewuchs {
 				{ float w = uWind * 1.6 + instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.29; float s = transformed.y * transformed.y;
 				transformed.x += sin(w) * 0.16 * s; transformed.z += cos(w * 0.83 + 1.3) * 0.12 * s; }
 				#endif`);
+			// Optik-Update 15.12.2026: Blätter und Halme, die von Sonne und Himmel wegzeigen, waren fast schwarz (harte dunkle Dreiecke).
+			// Die Flächen werden deshalb überwiegend wie „nach oben“ beleuchtet (dünnes Laub lässt Licht durch), ein Rest Eigenform bleibt.
+			sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), 0.72));');
 		};
 		pflanze.customProgramCacheKey = () => 'bewuchs-pflanze'; pflanze.userData.geteilt = true;
 		const fest = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, flatShading: true });

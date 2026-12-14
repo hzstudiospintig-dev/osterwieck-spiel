@@ -14,7 +14,6 @@ import { GRAD, zufall, rausch, haus, dachfeld, gaube, zaun, Wand, bogen } from '
 import { klumpen, baum, saeule, hecke, tannenForm, tannen, staude, topf, reihe } from './pflanzen.js';
 import { Hof, imVieleck, huelle } from './hof.js';
 import { Kater } from './kater.js';
-import { HOFAUTOS, baueHofauto } from './hofautos.js';
 
 export const O_ECHT = [12274.634, -2407.403], BASIS_ECHT = 27.37;   // Ursprung in Spielmetern; Hofpflaster 145,9 m ü. NHN − 118,53
 // ALKIS-Flurstück (eigene Meter)
@@ -96,22 +95,14 @@ export class Badersleben extends Hof {
 	plan(stufe) {
 		this.gruppe.position.set(this.o[0], this.basis, this.o[1]);
 		// Alle Flächen sammeln sich über die Schritte und werden am Ende zu EINEM Gitter je Oberfläche (wenige Zeichenaufrufe)
-		return [() => this.baueBoden(), () => this.baueWest(), () => this.baueFluegel(), () => this.baueHofDinge(), () => this.baueMauern(), () => this.baueGarten(stufe), () => this.baueHuehner(stufe), () => this.lege('hof'),
-			...HOFAUTOS.map(a => () => this.baueAuto(a, stufe)), () => this.schliesseAb()];
+		return [() => this.baueBoden(), () => this.baueWest(), () => this.baueFluegel(), () => this.baueHofDinge(), () => this.baueMauern(), () => this.baueGarten(stufe), () => this.baueHuehner(stufe), () => this.lege('hof'), () => this.schliesseAb()];
 	}
 	// Sperr-Objekte tragen Höhen in eigenen Metern → auf Spielhöhe bringen (einmal am Ende)
 	schliesseAb() { const gesehen = new Set(); for (const l of this.B.sperren.raster.values()) for (const e of l) { const o = e.obj; if (!o || gesehen.has(o)) continue; gesehen.add(o); if (o.top !== undefined && o.top < 1e8) o.top += this.basis; if (o.oben !== undefined && o.oben < 1e8) o.oben += this.basis; } this.kater?.baue(); }
 	fertig() { }
-	// Die drei Autos des Hofs (hofautos.js): fest abgestellt, mit Sperre; der Kater weicht ihnen aus
-	baueAuto(a, stufe) {
-		const m = baueHofauto(a, stufe === 'hoch' || stufe === 'ultra'), y = niveau(a.x, a.z) + 0.02;
-		m.gruppe.position.set(a.x, y, a.z); m.gruppe.rotation.y = a.w; m.gruppe.name = 'hofauto-' + a.kz;
-		if (stufe !== 'minimal' && stufe !== 'niedrig') m.gruppe.traverse(o => { if (o.isMesh && !o.userData.fleck && !o.userData.keinSchatten) o.castShadow = true; });
-		else m.gruppe.traverse(o => { if (o.isLOD && o.levels.length > 1) { const fern = o.levels[o.levels.length - 1].object; for (const l of o.levels) l.object.visible = l.object === fern; o.autoUpdate = false; } });   // Handy-Stufen: nur das einfache Fernmodell
-		this.gruppe.add(m.gruppe);
-		this.B.sperren.kasten(a.x, a.z, m.laenge / 2, m.breite / 2 - 0.05, Math.atan2(-Math.cos(a.w), Math.sin(a.w)) / GRAD, { haus: true, oben: y + 1.9, auto: a.name });
-		(this.autosFest = this.autosFest || []).push({ x: a.x, z: a.z, w: a.w, hl: m.laenge / 2, hb: m.breite / 2 });
-	}
+	// Die drei Autos des Hofs (hofautos.js) sind seit 15.12.2026 richtige, fahrbare Autos (main.js baut sie). Hier nur ihr Stellplatz in
+	// Spielmetern: a = Eintrag aus HOFAUTOS (x, z in eigenen Metern, w = Fahrtrichtung). Höhe = Hofpflaster, der Hof ist dort eben.
+	autoOrt(a) { return { x: this.o[0] + a.x, y: this.basis + niveau(a.x, a.z) + 0.02, z: this.o[1] + a.z, grad: a.w / GRAD, nick: 0, wank: 0 }; }
 	angebot(p) { return this.kater?.angebot(p) || null; }
 	stand(s) { this.kater?.stand(s); }
 	update(dt, jetzt, d) { this.kater?.update(dt, jetzt, d); this.huehner?.update(dt, d); }

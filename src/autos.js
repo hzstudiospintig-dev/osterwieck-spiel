@@ -47,6 +47,8 @@ export const FUHRPARK = [
 // traege = Trägheit beim Drehen · daempf = beruhigt das Drehen · gegenlenk = Hilfe beim Gegenlenken im Drift ·
 // fang = so stark fängt Gegenlenken das Auto wieder ein (Spielhilfe, damit Driften gut beherrschbar bleibt) ·
 // driftlust = so weit lässt das Auto den Drift zu, wenn man weiter in die Kurve lenkt (1 = gar keine Hilfe mehr).
+// Nur bei Bedarf je Auto (fahr): lenkRate = Tempo der Lenkung (Standard 8) · driftHalt = 0…1, so viel vom Haltverlust unter Gas (rutschH)
+// kommt bei großem Schräglauf des Hecks zurück (Standard 0; Driftwagen: Drift pendelt sich ein).
 export const ANTRIEB = {
 	front: { zug: 6.0, vornAnteil: 1, rutschV: 0.3, rutschH: 0, griffV: 1.0, griffH: 1.1, traege: 1.1, daempf: 1.2, gegenlenk: 0.6, fang: 1, driftlust: 0.5 },
 	heck: { zug: 6.6, vornAnteil: 0, rutschV: 0, rutschH: 0.58, griffV: 1.0, griffH: 1.06, traege: 1.05, daempf: 1.0, gegenlenk: 0.7, fang: 1, driftlust: 0.8 },
@@ -281,7 +283,7 @@ export class Auto {
 		const zielLenk = klemme((eingabe.lenk || 0) * maxLenk + gegen, -0.62, 0.62);
 		// Lenkt der Spieler gegen (in die Richtung, in die das Heck rutscht)? 0…1. Dann greifen die Hinterräder wieder besser.
 		const fang = klemme((eingabe.lenk || 0) * Math.sign(heck0), 0, 1) * Math.min(1, Math.abs(heck0) / 0.2) * F.fang;
-		this.lenkung += (zielLenk - this.lenkung) * Math.min(1, dt * 8);
+		this.lenkung += (zielLenk - this.lenkung) * Math.min(1, dt * (F.lenkRate || 8)); // lenkRate: so schnell folgen die Räder dem Lenkrad (Driftwagen direkter)
 		const d = this.lenkung, sd = Math.sin(d), cd = Math.cos(d);
 		// Über 120 km/h liegt das Heck zunehmend fester (wie Abtrieb und Fahrwerksregelung): Bei Autobahntempo bricht es bei
 		// einem Lenkfehler nicht gleich aus. Darunter bleibt alles beim Alten, Driften geht wie bisher.
@@ -315,7 +317,7 @@ export class Auto {
 			const vqH = v - b * r; let fxH = 0, fyH;
 			alH = Math.atan2(vqH, Math.abs(u) + 1.5);
 			if (hand) { const l = Math.hypot(u, vqH) + 0.4; fxH = -0.85 * lastH * this.gripH * u / l; fyH = -0.85 * lastH * this.gripH * vqH / l; }
-			else fyH = -lastH * F.griffH * gH * stabil * (1 + 0.3 * fang) * (1 - F.rutschH * (1 - 0.6 * Math.min(1, fang)) * nutz * nutz) * halt * reifen(alH);
+			else fyH = -lastH * F.griffH * gH * stabil * (1 + 0.3 * fang) * (1 - F.rutschH * (1 - 0.6 * Math.min(1, fang)) * (1 - (F.driftHalt || 0) * Math.min(1, Math.abs(alH) / 0.7)) * nutz * nutz) * halt * reifen(alH); // driftHalt: bei großem Winkel greift das Heck wieder mehr (Driftwagen: der Drift bleibt stehen, statt zum Dreher zu werden)
 			const fx = antrieb - kV * sd + fxH, fy = kV * cd + fyH;
 			const du = fx + v * r, dv = fy - u * r, dr = (a * kV * cd - b * fyH) / (a * b * F.traege) - F.daempf * (1 + fang) * r;
 			u += du * h; v += dv * h; r += dr * h;

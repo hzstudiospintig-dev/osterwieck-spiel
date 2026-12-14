@@ -12,7 +12,6 @@ import { stoss, bumms, pegel, filter, rauschQuelle } from '../ton_basis.js';
 import { nachAbstand } from '../talwiese/ton.js';
 import { imVieleck } from './hof.js';
 import { niveau } from './badersleben.js';
-import { HOFAUTOS } from './hofautos.js';
 
 // Scheune (Ostflügel) wie in badersleben.js: u längs ab Südende, w ab Hofwand nach Osten
 const E = [0.339, -0.941], M = [0.941, 0.339], Q1 = [21.34, -46.88], OB = 9.1, DU0 = 17.0, DU1 = 20.6;
@@ -37,7 +36,7 @@ const ZLISTE = Object.values(ZONEN);
 // feste Hindernisse in den Flächen (Kreise x, z, r): Buchskugeln, Bäume, Tonnen, Formgehölze, Rosen, Feuerstelle, Gartenhaus
 const HINDERNIS = [[40.6, -50.5, 1.0], [38.4, -47.2, 0.8], [37.2, -55.5, 0.4], [52.2, -62.5, 0.7], [53.5, -55.2, 0.35], [55.6, -57.6, 0.5], [56.5, -48.2, 1.0], [60.2, -47.4, 0.85], [64.4, -48.0, 1.1], [90.8, -63.2, 0.7], [84.6, -47.2, 1.35], [48.6, -61.6, 3.0], [26.16, -61.73, 0.5], [9.65, -63.2, 0.65]];
 for (let k = 0; k < 7; k++) HINDERNIS.push([67.5 + k * 1.5, -48.6 + Math.sin(k) * 0.5, 0.5]);
-export const FEST = HOFAUTOS.map(a => ({ x: a.x, z: a.z, w: a.w, hl: 2.3, hb: 0.95 }));
+export const FEST = []; // die drei Hof-Autos sind seit 15.12.2026 fahrbare Autos: der Kater weicht ihnen wie allen Fahrzeugen aus (autoBei)
 export const inZone = (x, z) => { for (const p of ZLISTE) if (imVieleck(x, z, p)) return true; return false; };
 export const frei = (x, z, r = 0.14) => { for (const h of HINDERNIS) if ((x - h[0]) ** 2 + (z - h[1]) ** 2 < (h[2] + r) ** 2) return false; return true; };
 // Wegenetz: Knoten [x, z, Höhe über dem Boden (für Plätze, auf die er springt)] und Kanten

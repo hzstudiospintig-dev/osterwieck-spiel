@@ -17,6 +17,7 @@ import { Garage, starteTuning, ladeVorlage, merkeVorlage } from './fahrzeuge/tun
 // Rennen: Sportwagen (Art 11–13) und Rennmodus
 import { Sport, SPORTWAGEN, SPORT_ART0, baueSportModell } from './fahrzeuge/sportwagen.js';
 import { Drift, DRIFTWAGEN, DRIFT_ART0, baueDriftModell } from './fahrzeuge/driftwagen.js'; // Driftwagen Art 15–17 (12.12.2026)
+import { Hofauto, HOFAUTOS, HOF_ART0, baueHofModell } from './hoefe/hofautos.js'; // die drei Autos vom Hof Badersleben, Art 20–22 (15.12.2026)
 import { starteRennen } from './rennen.js';
 import { starteKarte } from './karte.js';              // Karte (M)
 import { starteBedienung } from './bedienung.js';      // Schnellmenü + Funktionstabelle
@@ -126,7 +127,9 @@ const HELI_ART = FUHRPARK.length;   // „Art“ eines Fahrzeugs: 0 bis 7 = Auto
 const HELI2_ART = SPORT_ART0 + SPORTWAGEN.length; // zweiter, schneller Hubschrauber „Falke FX“: Art 14, hinter den Sportwagen (Ältere Spielstände/Clients kennen die Art nicht und ignorieren sie)
 const FLUG_ART0 = DRIFT_ART0 + DRIFTWAGEN.length; // Kleinflugzeuge hinter den Driftwagen: Art 18 = Pfeil P1 (Kunstflug), 19 = Lerche L2 (Buschflieger); bestehende Nummern bleiben
 const FLUGZEUGE = [FLUGZEUG_KUNST, FLUGZEUG_BUSCH];
-const LETZTE_ART = FLUG_ART0 + FLUGZEUGE.length - 1; // Driftwagen hinter dem schnellen Hubschrauber (vorher HELI2_ART); // Rennen: Sportwagen Art 11–13 hinter den Motorrädern
+const LETZTE_ART = HOF_ART0 + HOFAUTOS.length - 1; // Hof-Autos Badersleben (Art 20–22) ganz hinten, hinter den Kleinflugzeugen; alle älteren Nummern bleiben
+const FESTE = FUHRPARK.length + 1 + HOFAUTOS.length; // so viele feste Fahrzeuge gibt es höchstens (Autos, Hubschrauber, Hof-Autos)
+// // Driftwagen hinter dem schnellen Hubschrauber (vorher HELI2_ART); // Rennen: Sportwagen Art 11–13 hinter den Motorrädern
 const MOTO_LETZTE = MOTO_ART0 + MOTOS.length - 1; // Motorräder (Stark Varg grau/weiß) hängen hinter dem Hubschrauber: Art 9 und 10, keine festen Fahrzeuge in der Welt
 const ERSTE_SPAWN_ID = 100;
 // Grenzen für geholte Fahrzeuge: je Spieler, insgesamt, und nach so vielen Millisekunden ohne Insassen verschwinden sie
@@ -622,6 +625,8 @@ async function starteWelt() {
 	try { wild = new Wild({ scene, welt, ich, camera, lampe: () => waffen?.licht?.intensity > 0 ? waffen.licht : null, dunkel: () => waffen?.dunkelheit() ?? 0 }); } // Wildtiere (src/wild.js)
 	catch (e) { console.warn('Wildtiere nicht geladen:', e); wild = null; }
 	for (let i = 0; i <= HELI_ART; i++) if (!FUHRPARK[i]?.entfallen) baueFahrzeug(i, i); // die festen Fahrzeuge: Kennung = Art (entfallene Autos, z. B. der rote Golf, bleiben weg; ihre Kennung bleibt frei)
+	// Die drei Autos vom Hof Badersleben (fest wie die auf dem Hof Rimbeck): Kennung = Art (20–22), Stellplatz vom Hof. Nur wenn es den Hof in dieser Welt gibt.
+	if (hoefe?.badersleben?.autoOrt) HOFAUTOS.forEach((h, i) => { h.ort = hoefe.badersleben.autoOrt(h); baueFahrzeug(HOF_ART0 + i, HOF_ART0 + i); });
 	platz = new Landeplatz(scene); platz.update(performance.now(), welt);
 	if (!GOOGLE) garage = new Garage(welt.sonder?.daten); // Tuning-Stelle in der Halle am Autohaus (Lage aus sonderbauten.json)
 	spuren = new Spuren(scene);
@@ -1056,6 +1061,7 @@ function baueFahrzeug(id, art, besitzer) {
 	const geholt = besitzer !== undefined;
 	const kz = geholt ? 'HZ OW ' + (100 + id % 900) : undefined;
 	const a = art === HELI_ART ? new Heli(id, scene)
+		: art >= HOF_ART0 ? new Hofauto(id, scene, { art, kz, glanz: alsHoch(STUFEN[stufe].name) === 'hoch' }) // Hof-Autos Badersleben
 		: art >= FLUG_ART0 ? new Flugzeug(id, scene, FLUGZEUGE[art - FLUG_ART0]) // Kleinflugzeuge
 		: art >= DRIFT_ART0 ? new Drift(id, scene, { art, kz, glanz: alsHoch(STUFEN[stufe].name) === 'hoch' }) // Driftwagen, ab Werk getunt
 		: art === HELI2_ART ? new Heli(id, scene, HELI_SCHNELL)
@@ -1145,7 +1151,7 @@ function sucheSpawnplatz(heli, flugArt = -1) {
 // Aus dem Fahrzeug-Menü: Fahrzeug dieser Art holen. einsteigen = gleich auf den Fahrersitz (nur wer zu Fuß ist).
 function holeFahrzeug(art, einsteigen = true) {
 	if (zustand !== 'spiel' || !Number.isInteger(art) || art < 0 || art > LETZTE_ART || FUHRPARK[art]?.entfallen) return false;
-	const flug = art >= FLUG_ART0, drift = art >= DRIFT_ART0 && !flug, heli = art === HELI_ART || art === HELI2_ART || flug, sport = (art >= SPORT_ART0 && art < HELI2_ART) || drift, moto = art > HELI_ART && art < SPORT_ART0, name = flug ? FLUGZEUGE[art - FLUG_ART0].spec.name : drift ? DRIFTWAGEN[art - DRIFT_ART0].name : art === HELI2_ART ? HELI_SCHNELL.spec.name : heli ? 'Hubschrauber' : sport ? SPORTWAGEN[art - SPORT_ART0].name : moto ? MOTOS[art - MOTO_ART0].name : FUHRPARK[art].name; // Rennen: Sportwagen ohne Tuning-Vorlage (fair)
+	const hof = art >= HOF_ART0, flug = art >= FLUG_ART0 && !hof, drift = art >= DRIFT_ART0 && art < FLUG_ART0, heli = art === HELI_ART || art === HELI2_ART || flug, sport = (art >= SPORT_ART0 && art < HELI2_ART) || drift, moto = art > HELI_ART && art < SPORT_ART0, name = hof ? HOFAUTOS[art - HOF_ART0].name : flug ? FLUGZEUGE[art - FLUG_ART0].spec.name : drift ? DRIFTWAGEN[art - DRIFT_ART0].name : art === HELI2_ART ? HELI_SCHNELL.spec.name : heli ? 'Hubschrauber' : sport ? SPORTWAGEN[art - SPORT_ART0].name : moto ? MOTOS[art - MOTO_ART0].name : FUHRPARK[art].name; // Rennen: Sportwagen ohne Tuning-Vorlage (fair)
 	if (!macheFrei(ich.id, true)) { kurzTipp('Deine ' + SPAWN.jeSpieler + ' geholten Fahrzeuge sind besetzt. Erst muss eins leer sein.', 3500); return false; }
 	const ort = sucheSpawnplatz(heli, flug ? art : -1);
 	if (!ort) { kurzTipp('Hier ist kein Platz für ' + (flug ? 'das Flugzeug (freie Fläche von ca. 25 × 15 m, Wiese oder Straße)' : heli ? 'den Hubschrauber' : moto ? 'das Motorrad' : 'das Auto') + '. Geh auf eine freie Fläche.', 3500); return false; }
@@ -1167,7 +1173,8 @@ function holeFahrzeug(art, einsteigen = true) {
 let foto = null;
 function fahrzeugBild(art) {
 	let a = fz(art), temp = null;
-	if (!a && art >= FLUG_ART0) { temp = (art === FLUG_ART0 ? baueKunstflug : baueBuschflieger)(); a = { gruppe: temp.gruppe, istHeli: true, istFlug: art }; } // Kleinflugzeuge: Modell nur fürs Bild
+	if (!a && art >= HOF_ART0) { temp = baueHofModell(HOFAUTOS[art - HOF_ART0]); a = { gruppe: temp.gruppe }; } // Hof-Autos: Modell nur fürs Bild (wenn es den Hof in dieser Welt nicht gibt)
+	else if (!a && art >= FLUG_ART0) { temp = (art === FLUG_ART0 ? baueKunstflug : baueBuschflieger)(); a = { gruppe: temp.gruppe, istHeli: true, istFlug: art }; } // Kleinflugzeuge: Modell nur fürs Bild
 	else if (!a && art >= DRIFT_ART0) { temp = baueDriftModell(DRIFTWAGEN[art - DRIFT_ART0]); a = { gruppe: temp.gruppe }; } // Driftwagen: Modell nur fürs Bild
 	else if (!a && art === HELI2_ART) { temp = baueHeliSchnell(); a = { gruppe: temp.gruppe, istHeli: true }; } // zweiter Hubschrauber: Modell nur fürs Bild
 	else if (!a && art >= SPORT_ART0) { temp = baueSportModell(SPORTWAGEN[art - SPORT_ART0]); a = { gruppe: temp.gruppe }; } // Rennen: Sportwagen-Modell nur fürs Bild
@@ -1191,7 +1198,7 @@ function fahrzeugBild(art) {
 	renderer.readRenderTargetPixels(foto.ziel, 0, 0, B, H, foto.roh);
 	renderer.setRenderTarget(vorZiel); renderer.setClearColor(farbe, alpha);
 	if (eltern) { eltern.add(g); g.position.copy(pos); g.quaternion.copy(quat); g.visible = sichtbar; }
-	else { foto.szene.remove(g); for (const mt of [...temp.licht.vorn, ...temp.licht.hinten, temp.intern?.kz]) { mt?.map?.dispose(); mt?.dispose(); } if (art === HELI2_ART || art >= FLUG_ART0) g.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); }
+	else { foto.szene.remove(g); for (const mt of [...temp.licht.vorn, ...temp.licht.hinten, temp.intern?.kz]) { mt?.map?.dispose(); mt?.dispose(); } if (art === HELI2_ART || (art >= FLUG_ART0 && art < HOF_ART0)) g.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); }
 	for (const o of versteckt) o.visible = true;
 	// Bildpunkte auf eine Leinwand: oben/unten tauschen und von linearen Werten auf Bildschirm-Helligkeit umrechnen
 	const c = document.createElement('canvas'); c.width = B; c.height = H;
@@ -1208,7 +1215,7 @@ function fahrzeugBild(art) {
 const ANTRIEB_NAME = { front: 'Frontantrieb', heck: 'Heckantrieb', allrad: 'Allrad' };
 const auswahl = starteAuswahl({
 	// art = Nummer im Netz; entfallene Autos (roter Golf) stehen nicht im Menü, die übrigen behalten ihre Art
-	arten: [...FUHRPARK.map((f, art) => ({ art, f })).filter(e => !e.f.entfallen).map(({ art, f }) => ({ art, name: f.name, unter: ANTRIEB_NAME[f.antrieb] + ' · 5 Plätze' })), { art: HELI_ART, name: 'Hubschrauber', unter: 'fliegt · 4 Plätze' }, ...MOTOS.map((mo, i) => ({ art: MOTO_ART0 + i, name: mo.name, unter: 'Elektro-Motocross · 1 Platz' })), ...SPORTWAGEN.map((sw, i) => ({ art: SPORT_ART0 + i, name: sw.name, unter: sw.kurz + ' · Rennen' })), { art: HELI2_ART, name: HELI_SCHNELL.spec.name, unter: 'fliegt schnell · 4 Plätze' }, ...DRIFTWAGEN.map((d, i) => ({ art: DRIFT_ART0 + i, name: d.name, unter: d.kurz + ' · getunt' })), ...FLUGZEUGE.map((f, i) => ({ art: FLUG_ART0 + i, name: f.spec.name, unter: f.spec.kurz }))], // Rennen: 3 Sportwagen · Drift: 3 Driftwagen
+	arten: [...FUHRPARK.map((f, art) => ({ art, f })).filter(e => !e.f.entfallen).map(({ art, f }) => ({ art, name: f.name, unter: ANTRIEB_NAME[f.antrieb] + ' · 5 Plätze' })), { art: HELI_ART, name: 'Hubschrauber', unter: 'fliegt · 4 Plätze' }, ...MOTOS.map((mo, i) => ({ art: MOTO_ART0 + i, name: mo.name, unter: 'Elektro-Motocross · 1 Platz' })), ...SPORTWAGEN.map((sw, i) => ({ art: SPORT_ART0 + i, name: sw.name, unter: sw.kurz + ' · Rennen' })), { art: HELI2_ART, name: HELI_SCHNELL.spec.name, unter: 'fliegt schnell · 4 Plätze' }, ...DRIFTWAGEN.map((d, i) => ({ art: DRIFT_ART0 + i, name: d.name, unter: d.kurz + ' · getunt' })), ...FLUGZEUGE.map((f, i) => ({ art: FLUG_ART0 + i, name: f.spec.name, unter: f.spec.kurz })), ...HOFAUTOS.map((h, i) => ({ art: HOF_ART0 + i, name: h.name, unter: ANTRIEB_NAME[h.antrieb] + ' · ' + h.plaetze + ' Plätze · Hof Badersleben' }))], // Rennen: 3 Sportwagen · Drift: 3 Driftwagen
 	bild: fahrzeugBild,
 	beiWahl: (art, einsteigen) => holeFahrzeug(art, einsteigen),
 	beiOeffnen: () => { // Maus freigeben (zum Anklicken), Stand der eigenen Fahrzeuge zeigen
@@ -1574,13 +1581,13 @@ function vomGastgeber(m) {
 	// entstehen; die nicht mehr in der Liste stehen, verschwinden. So sieht auch ein später Beitretender alles.
 	if (!Array.isArray(m.au)) return;
 	const da = new Set(), jetzt = performance.now();
-	for (const l of m.au.slice(0, HELI_ART + 1 + SPAWN.gesamt)) {
+	for (const l of m.au.slice(0, FESTE + SPAWN.gesamt)) {
 		if (!lageOk(l) || !Number.isInteger(l.i)) continue;
 		const i = l.i; let a = fz(i), neu = false;
 		if (i >= ERSTE_SPAWN_ID) {
 			if (a && a.art !== l.k) { entferneFahrzeug(a); a = null; }
 			if (!a) {
-				if (!Number.isInteger(l.k) || l.k < 0 || l.k > LETZTE_ART || da.size >= HELI_ART + 1 + SPAWN.gesamt) continue;
+				if (!Number.isInteger(l.k) || l.k < 0 || l.k > LETZTE_ART || da.size >= FESTE + SPAWN.gesamt) continue;
 				a = baueFahrzeug(i, l.k, typeof l.o === 'string' ? l.o : ''); neu = true;
 			}
 		}

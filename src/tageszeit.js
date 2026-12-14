@@ -100,9 +100,9 @@ const GLUT = [[-11, F(0x000000)], [-7, F(0x2a1408)], [-3, F(0x9a4a1c)], [0, F(0x
 const NEBEL = [...HORIZONT, [3, F(0xcdb8ac)], [8, F(0xc9c9cf)], [12, F(0xbfd3e4)]];
 const SONNE = [[-1, F(0xff7a3a)], [2, F(0xff9a55)], [8, F(0xffd0a0)], [22, F(0xfff1dc)]];
 const HIMMEL_OBEN = [[-10, F(0x6a8ad8)], [-3, F(0x8fa6dc)], [3, F(0xd6cfe0)], [10, F(0xcfe2ff)]];
-const HIMMEL_UNTEN = [[-10, F(0x2a3044)], [0, F(0x57544c)], [8, F(0x8a8468)]];
+const HIMMEL_UNTEN = [[-10, F(0x2a3044)], [0, F(0x57544c)], [8, F(0xa39a7c)]]; // 15.12.2026: Rückstrahlung vom Boden am Tag etwas heller und wärmer (Schattenseiten nicht mehr blauschwarz)
 const MONDLICHT = F(0x9db6ff), LATERNE = F(0xffb469);
-const SONNE_TAG = 3.4, HIMMEL_TAG = 1.25;     // Tageswerte wie in welt_amt.js (baueLicht)
+const SONNE_TAG = 3.2, HIMMEL_TAG = 1.9;      // Tageswerte (Optik-Update 15.12.2026: mehr Himmelslicht, Schatten weicher; vorher 3.4 / 1.25 wie in welt_amt.js baueLicht)
 const HIMMEL_NACHT = 0.85, MOND_GRUND = 0.45;  // Nacht: so hell, dass man Formen noch erkennt
 
 export class Tageszeit {
@@ -243,6 +243,9 @@ export class Tageszeit {
 		if (L.nebel) verlauf(NEBEL, h, L.nebel.color);
 		// Taghimmel folgt der echten Sonne (auch unter dem Horizont: Dämmerung); nachts liegt die Kuppel darüber
 		L.himmelsSonne.copy(this.sRicht);
+		// Optik-Update 15.12.2026: Bei hoher Sonne war der Himmel fast weiß (zu viel Streuung für die Belichtung). Je höher die Sonne,
+		// desto weniger Streuung und Dunst: mittags kräftiges Blau, Wolken heben sich ab; bei flacher Sonne bleiben die alten Werte (Morgen-/Abendrot).
+		{ const u = L.himmel.material.uniforms, k = weich(8, 34, h); u.rayleigh.value = 1.6 - 1.0 * k; u.turbidity.value = 4.5 - 2.0 * k; u.mieCoefficient.value = 0.004 - 0.001 * k; }
 		L.himmel.visible = deck < 0.995;
 		const K = this.kuppelWerte;
 		this.kuppel.visible = deck > 0.005; K.uDeck.value = deck; K.uSonne.value.copy(this.sRicht);
