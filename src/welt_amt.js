@@ -88,6 +88,7 @@ const NEBEN = [0xd5d2ca, 0xc9c5bb, 0xbdb8ab, 0xdcd8cc].map(F);
 const STEIN = [0xb9b09c, 0xa9a290, 0xc4baa4].map(F);
 const DACH = [0xa8452f, 0xb5523a, 0x9a3c2a, 0xbb5a3c, 0x7a4a38, 0x5a5350, 0x444446, 0xa64a33].map(F);
 const WEISS = F(0xffffff);
+const SCHOTTER_TON = F(0xcdc2a8), SAUM_ERDE = F(0x7d6c50), SAUM_SCHOTTER = F(0x8c836c); // Wege außerorts (14.12.: erdiger, Saum fürs Verschmelzen)
 const OBEN = new THREE.Vector3(0, 1, 0);
 
 const nr = (i, j) => (i + 512) * 1024 + (j + 512); // Kachel-Nummer aus Spalte und Zeile
@@ -795,6 +796,20 @@ export class Welt {
 			for (const mitte of [0.27, 0.73]) { const g = x.createLinearGradient((mitte - 0.2) * w, 0, (mitte + 0.2) * w, 0); g.addColorStop(0, 'rgba(140,118,88,0)'); g.addColorStop(0.3, 'rgba(146,124,94,1)'); g.addColorStop(0.7, 'rgba(146,124,94,1)'); g.addColorStop(1, 'rgba(140,118,88,0)'); x.fillStyle = g; x.fillRect((mitte - 0.2) * w, 0, 0.4 * w, h); }
 			for (let i = 0; i < 900; i++) { const u = z(), spur = Math.min(Math.abs(u - 0.27), Math.abs(u - 0.73)) < 0.13; x.fillStyle = spur ? `rgba(${90 + z() * 80},${80 + z() * 60},${60 + z() * 40},0.7)` : `rgba(${70 + z() * 50},${105 + z() * 60},${45 + z() * 30},0.8)`; x.fillRect(u * w, z() * h, 1.5, spur ? 1.5 : 3); }
 			koerne(x, w, h, 20);
+			// 14.12. (Ole: Feldwege wirken aufgeklebt): Ränder quer zur Fahrt weich ausblenden, damit der Weg ins Gelände übergeht
+			const a = x.createLinearGradient(0, 0, w, 0); a.addColorStop(0, 'rgba(0,0,0,0)'); a.addColorStop(0.15, 'rgba(0,0,0,1)'); a.addColorStop(0.85, 'rgba(0,0,0,1)'); a.addColorStop(1, 'rgba(0,0,0,0)');
+			x.globalCompositeOperation = 'destination-in'; x.fillStyle = a; x.fillRect(0, 0, w, h); x.globalCompositeOperation = 'source-over';
+		});
+		// Wegsaum (14.12.): Streifen neben Feld- und Schotterwegen, innen deckend, nach außen durchsichtig, mit Flecken aus Erde und Krümeln
+		T.saum = mal(64, 128, (x, w, h) => {
+			const z = zufall('saum'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h);
+			for (let i = 0; i < 500; i++) { const g = 150 + Math.floor(z() * 105); x.fillStyle = `rgb(${g},${g - 6},${g - 18})`; x.beginPath(); x.ellipse(z() * w, z() * h, 1 + z() * 3, 1 + z() * 4, z() * 3, 0, 7); x.fill(); }
+			const bild = x.getImageData(0, 0, w, h), d = bild.data;
+			for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { // Alpha: innen 0,8, nach außen auf 0, mit ausgefranster Kante
+				const u = i / (w - 1), fr = 0.18 * Math.sin(j * 0.31 + Math.sin(j * 0.07) * 3) + 0.1 * (z() - 0.5);
+				d[(j * w + i) * 4 + 3] = 255 * Math.max(0, Math.min(1, (1 - u + fr) ** 1.6)) * 0.8;
+			}
+			x.putImageData(bild, 0, 0);
 		});
 		// Plattenweg: zwei Spuren aus gegossenen Betonplatten (je 1,1 m), dazwischen (0,7 m) und am Rand (je 0,5 m) Gras.
 		// Quer über 3,9 m Wegbreite gemalt (PLATTENWEG), längs 6 m = zwei Platten mit Grasfugen; hellgrau, fleckig, rissig.
@@ -872,7 +887,7 @@ export class Welt {
 			dach: wand(T.dach, { roughness: 0.8, side: THREE.DoubleSide }), schiefer: wand(T.schiefer, { roughness: 0.6, side: THREE.DoubleSide }),
 			biber: wand(T.biber, { roughness: 0.82, side: THREE.DoubleSide }), flach: wand(T.flach, { roughness: 0.95, side: THREE.DoubleSide }),
 			oeff: wand(T.oeff, { roughness: 0.18, metalness: 0.25, envMap: this.umgebung, envMapIntensity: 0.55 }),
-			asphalt: flach(T.asphalt), kopf: flach(T.kopf, { roughness: 0.85 }), pflaster: flach(T.pflaster), schotter: flach(T.schotter, { roughness: 1 }), feldweg: flach(T.feldweg, { roughness: 1 }), plattenweg: flach(T.plattenweg, { roughness: 1 }), betonplatte: flach(T.betonplatte),
+			asphalt: flach(T.asphalt), kopf: flach(T.kopf, { roughness: 0.85 }), pflaster: flach(T.pflaster), schotter: flach(T.schotter, { roughness: 1 }), feldweg: flach(T.feldweg, { roughness: 1, transparent: true, depthWrite: false }), saum: flach(T.saum, { roughness: 1, transparent: true, depthWrite: false, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), plattenweg: flach(T.plattenweg, { roughness: 1 }), betonplatte: flach(T.betonplatte),
 			strich: flach(null, { color: 0xf2f2ee, roughness: 0.7, vertexColors: false, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
 			wasser: flach(null, { color: 0x1d3a3f, vertexColors: false, roughness: 0.1, metalness: 0.0, normalMap: T.wellen, normalScale: new THREE.Vector2(0.12, 0.12), envMap: this.umgebung, envMapIntensity: 0.45, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
 			mauer: wand(null, { roughness: 1, side: THREE.DoubleSide }),
@@ -1437,7 +1452,7 @@ export class Welt {
 		const W = this.fgWartend?.get(t.nr); // Wegstücke der Nachbarkacheln, die in diese Kachel hineinragen
 		if (W) this.fgWartend.delete(t.nr);
 		t.fgB = W ? W.B : new Uint8Array(FGN * FGN); t.fgH = W ? W.H : new Float32Array(FGN * FGN); // Untergrund-Raster (am Ende von baueWege in Höhenversätze umgerechnet)
-		const G = { asphalt: new Sammler(), kopf: new Sammler(), pflaster: new Sammler(), schotter: new Sammler(), feldweg: new Sammler(), plattenweg: new Sammler(), betonplatte: new Sammler() };
+		const G = { asphalt: new Sammler(), kopf: new Sammler(), pflaster: new Sammler(), schotter: new Sammler(), feldweg: new Sammler(), plattenweg: new Sammler(), betonplatte: new Sammler(), saum: new Sammler() };
 		const strich = new Sammler(), wasser = new Sammler();
 		const weiss = WEISS, grau = F(0xd8d8d8), bord = F(0xb9b6ae), hell = F(0xd0d0d0);
 		// Fahrbahnen dieser Kachel und der Nachbarn: dort enden Gehweg und Bordstein (Einmündungen bleiben frei)
@@ -1523,8 +1538,13 @@ export class Welt {
 			const pkt = this.linie(w.p, 4); this.lege(pkt, b);
 			if (w.k !== 'steps') this.fgSpur(pkt, b / 2, 0, -b / 2, 0, this.belagCode(w, art), null);
 			if (art === 'feldweg') this.streifen(s, pkt, b / 2 + 0.25, -0.01 + eps, -b / 2 - 0.25, -0.01 + eps, w.k === 'path' ? F(0xcfc3a8) : weiss, 3, w.k === 'path' ? [0.2, 0.34] : [0, 1]);
+			if ((art === 'feldweg' || art === 'schotter') && w.k !== 'steps') { // Wegsaum: weicher Übergang ins Gelände (14.12.)
+				const r0 = b / 2 + (art === 'feldweg' ? 0.05 : -0.15), r1 = r0 + (art === 'feldweg' ? 0.9 : 1.1), fs = art === 'feldweg' ? SAUM_ERDE : SAUM_SCHOTTER;
+				this.streifen(G.saum, pkt, r0, -0.015 + eps, r1, -0.02 + eps, fs, 3, [0, 1]);
+				this.streifen(G.saum, pkt, -r0, -0.015 + eps, -r1, -0.02 + eps, fs, 3, [0, 1]);
+			}
 			else if (art === 'asphalt') this.streifen(s, pkt, b / 2, 0.0 + eps, -b / 2, 0.0 + eps, w.k === 'service' ? hell : F(0xc8c8c8), 4);
-			else this.streifen(s, pkt, b / 2, 0.0 + eps, -b / 2, 0.0 + eps, art === 'schotter' ? F(0xe6dcc6) : weiss, art === 'kopf' ? 1.6 : art === 'betonplatte' ? 4 : 2);
+			else this.streifen(s, pkt, b / 2, 0.0 + eps, -b / 2, 0.0 + eps, art === 'schotter' ? SCHOTTER_TON : weiss, art === 'kopf' ? 1.6 : art === 'betonplatte' ? 4 : 2);
 		}
 		// Bäche und Gräben: dunkles Ufer, darin glänzendes Wasser. Die Höhe kommt aus den Daten (unter Brücken
 		// hindurch); liegt das gezeichnete Gelände nur knapp darüber, wird das Wasser angehoben, damit man es sieht.
@@ -1546,7 +1566,7 @@ export class Welt {
 			for (let n = 0; n < fgY.length; n++) if (t.fgB[n]) fgY[n] = Math.round((t.fgH[n] - (this.hoeheT(t, x0 + (n % FGN) * FG, z0 + ((n / FGN) | 0) * FG) - SICHT)) * 100);
 			t.fgY = fgY; t.fgH = null;
 		}
-		this.ziel.add(G.pflaster.gitter(S.pflaster), G.schotter.gitter(S.schotter), G.feldweg.gitter(S.feldweg), G.plattenweg.gitter(S.plattenweg), G.betonplatte.gitter(S.betonplatte), G.kopf.gitter(S.kopf), G.asphalt.gitter(S.asphalt), strich.gitter(S.strich), wasser.gitter(S.wasser));
+		this.ziel.add(G.pflaster.gitter(S.pflaster), G.schotter.gitter(S.schotter), G.saum.gitter(S.saum), G.feldweg.gitter(S.feldweg), G.plattenweg.gitter(S.plattenweg), G.betonplatte.gitter(S.betonplatte), G.kopf.gitter(S.kopf), G.asphalt.gitter(S.asphalt), strich.gitter(S.strich), wasser.gitter(S.wasser));
 		// Mauern und Zäune (Hecken wachsen als Heckenstücke in baueGruen). Sie folgen dem Gelände in kurzen Stücken; eine
 		// Mauer steht dabei auf der tieferen Seite und reicht 1,6 m über die höhere (Stützmauer am Hang, z. B. Parkmauer),
 		// sonst versinkt sie im Hang und wirkt offen. Mauern sind Hindernisse (t.mauern → blockiert()); nur wo eine Treppe

@@ -64,7 +64,7 @@ export function leerRichtung() {
 export function baueMaske(t, K, felder) {
 	if (!t.fgB) return null;
 	const N = 200, FGN = 201, d = new Uint8Array(N * N * 4), x0 = t.i * K, z0 = t.j * K, gv = t.grasV || [0, 0];
-	const HART = [0, 255, 200, 230, 0, 0, 220, 0, 0, 0], GRAS = [0, 0, 0, 0, 0, 0, 0, 255, 0, 255], LOSE = [0, 0, 0, 0, 255, 230, 0, 0, 0, 0];
+	const HART = [0, 255, 200, 230, 0, 0, 220, 0, 0, 0], GRAS = [0, 0, 0, 0, 0, 0, 0, 255, 0, 170], LOSE = [0, 0, 0, 0, 255, 230, 0, 0, 0, 0];
 	for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) {
 		const o = (cz * N + cx) * 4, b = t.fgB[cz * FGN + cx], x = (cx + 0.5) * 1.25, z = (cz + 0.5) * 1.25;
 		let h = HART[b] || 0, g = GRAS[b] || 0, l = LOSE[b] || 0, a = b === 8 ? 255 : 0;
@@ -79,6 +79,14 @@ export function baueMaske(t, K, felder) {
 			}
 		}
 		d[o] = h; d[o + 1] = g; d[o + 2] = l; d[o + 3] = a;
+	}
+	// 14.12. (Ole: Feldwege wirken aufgeklebt, harter heller Streifen daneben): Gras- und Lose-Kanal 5 × 5 Zellen (≈ 6 m) weich
+	// auslaufen lassen, damit Weg- und Wiesenränder nicht als 1,25-m-Treppe enden. Harte Beläge bleiben scharf.
+	for (const k of [1, 2]) {
+		const q = new Float32Array(N * N), r = new Float32Array(N * N);
+		for (let i = 0; i < N * N; i++) q[i] = d[i * 4 + k];
+		for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) { let s = 0, n = 0; for (let e = -2; e <= 2; e++) { const xx = x + e; if (xx >= 0 && xx < N) { s += q[z * N + xx]; n++; } } r[z * N + x] = s / n; }
+		for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) { let s = 0, n = 0; for (let e = -2; e <= 2; e++) { const zz = z + e; if (zz >= 0 && zz < N) { s += r[zz * N + x]; n++; } } d[(z * N + x) * 4 + k] = Math.max(d[(z * N + x) * 4 + k] * 0.85, s / n); }
 	}
 	const maske = new THREE.DataTexture(d, N, N, THREE.RGBAFormat);
 	maske.magFilter = THREE.LinearFilter; maske.minFilter = THREE.LinearFilter; maske.generateMipmaps = false; maske.needsUpdate = true;
