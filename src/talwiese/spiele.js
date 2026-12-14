@@ -123,6 +123,7 @@ export class Spiele {
 		const T = this.T, kam = T.api.camera;
 		if (this.schuesse >= 10) { this.punkte = 0; this.schuesse = 0; for (const z of this.ziele) z.kipp = 0; }
 		this.schuesse++;
+		const W = T.wettkampf; if (W && this.schuesse === 1 && !['vor', 'laeuft'].includes(W.phase('ss'))) W.starte('ss', 75, 0); // 14.12.: die Serie ist eine Wettkampf-Runde (wer gleichzeitig schießt, ist dabei)
 		T.ton.schuss(0.9); this.flamme.visible = true; this.flammeT = 0.05;
 		T.api.kam.neig = Math.max(-0.12, T.api.kam.neig - 0.03); // Rückstoß
 		this.ray.setFromCamera(new THREE.Vector2(0, 0), kam);
@@ -131,7 +132,7 @@ export class Spiele {
 		// Leuchtspur von der Waffe zum Ziel
 		const start = this.flamme.getWorldPosition(new V3()), mitte = start.clone().add(ende).multiplyScalar(0.5);
 		this.tracer.position.copy(mitte); this.tracer.scale.set(1, start.distanceTo(ende), 1); this.tracer.lookAt(ende); this.tracer.rotateX(Math.PI / 2); this.tracer.visible = true; this.tracer.material.opacity = 0.9;
-		if (!treffer) return;
+		if (!treffer) { W?.melde('ss', this.punkte, this.schuesse >= 10 ? 1 : 0, this.punkte); if (this.schuesse >= 10) { W?.beste('ss', this.punkte); T.api.kurzTipp('Serie: ' + this.punkte + ' Punkte', 2500); } return; }
 		const z = this.ziele.find(q => q.m === treffer.object);
 		if (z.art === 'ring' || z.art === 'fahr') {
 			const uv = treffer.uv, r = Math.hypot(uv.x - 0.5, uv.y - 0.5) * 2; // 0 Mitte … 1 Rand
@@ -139,7 +140,9 @@ export class Spiele {
 			this.punkte += ringe; T.api.kurzTipp(ringe ? (ringe >= 10 ? 'Zehn!' : ringe + ' Ringe') + (z.art === 'fahr' ? ' (doppelt)' : '') : 'Rand', 900);
 			this.loch(treffer);
 		} else if (z.art === 'platte' && z.kipp < 0.5) { z.kipp = 1; this.punkte += 5; T.ton.ping(1); T.api.kurzTipp('Pling! +5', 800); }
+		W?.melde('ss', this.punkte, this.schuesse >= 10 ? 1 : 0, this.punkte);
 		if (this.schuesse >= 10) {
+			W?.beste('ss', this.punkte);
 			if (this.punkte > this.best) { this.best = this.punkte; localStorage.setItem('tw-schiessstand', String(this.best)); T.api.kurzTipp('Neuer Bestwert: ' + this.punkte, 3000); }
 			else T.api.kurzTipp('Serie: ' + this.punkte + ' Punkte', 2500);
 		}
@@ -206,7 +209,7 @@ export class Spiele {
 		const nx = b.x + b.vx * dt, nz = b.z + b.vz * dt, w = U.inWelt(nx, 0, nz);
 		ich.pos.set(w.x, hy + absH + 0.25, w.z);
 		const gNeu = H.bodenLokal(nx, nz, absH + 0.35); // Boden am neuen Ort (Rampe bis 1 m über dem Bike-Boden zählt mit)
-		const hindernis = T.api.grund.blockiert(w.x, w.z, 0.85) || gNeu === null || gNeu > absH + 0.9 || (U.imBecken(w.x, w.z, -1.2) && absH < 0.5);
+		const hindernis = T.api.grund.blockiert(w.x, w.z, 0.85) || H.fahrverbot.some(f => nx > f[0] && nx < f[2] && nz > f[1] && nz < f[3]) || gNeu === null || gNeu > absH + 0.9 || (U.imBecken(w.x, w.z, -1.2) && absH < 0.5);
 		if (hindernis) { if (tempo > 4) { T.ton.klonk(Math.min(1, tempo / 14) * 0.7); } b.vx *= -0.35; b.vz *= -0.35; }
 		else { b.x = nx; b.z = nz; }
 		// Höhe (12.12.): dem Boden folgen wie die Fuhrpark-Fahrzeuge – Rampen hinauf, an Kanten mit Schwung abheben, in Gruben hinab
@@ -282,6 +285,7 @@ export class Spiele {
 		}
 	}
 	maus(m, knopf, an) { if (knopf === 0) this.tasteFeuer = an; }
+	taste(m, code, an) { if (an && code === 'KeyG' && m.art === 'hover') this.T.neu?.startTaste({ art: 'hover', x: m.b.x, z: m.b.z }); } // G: Hoverball anpfeifen (wie in den Fuhrpark-Fahrzeugen)
 	springe(m) { if (m.art === 'hover') this.huepf = true; }
 	einAus(m) { this.T.modus = null; this.verlassen(m); }
 	verlassen(m) {
@@ -303,7 +307,7 @@ export class Spiele {
 	tipp(m, geraet) {
 		const raus = geraet === 'pad' ? 'Y' : 'E';
 		if (m.art === 'waffe') return geraet === 'handy' ? '' : (geraet === 'pad' ? 'RT' : 'Linksklick') + ': schießen · ' + raus + ': Waffe ablegen';
-		if (m.art === 'hover') return geraet === 'handy' ? '' : geraet === 'pad' ? 'RT/LT: Schub/Bremse · A: hüpfen · Y: absteigen' : 'W/S: Schub/Bremse · A/D: lenken · Shift: Boost · Leertaste: hüpfen · E: absteigen';
+		if (m.art === 'hover') return geraet === 'handy' ? '' : geraet === 'pad' ? 'RT/LT: Schub/Bremse · A: hüpfen · Y: absteigen' : 'W/S: Schub/Bremse · A/D: lenken · Shift: Boost · Leertaste: hüpfen' + (this.T.neu?.startText({ art: 'hover', x: m.b.x, z: m.b.z }) ? ' · G: Anpfiff' : '') + ' · E: absteigen';
 		return '';
 	}
 	kamZiel(m) {

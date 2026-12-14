@@ -25,6 +25,8 @@ import { starteEinstellungen, ladeWerte } from './einstellungen.js'; // Einstell
 import { Waffen } from './waffen.js'; // Waffenrad (Q halten) und Paintball überall (12.12.2026)
 import { Wild } from './wild.js'; // Rehe und Füchse, selten und scheu (12.12.2026)
 import { starteFallstein } from './fallstein/fallstein.js'; // Fallstein: Dreieckshütte am Kleinen Fallstein mit geheimer Insel „Wolke 7“ (hängt sich an die Talwiese)
+import { starteHoefe } from './hoefe/hoefe.js'; // Höfe (14.12.2026): Hof Rimbeck und Hof Badersleben neu, Weihnachtsbaumplantage, Kater mit Minispiel (hängt sich an die Talwiese)
+import { starteMaulwurf } from './maulwurf/maulwurf.js'; // Maulwurfsalarm (14.12.2026): Verräter-Spiel im Mehrspieler, eigene Halle tief unter der Talwiese (hängt sich an die Talwiese)
 import { starteTalwiese, ladeTalwieseDaten } from './talwiese/talwiese.js'; // Talwiese: Sitzecke, Boot, Hängematten, Schleuse, Untergrund-Halle
 import { Wetter } from './wetter.js'; // Echtes Wetter von Osterwieck (Open-Meteo): Wolken, Regen, Schnee, Nebel, Wind (14.12.2026)
 
@@ -139,7 +141,9 @@ let wackel = 0;                     // Kamerawackeln nach einem Zusammenstoß (M
 // imAuto = Kennung des Fahrzeugs, in dem ich sitze (-1 = zu Fuß) · sitz = mein Platz darin (0 = Fahrer/Pilot)
 // bank = Sitzen auf einer Bank (null = nicht), siehe „Hinsetzen“
 const ich = { id: 'gastgeber', name: 'Spieler', look: null, figur: null, pos: new V3(), blick: 0, tempo: 0, vy: 0, imAuto: -1, sitz: -1, start: new V3(), amBoden: true, bank: null };
+let hoefe = null; // Höfe (src/hoefe/): Hof Rimbeck, Hof Badersleben, Kater
 let fallstein = null; // Fallstein (src/fallstein/): Dreieckshütte, geheime Insel
+let maulwurf = null; // Maulwurfsalarm (src/maulwurf/): Verräter-Spiel in Stollen 7
 let talwiese = null, waffen = null, wild = null;                // Talwiese am Teich (src/talwiese/): übernimmt Boot, Hängematte, Waffen, Hoverbike, Fahrten
 let sitzplaetze = null;             // Funktion der Welt: Sitzplätze im Umkreis (nur die Welt aus Amtsdaten hat welche)
 const andere = new Map();           // Kennung → Mitspieler
@@ -238,6 +242,7 @@ const schnell = starteBedienung({ geraet, eintraege: () => {
 		{ text: () => 'Tuning', tasten: { pc: 'T', pad: 'Steuerkreuz runter' }, grund: () => aufTuning() ? '' : 'auf der Tuning-Stelle', beiGrund: () => kurzTipp('Tuning: mit dem Auto in die Halle am Autohaus auf die blaue Stelle fahren.', 3500), tue: () => oeffneTuning() },
 		{ text: () => 'Zurück zum Start', tasten: { pc: 'R', pad: 'Ansicht 1 s' }, grund: () => zuFuss ? '' : 'nur zu Fuß', beiGrund: () => kurzTipp('Zurück zum Start geht nur zu Fuß.'), tue: () => setzeAuf(ich.start) },
 		{ text: () => 'Springen / Klettern', tasten: { pc: 'Leertaste', pad: 'A' }, grund: () => zuFuss ? '' : 'nur zu Fuß', beiGrund: () => kurzTipp('Springen geht nur zu Fuß.'), tue: () => springe() },
+		{ text: () => 'Maulwurfsalarm (Verräter-Spiel, Mehrspieler)', grund: () => maulwurf?.kannBetreten() ? '' : 'nur zu Fuß', beiGrund: () => kurzTipp('Maulwurfsalarm: erst aussteigen bzw. aufstehen.'), tue: () => maulwurf?.betrete() }, // Maulwurfsalarm: direkt in den Stollen (sonst über die Tür in der Untergrund-Basis)
 		{ text: () => 'Einstellungen', tue: () => einst.oeffne() }, // Einstellungen
 		{ text: () => 'Tastenleiste ' + (einst.werte.hilfe === 'aus' ? 'zeigen' : 'ausblenden'), tue: () => einst.setze('hilfe', einst.werte.hilfe === 'aus' ? 'an' : 'aus') }, // 12.12.: auch in den Einstellungen
 		{ text: () => 'Zum Startbildschirm', tue: () => location.reload() }, // verlässt die Runde (Mitspieler sehen einen weniger)
@@ -401,6 +406,7 @@ function bedieneController(dt, jetzt) {
 	if (pad.verbunden && zustand === 'menue' && !el('menue').hidden) { bedieneStartMitPad(dt, jetzt); return; }
 	if (pad.verbunden && beendetSchirm) { if (pad.gedrueckt(KNOPF.A)) location.reload(); return; }
 	if (!pad.verbunden || zustand !== 'spiel') return;
+	if (maulwurf?.padSteuer(pad, dt, jetzt)) return; // Maulwurfsalarm: im Stollen gilt die eigene Controller-Belegung
 	// Fahrzeug-Menü: Steuerkreuz runter öffnet. Offen: Steuerkreuz/linker Stick wählt, A holt, X schaltet „direkt einsteigen“, B schließt.
 	// Tuning-Menü: Steuerkreuz/linker Stick hoch/runter = Zeile, links/rechts = Wert, A oder B = fertig; rechter Stick dreht weiter die Kamera
 	if (tuning.offen) {
@@ -558,7 +564,8 @@ const grund = {
 		const g = welt.boden(x, z, y, weit), p = platz ? platz.hoehe(x, z) : null;
 		return g && p !== null && p > g.y ? { ...g, y: p } : g;
 	},
-	blockiert(x, z, r) { return welt.blockiert ? welt.blockiert(x, z, r) : null; },
+	blockiert(x, z, r, y) { return welt.blockiert ? welt.blockiert(x, z, r, y) : null; }, // y (optional): Höhe dessen, der fragt (Hubschrauber im Talwiese-Hangar)
+	decke(x, z, y) { return welt.decke ? welt.decke(x, z, y) : undefined; }, // Decke über einem Fluggerät (Talwiese: Hangar, Bodenluke)
 	faelleLaterne(s, sin, cos) { welt.faelleLaterne?.(s, sin, cos); },   // Laterne umfahren (welt_amt.js)
 	// 12.12.2026: fehlte bisher, deshalb kippten Zäune im Spiel nie (autos.js/moto.js prüfen welt.faelleZaun bzw. welt.strauchBei)
 	faelleZaun(b, x, z, sin, cos) { return welt.faelleZaun ? welt.faelleZaun(b, x, z, sin, cos) : 0; },
@@ -597,10 +604,13 @@ async function starteWelt() {
 		} catch (e) { console.warn('Wetter nicht geladen:', e); wetter = null; }
 		// Talwiese (11.12.2026): Fehler dort dürfen das Spiel nicht aufhalten
 		try {
-			talwiese = await starteTalwiese({ scene, camera, renderer, welt, ich, andere, kam, grund, sonne, himmelLicht, steuer, tasten, pad, touch, kurzTipp, allein, netz, tageszeit: () => tageszeit, zustand: () => zustand });
+			talwiese = await starteTalwiese({ scene, camera, renderer, welt, ich, andere, kam, grund, sonne, himmelLicht, steuer, tasten, pad, touch, kurzTipp, allein, netz, tageszeit: () => tageszeit, zustand: () => zustand, autos, fz,
+				hangar: { arten: [HELI_ART, HELI2_ART], stelle: (art, ort) => allein() && autos.filter(a => a.gespawnt).length < SPAWN.gesamt ? spawne(art, 'hangar', ort) : null } }); // Hangar unter der Talwiese: der Gastgeber stellt dort Hubschrauber bereit (talwiese/luke.js)
 			if (talwiese && sitzplaetze) { const weltSitze = sitzplaetze; sitzplaetze = (x, z, r) => { const a = weltSitze(x, z, r), b = talwiese.sitze(x, z, r); return b.length ? [...a, ...b].sort((p, q) => p.abstand - q.abstand) : a; }; }
 		} catch (e) { console.warn('Talwiese nicht geladen:', e); talwiese = null; }
 		try { fallstein = starteFallstein(talwiese); wetter?.meldeDrinnen(() => fallstein?.drinnen?.()); } catch (e) { console.warn('Fallstein nicht geladen:', e); fallstein = null; } // Fallstein: nutzt Steuerung und Anzeige der Talwiese; unter Hütten- und Segeldach kein Regen
+		try { hoefe = starteHoefe(talwiese); } catch (e) { console.warn('Höfe nicht geladen:', e); hoefe = null; } // Höfe: Rimbeck, Badersleben, Kater (nutzt Steuerung, Hinweise und Netzfeld der Talwiese)
+		try { maulwurf = starteMaulwurf(talwiese); wetter?.meldeDrinnen(() => maulwurf?.drinnen?.()); } catch (e) { console.warn('Maulwurfsalarm nicht geladen:', e); maulwurf = null; } // Maulwurfsalarm: nutzt Steuerung, Überblendung und Netzfeld der Talwiese
 	}
 	try { // Waffenrad und Paintball überall (src/waffen.js)
 		waffen = new Waffen({ scene, camera, renderer, welt, ich, andere, pad, touch, kurzTipp, zustand: () => zustand, ton: talwiese?.ton,
@@ -1104,7 +1114,7 @@ function sucheSpawnplatz(heli, flugArt = -1) {
 	const drin = fz(ich.imAuto), mitte = drin ? drin.pos : ich.pos, blick = drin ? drin.richtung : kam.gier;
 	const frei = (x, z, r) => {
 		const g = grund.boden(x, z, mitte.y, 60);
-		if (!g || Math.abs(g.y - mitte.y) > 4 || Math.hypot(x, z) > welt.radius - 20) return null;
+		if (!g || Math.abs(g.y - mitte.y) > 4 || (welt.imFeld && !welt.imFeld(x, z))) return null;
 		const s = Math.sin(r), c = Math.cos(r);
 		// Prüfpunkte: Auto = Mitte, Bug, Heck und die vier Räder · Heli = zwei Ringe (Rotor) um die Mitte
 		const punkte = [[0, 0]];
@@ -1681,19 +1691,18 @@ function zeigeAn(jetzt) {
 	}
 	touch.zeige({ drin: !!drin, nah: !!nah || !!(talwiese && (talwiese.lenkt() || talwiese.angebot())), lenkt: ich.sitz === 0, heli: !!drin?.istHeli, flug: !!drin?.istFlugzeug, moto: !!drin?.istMoto, fahrerFrei: !!drin && !drin.plaetze[0], sitz: ich.bank ? 'sitzt' : sitzNah ? 'frei' : '' });
 	if (MESSEN) el('mess').textContent = fps + ' Bilder/s · ' + rechenMs.toFixed(1) + ' ms · Stufe ' + STUFEN[stufe].name;
-	if (!tipp && Math.hypot(ich.pos.x, ich.pos.z) > welt.radius - 40) tipp = 'Rand der Spielwelt.';
+	if (!tipp && welt.imFeld && [[40, 0], [-40, 0], [0, 40], [0, -40]].some(([a, b]) => !welt.imFeld(ich.pos.x + a, ich.pos.z + b))) tipp = 'Rand der Spielwelt.';
 	el('tipp').textContent = tipp;
 }
 
-// Spielfeldgrenze: 10 km um die Mitte
+// Spielfeldgrenze: höchstens 300 m neben der letzten Kachel (welt.grenzPunkt)
 function halteImFeld() {
-	const d = Math.hypot(ich.pos.x, ich.pos.z);
-	if (d <= welt.radius) return;
-	const f = welt.radius / d;
+	const k = welt.grenzPunkt ? welt.grenzPunkt(ich.pos.x, ich.pos.z) : null; // seit 14.12.2026: Grenze nach Kachel-Liste (welt_amt.js imFeld), kein Kreis mehr
+	if (!k) return;
 	if (ich.imAuto >= 0) {
 		if (ich.sitz !== 0) return; // Mitfahrer: das Fahrzeug hält der Fahrer im Feld
-		const a = fz(ich.imAuto); a.pos.x *= f; a.pos.z *= f; if (!a.istFlugzeug) a.tempo = 0; if (a.istHeli) a.vx = a.vz = 0; a.uebernimm(); ich.pos.copy(a.pos);
-	} else { ich.pos.x *= f; ich.pos.z *= f; }
+		const a = fz(ich.imAuto); a.pos.x = k.x; a.pos.z = k.z; if (!a.istFlugzeug) a.tempo = 0; if (a.istHeli) a.vx = a.vz = 0; a.uebernimm(); ich.pos.copy(a.pos);
+	} else { ich.pos.x = k.x; ich.pos.z = k.z; }
 }
 
 function zumWinkel(von, nach, anteil) {
@@ -1792,6 +1801,6 @@ function bild(jetzt) {
 requestAnimationFrame(bild);
 
 // Zum Prüfen in der Browser-Konsole: window.spiel
-window.spiel = { karte, schnell, pad, touch, renderer, Moto, ramm, tuning, oeffneTuning, aufTuning, get garage() { return garage; }, get stolper() { return stolper; }, ich, autos, fz, SPAWN, auswahl, holeFahrzeug, andere, netz, kam, tasten, touch, pad, steuer, get spuren() { return spuren; }, camera, scene, platzWechsel, setzeFahrzeugLicht, get platz() { return platz; }, get stufe() { return STUFEN[stufe].name; }, get welt() { return welt; }, get tageszeit() { return tageszeit; }, get zustand() { return zustand; }, get sitzplaetze() { return sitzplaetze; }, SITZ,get fps() { return fps; }, get talwiese() { return talwiese; }, get fallstein() { return fallstein; }, get wild() { return wild; }, get waffen() { return waffen; }, get rechenMs() { return rechenMs; }, get wetter() { return wetter; },einAus, geheNach, grund };
+window.spiel = { karte, schnell, pad, touch, renderer, Moto, ramm, tuning, oeffneTuning, aufTuning, get garage() { return garage; }, get stolper() { return stolper; }, ich, autos, fz, SPAWN, auswahl, holeFahrzeug, andere, netz, kam, tasten, touch, pad, steuer, get spuren() { return spuren; }, camera, scene, platzWechsel, setzeFahrzeugLicht, get platz() { return platz; }, get stufe() { return STUFEN[stufe].name; }, get welt() { return welt; }, get tageszeit() { return tageszeit; }, get zustand() { return zustand; }, get sitzplaetze() { return sitzplaetze; }, SITZ,get fps() { return fps; }, get talwiese() { return talwiese; }, get fallstein() { return fallstein; }, get hoefe() { return hoefe; }, get wild() { return wild; }, get waffen() { return waffen; }, get rechenMs() { return rechenMs; }, get wetter() { return wetter; },einAus, geheNach, grund };
 
 Object.defineProperty(window.spiel, "rennen", { get: () => rennen }); // Rennen: zum Prüfen in der Konsole

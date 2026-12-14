@@ -5,7 +5,7 @@
 // Hoverbike, Fahrten), Hinweise, Kamera, Licht unter Tage, Mehrspieler-Stand (Feld „tw“ im Stand jedes Spielers).
 // Daten: daten/talwiese.json (werkzeug/talwiese_daten.py). Modelle: modelle.js, Halle: halle.js.
 import * as THREE from 'three';
-import { setzeSperre } from './sperre.js';
+import { setzeSperre, fuegeSperreHinzu } from './sperre.js';
 import { TwTon, nachAbstand } from './ton.js';
 import { Natur } from './natur.js';
 import { Sitzecke } from './sitzecke.js';
@@ -13,16 +13,24 @@ import { Boot } from './boot.js';
 import { Wald } from './wald.js';
 import { Unterwelt } from './unterwelt.js';
 import { Spiele } from './spiele.js';
+import { Luke } from './luke.js';           // 14.12.2026: Hangar-Schacht und Bodenluke
+import { LUKE } from './ausbau.js';
+import { Wettkampf } from './wettkampf.js'; // Runden, Ranglisten, Sieger für alle Spiele der Halle
+import { Neu } from './spiele_neu.js';      // Lichtjagd, Lava-Parcours, Hoverball, Kartrennen, Paintball-Runde, Anschluss Sektor B
+import { Raumspiele } from './spiele_raum.js'; // Kino-Quiz, Tresor knacken
+import { Bewohner } from './bewohner.js';   // Wissenschaftler und Roboter im Labor
 
 export const dreheY = (r, x, z) => [x * Math.cos(r) + z * Math.sin(r), -x * Math.sin(r) + z * Math.cos(r)]; // lokal → Welt (wie rotation.y)
 export const zurueckY = (r, x, z) => [x * Math.cos(r) - z * Math.sin(r), x * Math.sin(r) + z * Math.cos(r)]; // Welt → lokal
 export const winkelDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 export const zumWinkel = (von, nach, anteil) => von + winkelDiff(nach, von) * anteil;
 
+// Mitte der Bodenluke in der Welt (aus der Lage des Durchlasses, wie in unterwelt.js: Halle 121 m hinter dem Durchlass)
+export function lukenMitte(dl) { const th = Math.atan2(Math.cos(dl.r), -Math.sin(dl.r)), [x, z] = dreheY(th, LUKE.x, LUKE.z); return [dl.x - Math.sin(dl.r) * 121 + x, dl.z - Math.cos(dl.r) * 121 + z]; }
 // Daten früh laden (vor den Kacheln der Gegend), damit die Sperrkreise für Bäume und Büsche schon gelten
 let datenVersprechen = null;
 export function ladeTalwieseDaten() {
-	if (!datenVersprechen) datenVersprechen = fetch('daten/talwiese.json').then(r => r.ok ? r.json() : null).then(d => { if (d) setzeSperre(d.sperre); return d; }).catch(() => null);
+	if (!datenVersprechen) datenVersprechen = fetch('daten/talwiese.json').then(r => r.ok ? r.json() : null).then(d => { if (d) { setzeSperre(d.sperre); fuegeSperreHinzu(...lukenMitte(d.durchlass), 27); } return d; }).catch(() => null);
 	return datenVersprechen;
 }
 
@@ -61,7 +69,11 @@ class Talwiese {
 		this.unterwelt = new Unterwelt(T);
 		await this.unterwelt.baue();
 		this.spiele = new Spiele(T);
-		this.teile = [this.natur, this.sitzecke, ...this.boote, this.wald, this.unterwelt, this.spiele];
+		this.luke = new Luke(T);
+		this.teile = [this.natur, this.sitzecke, ...this.boote, this.wald, this.unterwelt, this.spiele, this.luke];
+		// 14.12.2026: Wettkämpfe, neue Spiele, Bewohner – ein Fehler dort darf die Talwiese nicht aufhalten
+		try { this.wettkampf = new Wettkampf(T); this.neu = new Neu(T); this.raumspiele = new Raumspiele(T); this.bewohner = new Bewohner(T); this.teile.push(this.wettkampf, this.neu, this.raumspiele, this.bewohner); }
+		catch (e) { console.warn('Talwiese-Ausbau nicht geladen:', e); }
 		// Punktlichter: drei Stück, jedes Bild an die nächsten Lichtquellen gesetzt (feste Anzahl, sonst übersetzt three.js die Shader neu)
 		this.lampen = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffa040, 0, 20, 1.6); this.api.scene.add(l); return l; });
 		this.baueAnzeige();
@@ -91,13 +103,15 @@ class Talwiese {
 	welteinbau() {
 		const w = this.api.welt, T = this;
 		const boden = w.boden.bind(w), block = w.blockiert.bind(w), sicht = w.sichtBlockiert.bind(w);
-		w.boden = (x, z, y, weit) => T.unterwelt.boden(x, z, y) || (Math.abs(x - T.mitte.x) < 160 && Math.abs(z - T.mitte.z) < 160 && T.unterwelt.stegBoden(x, z, y)) || boden(x, z, y, weit);
-		w.blockiert = (x, z, r = 0.35) => { const u = T.blockiert(x, z, r); return u === undefined ? block(x, z, r) : u; };
-		w.sichtBlockiert = (x, y, z) => { const u = T.unterwelt.sicht(x, y, z); return u === undefined ? sicht(x, y, z) : u; };
+		w.boden = (x, z, y, weit) => T.luke.boden(x, z, y) || T.unterwelt.boden(x, z, y) || (Math.abs(x - T.mitte.x) < 160 && Math.abs(z - T.mitte.z) < 160 && T.unterwelt.stegBoden(x, z, y)) || boden(x, z, y, weit);
+		w.blockiert = (x, z, r = 0.35, y) => { const u = T.blockiert(x, z, r, y); return u === undefined ? block(x, z, r) : u; }; // y: Höhe dessen, der fragt (Hubschrauber)
+		w.sichtBlockiert = (x, y, z) => { const l = T.luke.sicht(x, y, z); if (l !== undefined) return l; const u = T.unterwelt.sicht(x, y, z); return u === undefined ? sicht(x, y, z) : u; };
+		w.decke = (x, z, y) => T.luke.decke(x, z, y); // Decke über einem Fluggerät: Hallendecke, geschlossene Luke
 	}
 	// undefined = die Welt entscheidet; null = frei (unter Tage); sonst das Hindernis
-	blockiert(x, z, r) {
-		const u = this.unterwelt.blockiert(x, z, r); if (u !== undefined) return u;
+	blockiert(x, z, r, y) {
+		const l = this.luke.blockiert(x, z, r, y ?? this.api.ich.pos.y); if (l !== undefined) return l; // Schachtwände, Lichtschranke der offenen Luke
+		const u = this.unterwelt.blockiert(x, z, r, y); if (u !== undefined) return u;
 		if (Math.abs(x - this.mitte.x) > 160 || Math.abs(z - this.mitte.z) > 160) return undefined;
 		for (const b of this.blocker) {
 			if (b.hx === undefined) { if ((x - b.x) ** 2 + (z - b.z) ** 2 < (b.r + r) ** 2) return b.obj || b; continue; }
@@ -250,7 +264,7 @@ class Talwiese {
 		}
 		// Geräusche
 		const zuFeuer = Math.min(kam.distanceTo(this.sitzecke.feuerOrt), kam.distanceTo(this.wald.feuerOrt));
-		this.ton.update(dt, { feuer: nah ? nachAbstand(zuFeuer, 26) * (this.dunkel() ? 1 : 0.7) : 0, halle: this.unterwelt.inHalle(kam) ? 1 : 0, wasser: this.unterwelt.wasserTon(kam), maschine: this.unterwelt.maschine });
+		this.ton.update(dt, { feuer: nah ? nachAbstand(zuFeuer, 26) * (this.dunkel() ? 1 : 0.7) : 0, halle: this.unterwelt.inHalle(kam) ? 1 : 0, wasser: this.unterwelt.wasserTon(kam), maschine: Math.max(this.unterwelt.maschine, this.luke.maschine) });
 	}
 	// Licht: nach tageszeit.update (die setzt Sonne und Himmel alle 2 s neu)
 	nachLicht() {

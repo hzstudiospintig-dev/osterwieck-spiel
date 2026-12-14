@@ -1,6 +1,6 @@
 # Fremdmaterial und Lizenzen
 
-Stand 05.12.2026. Die Programm-Bibliotheken werden beim Spielen direkt aus dem Netz geladen. Die Weltdaten (Gebäude, Gelände, Luftbild, OpenStreetMap) liegen umgewandelt als Kacheln im öffentlichen Repo der Spielseite.
+Stand 14.12.2026 (Neue Orte ergänzt). Die Programm-Bibliotheken werden beim Spielen direkt aus dem Netz geladen. Die Weltdaten (Gebäude, Gelände, Luftbild, OpenStreetMap) liegen umgewandelt als Kacheln im öffentlichen Repo der Spielseite.
 
 | Was | Version | Lizenz | Quelle |
 |---|---|---|---|
@@ -45,3 +45,9 @@ Figuren und Autos (auch die geparkten aus dem Luftbild, `src/welt_parkautos.js`)
 
 Freie Fotos (Wikimedia Commons, Mapillary) wurden für die Details nicht benutzt.
 | OpenStreetMap, eigener Abruf `daten/roh/osm/gebaeude.json` (Gebäudeumrisse, Pools, Zäune/Hecken/Mauern, Orte), Abruf 08.12.2026 über Overpass, rund 10 MB; daraus fehlende Häuser, Pools und die Lage geschätzter Zäune (`werkzeug/orte_beleben.py`) | ODbL, Vermerk „© OpenStreetMap-Mitwirkende“ | https://www.openstreetmap.org/copyright |
+| Neue Orte Dardesheim, Badersleben und Windpark Druiberg (Paket C, 14.12.2026): Gelände DGM1, Oberflächenmodell DOM1, Luftbild DOP20 (je 4 km Umkreis um beide Orte plus Windpark), LoD2 (Stadt Osterwieck und Gemeinde Huy, schon geladen), ALKIS vereinfacht (Flurstücke/Gebäude, nur Umrisse und Nutzungsart) | Abruf 14.12.2026 | Datenlizenz Deutschland – Namensnennung 2.0, Vermerk „© GeoBasis-DE / LVermGeo ST“ | https://geodatenportal.sachsen-anhalt.de |
+| OpenStreetMap-Erweiterung für die neuen Orte (Straßen, Gebäude, Hausnummern, Bänke, Details, benannte Orte `poi_neu.json`, Ortstafeln `ortsschilder_neu.json`, Windkraftanlagen `wind_neu.json`), Abruf 14.12.2026 über Overpass; Namen von Gaststätten, Läden und Ämtern stehen als Fassadenschilder im Spiel (`daten/stadt/sonderbauten_orte.json`), Windräder in `daten/stadt/windpark.json` | Abruf 14.12.2026 | ODbL 1.0, „© OpenStreetMap-Mitwirkende“ | https://www.openstreetmap.org/copyright |
+| Wikipedia „Liste der Kulturdenkmale in Dardesheim“, „… in Badersleben“, „… in Huy“ (nur Fakten: Adresse, Koordinate, Art → Fachwerk) | Abruf 14.12.2026 | Text CC BY-SA 4.0; übernommen werden nur Fakten | https://de.wikipedia.org |
+| Mapillary-Straßenfotos in Dardesheim und Badersleben (nur abgeleitete Wandfarben je Haus, Fotos bleiben lokal), rund 1.300 Fotos | Abruf 14.12.2026 | CC BY-SA 4.0 | https://www.mapillary.com |
+| Windkraftanlagen: Standorte aus OSM, Typmaße (Rotordurchmesser, Nabenhöhenspannen der Typen Enercon E-53 … E-115, Vestas V150, NEG Micon, Nordex) aus Herstellerangaben, Höhen aus DOM1; Modelle selbst gebaut (`src/welt_windpark.js`), keine Logos | 14.12.2026 | Namen der Hersteller/Typen nur als Typangabe im Code; Amtsdaten dl-de/by-2-0, OSM ODbL | – |
+| gzip-Entpacker für alte Browser (`src/entpacke.js`, Rückfall ohne `DecompressionStream`, z. B. iOS < 16.4) | 14.12.2026 | eigener Code nach den öffentlichen Formatbeschreibungen RFC 1951 (Deflate) und RFC 1952 (gzip); keine Fremdbibliothek, keine Fremdlizenz | https://www.rfc-editor.org/rfc/rfc1951 |

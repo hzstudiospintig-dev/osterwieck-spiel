@@ -6,6 +6,7 @@
 // Daten baut werkzeug/baue_stadt.py. Koordinaten: x = Osten, y = Höhe, z = Süden. Ursprung = Kreuzung an der Ilse.
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { entpackeGzip } from './entpacke.js'; // Rückfall ohne DecompressionStream (iOS < 16.4)
 import { SAISON, GRUEN, natur, rauschTextur, leerMaske, leerRichtung, baueMaske, SHADER_KOPF, SHADER_KORN } from './boden_detail.js'; // Boden-Detail und Naturgrüns
 
 // Startpunkt: Aral-Tankstelle, Lüttgenröder Straße 1 (OSM-Knoten 243883066, 51.96867 N, 10.69978 O), Spielkoordinaten x Osten, z Süden
@@ -16,6 +17,8 @@ import { Felder } from './welt_felder.js';
 import { Bewuchs } from './welt_bewuchs.js'; // Nahbewuchs nur Stufe hoch (Block Bewuchs 07.12.2026)
 import { Sonderbauten } from './welt_sonderbauten.js';
 import { Details } from './welt_details.js';
+import { SonderbautenOrte } from './welt_orte2.js'; // Schilder und Bauten in Dardesheim/Badersleben (eigene Datei daten/stadt/sonderbauten_orte.json)
+import { Windpark } from './welt_windpark.js'; // Windpark Dardesheim: drehende Rotoren, rote Nachtlichter (14.12.2026)
 import { sperrt } from './talwiese/sperre.js'; // Talwiese/Fallstein: dort fallen Bäume/Büsche der Welt weg
 import { ergaenzeBuesche, DICHTE } from './welt_unterholz.js'; // mehr Dichte: zusätzliche Büsche (Unterholz, Wiesen, Feldraine) beim Kachelbau
 import { baueHausTexturen, richteWandSchmutz, setzeHausMaterial } from './gebaeude_material.js'; // Putz, Fachwerk, Dachziegel, Fenster (Gebäude-Oberflächen)
@@ -92,6 +95,16 @@ const SCHOTTER_TON = F(0xcdc2a8), SAUM_ERDE = F(0x7d6c50), SAUM_SCHOTTER = F(0x8
 const OBEN = new THREE.Vector3(0, 1, 0);
 
 const nr = (i, j) => (i + 512) * 1024 + (j + 512); // Kachel-Nummer aus Spalte und Zeile
+// JSON aus einer .gz-Antwort (GitHub Pages speichert die Kacheln gepackt: 80 % weniger Platz). Sendet der Server schon entpackt (Content-Encoding), steht kein gz-Kopf (1f 8b) davor.
+async function jsonAusGz(antwort) {
+	const b = new Uint8Array(await antwort.arrayBuffer());
+	if (b[0] === 0x1f && b[1] === 0x8b) {
+		if (typeof DecompressionStream === 'function') return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+		return JSON.parse(new TextDecoder().decode(entpackeGzip(b))); // alter Browser (iOS < 16.4): eigener Entpacker src/entpacke.js
+	}
+	return JSON.parse(new TextDecoder().decode(b));
+}
+const RAND_M = 300; // so weit (m) darf man über den Rand der letzten Kachel hinaus (Spielfeldgrenze, imFeld())
 const FAHR = ['secondary', 'tertiary', 'primary', 'residential', 'living_street', 'unclassified'];
 const LATERNE_HOCH = 3.9; // Höhe des Leuchtenkopfs über dem Boden (Altstadtlaterne real ca. 4–4,5 m gesamt, Kopf + 0,5 m)
 // Untergrund-Raster je Kachel (Fahrphysik): ein Knoten alle 1,25 m, je Knoten Belag-Code und Höhe der sichtbaren Fahrfläche über dem Gelände
@@ -231,6 +244,8 @@ export class Welt {
 		if (g.nx === undefined) { g.nx = g.nz = g.n; g.x0 = g.z0 = -d.halb; }
 		// Spielfeldgrenze (main.js: Kreis um die Stadtmitte): reicht bis hinter die fernste Kachel
 		this.radius = Math.max(...d.kacheln.map(k => Math.hypot(Math.max(Math.abs(k[0]), Math.abs(k[0] + 1)), Math.max(Math.abs(k[1]), Math.abs(k[1] + 1))))) * d.kachel + 150;
+		// Seit 14.12.2026 (Dardesheim/Badersleben) ist das Gebiet kein Kreis mehr: erlaubt ist, was höchstens RAND_M neben einer Kachel liegt (imFeld/grenzPunkt, main.js halteImFeld)
+		this.gz = !!d.gz; this.bildEndung = d.bildEndung || 'jpg'; // gepackte Kachel-Daten (.json.gz) und Bodenbild-Format: nur wenn der Index es sagt (werkzeug/packe_fuer_pages.py)
 		this.altstadt = d.altstadt || [0, -240];
 		this.baueLicht();
 		this.baueStoffe();
@@ -239,6 +254,8 @@ export class Welt {
 		this.felder = new Felder(this); // Bewuchs der Felder (Getreide, Raps, Wiese) in 3D: welt_felder.js
 		this.sonder = new Sonderbauten(this); await this.sonder.lade(); // markante Bauten nach Vorbild (Aral, EDEKA, Baumarkt): welt_sonderbauten.js
 		this.details = new Details(this); await this.details.lade(); // Fermenter, Schuppen, Solarreihen, Masten, Windräder, Tore: welt_details.js
+		this.sonder2 = new SonderbautenOrte(this); await this.sonder2.lade(); // Ortsschilder, Fassadenschilder, Kirchen der neuen Orte: welt_orte2.js
+		this.windpark = new Windpark(this); await this.windpark.lade(); // alle Windräder der neuen Orte an echten Standorten, drehend: welt_windpark.js
 		await this.ladeBaeume();
 		// weite Fläche außen herum, damit der Rand nicht ins Leere fällt
 		const aussen = new THREE.Mesh(new THREE.PlaneGeometry(30000, 30000), new THREE.MeshStandardMaterial({ color: 0x747a55, roughness: 1 }));
@@ -268,7 +285,9 @@ export class Welt {
 		if (this.poolAlt || Math.hypot(kam.x - this.poolOrt.x, kam.z - this.poolOrt.z) > 5) { this.fuelleBuschPool(); this.fuelleBaumPool(); }
 		this.parkautos?.update(kam);
 		this.sonder?.update();
+		this.sonder2?.update();
 		this.details?.update(kam);
+		this.windpark?.update(kam);
 		this.felder?.update(kam);
 		this.bewuchs?.update(kam); // Block Bewuchs 07.12.2026
 		this.camera.getWorldDirection(this._ziel); this._ziel.y = 0;
@@ -317,6 +336,40 @@ export class Welt {
 
 	// ---------- Kacheln laden, bauen, abbauen ----------
 	gibtEs(i, j) { return this.gibt.has(nr(i, j)); }
+	// Liegt in höchstens r Kacheln Abstand (Quadrat) um (i, j) eine Kachel? (Fernland, Spielfeldgrenze)
+	nahe(i, j, r) {
+		this.naheSatz ||= new Map();
+		let s = this.naheSatz.get(r);
+		if (!s) { s = new Set(); for (const k of this.index.kacheln) for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) s.add(nr(k[0] + a, k[1] + b)); this.naheSatz.set(r, s); }
+		return s.has(nr(i, j));
+	}
+	// Spielfeldgrenze (Ole 14.12.2026: Gebiet wächst um Dardesheim/Badersleben, kein Kreis mehr): erlaubt ist, was höchstens RAND_M neben einer Kachel liegt.
+	imFeld(x, z) {
+		if (!this.index) return true; // Daten noch nicht da
+		const K = this.K, i = Math.floor(x / K), j = Math.floor(z / K);
+		if (!this.nahe(i, j, 2)) return false;
+		if (this.gibtEs(i, j)) return true;
+		for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (this.gibtEs(i + a, j + b) && Math.hypot(Math.max((i + a) * K - x, 0, x - (i + a + 1) * K), Math.max((j + b) * K - z, 0, z - (j + b + 1) * K)) <= RAND_M) return true;
+		return false;
+	}
+	// null, wenn (x, z) im Feld liegt; sonst der nächste erlaubte Punkt (RAND_M − 2 m neben der nächsten Kachel)
+	grenzPunkt(x, z) {
+		if (!this.index) return null;
+		if (this.imFeld(x, z)) return null;
+		const K = this.K, i = Math.floor(x / K), j = Math.floor(z / K);
+		let best = null, bd = Infinity;
+		for (let r = 1; r <= 60; r++) {
+			for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) {
+				if (Math.max(Math.abs(a), Math.abs(b)) !== r || !this.gibtEs(i + a, j + b)) continue;
+				const px = Math.min(Math.max(x, (i + a) * K), (i + a + 1) * K), pz = Math.min(Math.max(z, (j + b) * K), (j + b + 1) * K), d = Math.hypot(x - px, z - pz);
+				if (d < bd) { bd = d; best = [px, pz]; }
+			}
+			if (best && r * K > bd + K) break;
+		}
+		if (!best) return { x: 0, z: 0 };
+		const f = Math.max(0, bd - (RAND_M - 2)) / (bd || 1);
+		return { x: x + (best[0] - x) * f, z: z + (best[1] - z) * f };
+	}
 	// Land zwischen und neben den Kacheln (Äcker abseits der Orte und Straßen): ein grobes Gelände aus dem 50-m-Raster,
 	// ohne Luftbild. Nur die Felder, die in keiner Kachel liegen – dort schließt es an den Kachelrand an.
 	baueFernland() {
@@ -327,7 +380,8 @@ export class Welt {
 			return n;
 		};
 		for (let b = 0; b < g.nz - 1; b++) for (let a = 0; a < g.nx - 1; a++) {
-			if (this.gibtEs(Math.floor((g.x0 + (a + 0.5) * s) / K), Math.floor((g.z0 + (b + 0.5) * s) / K))) continue;
+			const ci = Math.floor((g.x0 + (a + 0.5) * s) / K), cj = Math.floor((g.z0 + (b + 0.5) * s) / K);
+			if (this.gibtEs(ci, cj) || !this.nahe(ci, cj, 2)) continue; // Land weit weg von jeder Kachel (Ecken des großen Rechtecks) bleibt weg
 			const o = ecke(a, b), p = ecke(a + 1, b), q = ecke(a, b + 1), r = ecke(a + 1, b + 1);
 			idx.push(o, q, p, p, q, r);
 		}
@@ -421,7 +475,7 @@ export class Welt {
 	// Bodenbild einer Kachel laden → Promise auf die fertige Oberfläche (oder null). Wo der Browser es kann, wird das Bild
 	// abseits des Hauptablaufs entpackt (createImageBitmap); sonst wie bisher über ein <img>.
 	ladeBodenbild(i, j) {
-		const url = `daten/stadt/b_${i}_${j}${this.fein ? '' : '_k'}.jpg`;
+		const url = `daten/stadt/b_${i}_${j}${this.fein ? '' : '_k'}.${this.bildEndung || 'jpg'}`;
 		const fertig = bild => { bild.colorSpace = THREE.SRGBColorSpace; bild.anisotropy = this.renderer.capabilities.getMaxAnisotropy(); return bild; };
 		if (!this.bitmapOk) this.bitmapOk = pruefeBitmap();
 		return this.bitmapOk.then(ok => new Promise(ja => {
@@ -437,9 +491,9 @@ export class Welt {
 		this.kacheln.set(t.nr, t); this.unterwegs++;
 		t.bild = this.ladeBodenbild(i, j); // das Luftbild lädt gleichzeitig mit den Daten: beim Bauen ist es meist schon da (kein grüner Platzhalter)
 		try {
-			const antwort = await fetch(`daten/stadt/k_${i}_${j}.json`);
+			const antwort = await fetch(`daten/stadt/k_${i}_${j}.json${this.gz ? '.gz' : ''}`);
 			if (!antwort.ok) throw new Error('Kachel fehlt');
-			const d = await antwort.json();
+			const d = this.gz ? await jsonAusGz(antwort) : await antwort.json();
 			// Höhen: erster Wert, danach nur die Unterschiede zum Vorgänger (spart Platz beim Laden)
 			const roh = d.hd || d.h, h = new Int32Array(roh.length); // 32 Bit: Harzberge liegen über 327 m über Osterwieck (16 Bit lief dort über)
 			if (d.hd) { let v = 0; for (let n = 0; n < roh.length; n++) { v += roh[n]; h[n] = v; } } else h.set(roh);
@@ -480,6 +534,7 @@ export class Welt {
 				const px = this.geladen ? this.camera.position.x : 0, pz = this.geladen ? this.camera.position.z : 0;
 				this.details?.bereinige(t, d); // durch Details ersetzte Häuser (Fermenter) ausblenden
 				this.sonder?.bereinige(t, d); // ersetzte Häuser ausblenden, Flächen der Sonderbauten freiräumen
+				this.sonder2?.bereinige(t, d);
 				this.baueBoden(t, this.bodenStufe(t, px, pz));
 				this.felder?.baue(t); // Bewuchs der Felder in Schichten über dem Luftbild (welt_felder.js)
 				break;
@@ -491,7 +546,9 @@ export class Welt {
 				this.baueLaternen(t);
 				this.parkautos?.baueKachel(t, d.autos);
 				this.sonder?.baueKachel(t);
+				this.sonder2?.baueKachel(t);
 				this.details?.baueKachel(t);
+				this.windpark?.baueKachel(t);
 				this.baueSitze(t, d.sitze); // nach Häusern, Autos und Sonderbauten: was dort im Weg stünde, entfällt
 				this.scene.add(t.gruppe);
 				t.daten = null; t.unfertig = false; this.bau = null;

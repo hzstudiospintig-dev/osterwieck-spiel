@@ -151,7 +151,7 @@ export class Unterwelt {
 	// Nur in der Nähe der Anlage gilt die Unterwelt. Fix 14.12.: Gelände westlich der Stadt liegt unter Welthöhe −1,5 / −12 m;
 	// dort hielt die Sichtprüfung jeden Punkt für Fels (Kamera klebte am Kopf) und blockiert() sperrte alles.
 	nah(x, z) { return Math.hypot(x - this.H.x, z - this.H.z) < 400; }
-	unterTage(p) { return p.y < -4 && this.nah(p.x, p.z) && (this.inHalle(p) || this.inSchacht(p) || this.inTunnel(p)); }
+	unterTage(p) { return p.y < -4 && this.nah(p.x, p.z) && (this.inHalle(p) || this.inSchacht(p) || this.inTunnel(p) || !!this.T.luke?.imSchacht(p)); } // 14.12.: auch der Schacht zur Bodenluke
 	// Wasser unter Tage, auf dem das Boot fährt: Schacht (unten), Tunnel, Hafenbecken der Halle
 	wasserUnten(x, z, rand = 0) {
 		if (this.imBecken(x, z, rand)) return true;
@@ -190,10 +190,14 @@ export class Unterwelt {
 		if (best === null) return null;
 		return { y: HALLE_Y + best, b: 1 };
 	}
-	blockiert(x, z, r) {
-		const ich = this.T.api.ich;
-		if (ich.pos.y > -12 || !this.nah(ich.pos.x, ich.pos.z)) return undefined;
-		const nass = this.imWasser(ich.pos); // wer schon im Wasser ist, darf sich darin bewegen (und wird herausgeholt)
+	// y (14.12.): Höhe dessen, der fragt (Hubschrauber im Hangar, auch die abgestellten); ohne y zählt wie bisher die eigene Figur
+	blockiert(x, z, r, y) {
+		const ich = this.T.api.ich, eigen = y === undefined, py = eigen ? ich.pos.y : y;
+		if (py > -12 || !(eigen ? this.nah(ich.pos.x, ich.pos.z) : this.nah(x, z))) return undefined;
+		const nass = eigen && this.imWasser(ich.pos);
+		// Nachbesserung 14.12.: geholte Welt-Fahrzeuge (V-Menü) dürfen nicht ins Labor, in die Spielhalle, die Ball-Arena und auf die Kartbahn
+		// (dieselben Fahrverbot-Zonen wie beim Fuhrpark, dazu Arena und Kartbahn-Halle); r ≥ 1 ohne eigenen Modus = Probe für einen Stellplatz
+		if (eigen && (ich.imAuto >= 0 || (r >= 1 && !this.T.modus))) { const [vx, vz] = this.lokal(x, z); if (this.autoVerbot(vx, vz, r)) return WAND; } // wer schon im Wasser ist, darf sich darin bewegen (und wird herausgeholt)
 		if (this.imTunnelRaum(x, z)) { // Tunnel: Wände, Stirnwand an der Schleuse, Kanalkante
 			const [tx, tz] = this.tunnelLokal(x, z), ax = Math.abs(tx);
 			if (ax > TUNNEL_B - r) return WAND;
@@ -207,7 +211,7 @@ export class Unterwelt {
 			if (!nass && Math.abs(lz) < TUNNEL_KANAL + r * 0.6) return WAND;
 			if (lx <= -60) return null;
 		} else if (!this.halle.imRaum(lx, lz, -(r + 0.4))) return this.halle.imRaum(lx, lz, 2) ? WAND : (this.inSchacht(ich.pos) || this.inTunnel(ich.pos) ? null : WAND);
-		const fy = ich.pos.y - HALLE_Y;
+		const fy = py - HALLE_Y;
 		for (const k of this.kollision) {
 			if (lx < k[0] - r || lx > k[2] + r || lz < k[1] - r || lz > k[3] + r) continue;
 			const unter = k[5] ?? 0;
@@ -215,6 +219,10 @@ export class Unterwelt {
 			if (unter < fy + 1.7 && k[4] > fy + 0.36) return WAND;
 		}
 		return null;
+	}
+	autoVerbot(lx, lz, r = 0) {
+		const zonen = this.verbot || (this.verbot = [...this.halle.fahrverbot, [-16, -57.5, 30, -34], [-60, 54.5, 60, 140]]); // + Ball-Arena samt Tor, Kartbahn-Halle samt Tor
+		return zonen.some(f => lx > f[0] - r && lx < f[2] + r && lz > f[1] - r && lz < f[3] + r);
 	}
 	sicht(x, y, z) {
 		if (y > -1.5 || !this.nah(x, z)) return undefined;
@@ -365,7 +373,8 @@ export class Unterwelt {
 		} else this.nass = 0;
 		if (!this.getarnt && this.geladen(T.d.durchlass.x, T.d.durchlass.z)) { this.getarnt = true; this.tarne(T.d.durchlass); }
 		const unten = this.unterTage(kam) || (T.modus?.art === 'boot' && T.modus.von.fahrt?.phase === 'schacht');
-		this.gruppe.visible = unten || kam.y < -3;
+		const vonOben = !unten && !!T.luke?.zeigtHalle(kam); // 14.12.: Blick von oben durch die offene Bodenluke in den Hangar
+		this.gruppe.visible = unten || kam.y < -3 || vonOben;
 		// Oberflächen-Gruppen unter Tage ausblenden (spart Zeichnen)
 		for (const g of [T.natur.gruppe, T.wald.gruppe, T.sitzecke.gruppe]) g.visible = !unten;
 		// Durchlass-Gitter
@@ -376,6 +385,7 @@ export class Unterwelt {
 		for (const b of T.boote) if (b.fahrt && T.modus?.von === b && T.modus.sitz === 0) this.fahre(b, dt);
 		if (this.gruppe.visible) {
 			{ const [kx, kz] = this.lokal(kam.x, kam.z); this.halle.update?.(t, dt, kx, kz, T.api.welt.letzteStufe?.name === 'ultra'); } // nur nahe Bereiche zeichnen, Extras auf Ultra
+			if (vonOben) for (const b of this.halle.bereiche) if (b.name !== 'hangar') b.g.visible = false; // von oben sieht man nur den Hangar
 			this.schacht.update?.(t, dt);
 			if (!boot.fahrt && !(boot.fremd)) this.schacht.setzeTiefe(boot.ort === 'halle' ? 1 : 0);
 			if (this.inHalle(kam)) for (const l of this.hallenLichter) T.licht.push(l);

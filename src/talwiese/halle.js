@@ -9,10 +9,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { KARTHALLE, STRECKE, HALB } from './kartbahn.js';
+import { baueAusbau } from './ausbau.js'; // 14.12.2026: Hangar, Labor, Spielhalle Nord, Ball-Arena, Schleuse B
 
 const PI = Math.PI, C = new THREE.Color();
 // Lichtfarben: fast nur Weiß (warm bis neutral); die alten Namen bleiben, damit die Bauteile sie weiter benutzen können
-const NEON = { cyan: 0xfff4e4, magenta: 0xf4f2ee, orange: 0xffd9b0, gruen: 0xeef4ea, violett: 0xf2f0f6, weiss: 0xffffff, rot: 0xff3020, blau: 0xe6ecf6, gelb: 0xffeccc, warm: 0xffcf9a };
+export const NEON = { cyan: 0xfff4e4, magenta: 0xf4f2ee, orange: 0xffd9b0, gruen: 0xeef4ea, violett: 0xf2f0f6, weiss: 0xffffff, rot: 0xff3020, blau: 0xe6ecf6, gelb: 0xffeccc, warm: 0xffcf9a };
 // Farbe als [r, g, b] (linear), k verstärkt; L = Leuchtfarbe (über 1 = strahlt)
 export function rgb(hex, k = 1) { C.set(hex); return [C.r * k, C.g * k, C.b * k]; }
 export const L = (hex, k = 2.6) => rgb(hex, k * 0.8);
@@ -149,18 +150,18 @@ function bildSchirme() {
 	}
 	return textur(c);
 }
-const schirmFeld = k => ({ u0: (k % 2) * 0.5 + 0.004, u1: (k % 2) * 0.5 + 0.496, v1: 1 - (k >> 1) * 0.5 - 0.004, v0: 0.5 - (k >> 1) * 0.5 + 0.004, verh: 1 });
+export const schirmFeld = k => ({ u0: (k % 2) * 0.5 + 0.004, u1: (k % 2) * 0.5 + 0.496, v1: 1 - (k >> 1) * 0.5 - 0.004, v0: 0.5 - (k >> 1) * 0.5 + 0.004, verh: 1 });
 // Schrift-Atlas: jedes Wort einmal malen, als Tafel beliebig oft verwenden
-function schriftAtlas() {
-	const [c, g] = leinwand(2048, 2048); let x = 4, y = 4, zh = 0;
+function schriftAtlas(HOCH = 2048) { // HOCH: Höhe des Bildes (der zweite Atlas für den Ausbau ist nur 1024 hoch)
+	const [c, g] = leinwand(2048, HOCH); let x = 4, y = 4, zh = 0;
 	return {
 		tex: textur(c),
 		feld(text, px = 64) {
 			g.font = `bold ${px}px Arial, Helvetica, sans-serif`; const b = Math.ceil(g.measureText(text).width) + 16, h = Math.ceil(px * 1.25);
 			if (x + b > 2044) { x = 4; y += zh + 4; zh = 0; }
-			if (y + h > 2044) console.warn('Halle: Schrift-Atlas voll bei „' + text + '“');
+			if (y + h > HOCH - 4) console.warn('Halle: Schrift-Atlas voll bei „' + text + '“');
 			g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.fillText(text, x + 8, y + h / 2 + px * 0.05);
-			const f = { u0: x / 2048, u1: (x + b) / 2048, v0: 1 - (y + h) / 2048, v1: 1 - y / 2048, verh: b / h };
+			const f = { u0: x / 2048, u1: (x + b) / 2048, v0: 1 - (y + h) / HOCH, v1: 1 - y / HOCH, verh: b / h };
 			x += b + 4; zh = Math.max(zh, h); return f;
 		}
 	};
@@ -195,10 +196,10 @@ function bildSchein() {
 }
 
 function baueStoffe() {
-	const S = THREE.MeshStandardMaterial, B = THREE.MeshBasicMaterial, atlas = schriftAtlas();
+	const S = THREE.MeshStandardMaterial, B = THREE.MeshBasicMaterial, atlas = schriftAtlas(), atlas2 = schriftAtlas(2048); // atlas2: Schrift der Ausbau-Bereiche (14.12.)
 	const versatz = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
 	return {
-		atlas,
+		atlas, atlas2,
 		matt: new S({ vertexColors: true, roughness: 0.85, metalness: 0.02 }),
 		metall: new S({ vertexColors: true, roughness: 0.34, metalness: 0.3 }),
 		pb: new S({ vertexColors: true, roughness: 0.6, metalness: 0.0 }),
@@ -212,6 +213,7 @@ function baueStoffe() {
 		warn: new S({ vertexColors: true, map: bildWarn(), roughness: 0.7, side: THREE.DoubleSide, ...versatz }),
 		lauf: new B({ vertexColors: true, map: bildLauf(), side: THREE.DoubleSide, ...versatz }),
 		schild: new B({ vertexColors: true, map: atlas.tex, transparent: true, depthWrite: false, side: THREE.DoubleSide, ...versatz }),
+		schild2: new B({ vertexColors: true, map: atlas2.tex, transparent: true, depthWrite: false, side: THREE.DoubleSide, ...versatz }),
 		schein: new B({ vertexColors: true, map: bildSchein(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
 		bild: new B({ vertexColors: true, map: bildSchirme(), side: THREE.DoubleSide }),
 		netz: new B({ vertexColors: true, map: bildNetz(), transparent: true, depthWrite: false, side: THREE.DoubleSide }),
@@ -221,8 +223,8 @@ function baueStoffe() {
 }
 
 // Blickrichtungen für Tafeln: [rechts, hoch]
-const AM_BODEN = [[1, 0, 0], [0, 0, -1]], AM_BODEN_N = [[-1, 0, 0], [0, 0, 1]], AM_BODEN_X = [[0, 0, 1], [1, 0, 0]], NACH_Z = [[1, 0, 0], [0, 1, 0]], NACH_MZ = [[-1, 0, 0], [0, 1, 0]], NACH_X = [[0, 0, -1], [0, 1, 0]], NACH_MX = [[0, 0, 1], [0, 1, 0]];
-const GLAS = rgb(0xd5dadf), DUNKEL = 0x121315, STAHL = 0x2c2e31;
+export const AM_BODEN = [[1, 0, 0], [0, 0, -1]], AM_BODEN_N = [[-1, 0, 0], [0, 0, 1]], AM_BODEN_X = [[0, 0, 1], [1, 0, 0]], NACH_Z = [[1, 0, 0], [0, 1, 0]], NACH_MZ = [[-1, 0, 0], [0, 1, 0]], NACH_X = [[0, 0, -1], [0, 1, 0]], NACH_MX = [[0, 0, 1], [0, 1, 0]];
+export const GLAS = rgb(0xd5dadf), DUNKEL = 0x121315, STAHL = 0x2c2e31;
 
 // ---------- Kanal / Dock ----------
 function dock(H) {
@@ -315,7 +317,7 @@ function aufzug(H) {
 }
 
 // Ledersessel (Sitzrichtung lokal +z)
-function sessel(s, x, y, z, ry, leder = 0x3a3534) {
+export function sessel(s, x, y, z, ry, leder = 0x3a3534) {
 	s.versetzt(x, y, z, ry, () => {
 		s.box('matt', leder, 0, 0.48, 0, 0.6, 0.13, 0.58); s.box('matt', leder, 0, 0.95, -0.28, 0.58, 0.82, 0.12, -0.13); s.box('matt', leder, 0, 1.42, -0.34, 0.36, 0.2, 0.1, -0.13);
 		for (const d of [-1, 1]) { s.box('metall', 0x8d949d, d * 0.33, 0.68, 0.02, 0.06, 0.05, 0.46); s.box('metall', 0x8d949d, d * 0.33, 0.58, -0.12, 0.05, 0.2, 0.05); }
@@ -323,7 +325,7 @@ function sessel(s, x, y, z, ry, leder = 0x3a3534) {
 	});
 }
 // Topfpflanze
-function pflanze(s, x, y, z, h = 1.6) {
+export function pflanze(s, x, y, z, h = 1.6) {
 	s.zyl('matt', 0x1b1c1f, x, y + 0.28, z, 0.3, 0.22, 0.56, 12); s.zyl('matt', 0x2b1d14, x, y + 0.56, z, 0.27, 0.27, 0.02, 12);
 	s.zyl('matt', 0x3b2a1c, x, y + 0.56 + h * 0.25, z, 0.03, 0.05, h * 0.5, 6);
 	for (let i = 0; i < 9; i++) { const a = i * 2.4, n = 0.5 + (i % 3) * 0.22, r = 0.28 + (i % 3) * 0.1;
@@ -609,12 +611,12 @@ function arena(H) {
 }
 
 // ---------- Fahrzeuge (lokal: x = vorn, y = oben, Aufstandsfläche y = 0) ----------
-function rad(v, x, y, z, r, b, felge = 0x3a3f46, glut = 0) {
+export function rad(v, x, y, z, r, b, felge = 0x3a3f46, glut = 0) {
 	v.zyl('matt', 0x09090a, x, y, z, r, r, b, 20, PI / 2); v.zyl('metall', felge, x, y, z, r * 0.56, r * 0.56, b + 0.03, 12, PI / 2); v.zyl('matt', 0x09090a, x, y, z, r * 0.2, r * 0.2, b + 0.06, 8, PI / 2);
 	if (glut) v.torus('leucht', L(glut, 2), x, y, z + Math.sign(z) * (b / 2 + 0.02), r * 0.6, 0.015, 0, 0, 0, 20, 4);
 }
 // 1) Sechsrädriger Panzer-Geländewagen in Mattschwarz mit Lichtbalken
-function fzKoloss(v) {
+export function fzKoloss(v) {
 	const K = 0x1f2227, K2 = 0x363a41;
 	for (const sz of [-1, 1]) {
 		for (const x of [-2.05, -0.55, 2.0]) { rad(v, x, 0.62, sz * 1.22, 0.62, 0.5, 0x2c3036, NEON.orange); v.box('matt', K2, x, 1.34, sz * 1.22, 1.5, 0.08, 0.6); for (const d of [-1, 1]) v.box('matt', K2, x + d * 0.84, 1.2, sz * 1.22, 0.36, 0.08, 0.6, 0, 0, -d * 0.9); }
@@ -732,14 +734,14 @@ function videowand(H) {
 }
 
 // ---------- Bausteine für alle Räume ----------
-const FUGE = L(0xfff3e2, 1.6), VOUTE = L(0xfff6ea, 2.1), SCHWARZ = 0x0c0c0d, STAHL_D = 0x1a1b1d;
+export const FUGE = L(0xfff3e2, 1.6), VOUTE = L(0xfff6ea, 2.1), SCHWARZ = 0x0c0c0d, STAHL_D = 0x1a1b1d;
 // Raum: Boden, Decke, vier Wände mit Öffnungen und Lichtfuge am Wandfuß. opt.oeffnungen = { n, s, o, w } mit je [[von, bis, Höhe]]
 // (n = Wand bei z1, s = bei z0, o = bei x1, w = bei x0). Trägt das Rechteck als begehbaren Raum ein.
-function raum(H, x0, z0, x1, z1, h, opt = {}) {
+export function raum(H, x0, z0, x1, z1, h, opt = {}) {
 	const { s } = H, W = opt.wand ?? 0xd6d8da, oe = opt.oeffnungen || {}, st = opt.wandStoff || 'wand', m = opt.m || 8;
 	H.raeume.push([x0, z0, x1, z1, h]);
 	if (!opt.ohneBoden) s.flach(opt.bodenStoff || 'boden', opt.boden ?? 0xffffff, 0, x0, z0, x1, z1, 1, opt.bodenM || 8);
-	s.flach('matt', opt.decke ?? 0x121314, h, x0, z0, x1, z1, -1);
+	if (!opt.ohneDecke) s.flach('matt', opt.decke ?? 0x121314, h, x0, z0, x1, z1, -1); // ohneDecke: Hangar (Schacht zur Luke, ausbau.js)
 	const seite = (fest, a0, a1, n, entlangX, liste = []) => {
 		const stueck = (a, b, y0, y1) => { if (b - a < 0.01 || y1 - y0 < 0.01) return; if (entlangX) s.wandZ(st, W, fest, a, b, y0, y1, n, m); else s.wandX(st, W, fest, a, b, y0, y1, n, m); };
 		const linie = (a, b, y0, y1, f) => { if (b - a < 0.01) return; const v = fest + n * 0.03; if (entlangX) s.wandZ('leucht', f, v, a, b, y0, y1, n); else s.wandX('leucht', f, v, a, b, y0, y1, n); };
@@ -752,7 +754,7 @@ function raum(H, x0, z0, x1, z1, h, opt = {}) {
 }
 // Durchgang in einer Wand: Rahmen aus schwarzem Stahl mit Lichtfuge. achse 'z': Wand bei z = fest, Öffnung x a…b (sonst x und z getauscht).
 // Trägt ein Rechteck ein, das beide Räume überlappt (sonst bliebe man an der Schwelle hängen).
-function tor(H, achse, fest, a, b, hh, ueber = 2.6) {
+export function tor(H, achse, fest, a, b, hh, ueber = 2.6) {
 	const { s } = H, mi = (a + b) / 2, l = b - a;
 	if (achse === 'z') {
 		H.raeume.push([a, fest - ueber, b, fest + ueber, hh]);
@@ -765,17 +767,17 @@ function tor(H, achse, fest, a, b, hh, ueber = 2.6) {
 	}
 }
 // Lichtschleier auf einer Wand (täuscht indirektes Licht vor): hell bei yHell, läuft bis yDunkel aus
-function wasch(H, achse, fest, a, b, yHell, yDunkel, n, k = 0.4) {
+export function wasch(H, achse, fest, a, b, yHell, yDunkel, n, k = 0.4) {
 	const f = [k, k * 0.95, k * 0.86], uv = [[0, 0], [1, 0], [1, 1], [0, 1]];
 	if (achse === 'z') H.s.quad('schein', f, [a, yHell, fest], [b, yHell, fest], [b, yDunkel, fest], [a, yDunkel, fest], uv);
 	else H.s.quad('schein', f, [fest, yHell, a], [fest, yHell, b], [fest, yDunkel, b], [fest, yDunkel, a], uv);
 }
 // Lichtschleier auf dem Boden: hell an der Kante a→b, läuft über „tiefe“ (Vektor x, z) aus
-function schimmer(H, a, b, tiefe, y = 0.035, k = 0.35) {
+export function schimmer(H, a, b, tiefe, y = 0.035, k = 0.35) {
 	H.s.quad('schein', [k, k * 0.95, k * 0.86], [a[0], y, a[1]], [b[0], y, b[1]], [b[0] + tiefe[0], y, b[1] + tiefe[1]], [a[0] + tiefe[0], y, a[1] + tiefe[1]], [[0, 0], [1, 0], [1, 1], [0, 1]]);
 }
 // Holzpaneel aus senkrechten Lamellen vor einer Wand, schwarze Kante, Lichtfuge darüber
-function paneel(H, achse, fest, a, b, y0, y1, n, licht = true) {
+export function paneel(H, achse, fest, a, b, y0, y1, n, licht = true) {
 	const { s } = H, v = fest + n * 0.07, mi = (a + b) / 2, l = b - a;
 	if (achse === 'z') { s.wandZ('holz', 0xffffff, v, a, b, y0, y1, n, 4); s.box('matt', SCHWARZ, mi, y1 + 0.05, fest + n * 0.06, l, 0.1, 0.14); s.box('matt', SCHWARZ, mi, y0 - 0.04, fest + n * 0.06, l, 0.08, 0.14); }
 	else { s.wandX('holz', 0xffffff, v, a, b, y0, y1, n, 4); s.box('matt', SCHWARZ, fest + n * 0.06, y1 + 0.05, mi, 0.14, 0.1, l); s.box('matt', SCHWARZ, fest + n * 0.06, y0 - 0.04, mi, 0.14, 0.08, l); }
@@ -784,14 +786,14 @@ function paneel(H, achse, fest, a, b, y0, y1, n, licht = true) {
 	wasch(H, achse, fest + n * 0.03, a, b, y1 + 0.17, y1 + 3, n, 0.36); wasch(H, achse, fest + n * 0.09, a, b, y1, y1 - 2.2, n, 0.16);
 }
 // Sims mit Lichtlinie darunter und Lichtschleier nach oben und unten (Voute)
-function sims(H, achse, fest, a, b, y, n) {
+export function sims(H, achse, fest, a, b, y, n) {
 	const { s } = H, mi = (a + b) / 2, l = b - a;
 	if (achse === 'z') { s.box('matt', SCHWARZ, mi, y + 0.08, fest + n * 0.14, l, 0.16, 0.28); s.wandZ('leucht', VOUTE, fest + n * 0.03, a, b, y - 0.08, y, n); s.box('leucht', VOUTE, mi, y + 0.165, fest + n * 0.1, l, 0.01, 0.08); }
 	else { s.box('matt', SCHWARZ, fest + n * 0.14, y + 0.08, mi, 0.28, 0.16, l); s.wandX('leucht', VOUTE, fest + n * 0.03, a, b, y - 0.08, y, n); s.box('leucht', VOUTE, fest + n * 0.1, y + 0.165, mi, 0.08, 0.01, l); }
 	wasch(H, achse, fest + n * 0.04, a, b, y - 0.08, y - 3.4, n, 0.34); wasch(H, achse, fest + n * 0.04, a, b, y + 0.17, y + 4.5, n, 0.4);
 }
 // Schrift auf dem Boden, lesbar aus Richtung „blick“ ('n' = man schaut nach +z, 's' = nach −z, 'o' = nach +x, 'w' = nach −x)
-function bodenschrift(H, text, x, z, hoehe, blick = 'n', farbe = 0xd9d8d2) {
+export function bodenschrift(H, text, x, z, hoehe, blick = 'n', farbe = 0xd9d8d2) {
 	const r = { n: [[-1, 0, 0], [0, 0, 1]], s: [[1, 0, 0], [0, 0, -1]], o: [[0, 0, 1], [1, 0, 0]], w: [[0, 0, -1], [-1, 0, 0]] }[blick];
 	H.s.tafel('schild', H.atlas.feld(text, 96), typeof farbe === 'number' ? rgb(farbe) : farbe, [x, 0.022, z], ...r, hoehe);
 }
@@ -799,7 +801,7 @@ function bodenschrift(H, text, x, z, hoehe, blick = 'n', farbe = 0xd9d8d2) {
 // ---------- Zentrale: Hülle der Haupthalle (x −60…60, z −32…32, Decke 16) ----------
 function zentrale(H) {
 	const { s, sperre, atlas } = H;
-	raum(H, -60, -32, 60, 32, 16, { ohneBoden: true, ohneVoute: true, oeffnungen: { n: [[-56, -40, 5.2]], s: [[-56, -40, 5.2]], w: [[-6, 6, 5]] } }); // 12.12. abends: Portal 12 m breit (Kanal + zwei Fahrwege des Tunnels)
+	raum(H, -60, -32, 60, 32, 16, { ohneBoden: true, ohneVoute: true, oeffnungen: { n: [[-56, -40, 5.2], [11.2, 13.8, 3.2]], s: [[-56, -40, 5.2]], w: [[-6, 6, 5]] } }); // 12.12. abends: Portal 12 m breit (Kanal + zwei Fahrwege des Tunnels) · 14.12.: Tür zur Spielhalle Nord (ausbau.js)
 	s.flach('boden', 0xffffff, 0, -60, -32, -34, -5); s.flach('boden', 0xffffff, 0, -60, 5, -34, 32); s.flach('boden', 0xffffff, 0, -34, -32, 60, 32);
 	tor(H, 'z', 32, -56, -40, 5.2); tor(H, 'z', -32, -56, -40, 5.2);
 	sperre(-60, -2.5, -50, 2.5, 1.2, -3).becken = true; sperre(-50, -5, -33.6, 5, 1.2, -3).becken = true; // Hafenbecken: nicht hineinlaufen (vorne schmal, Stege zum Tunnel)
@@ -808,7 +810,7 @@ function zentrale(H) {
 	s.wandZ('leucht', L(0xffffff, 1.3), 31.95, -60, 60, 14.2, 14.26, -1); s.wandZ('leucht', L(0xffffff, 1.3), -31.95, -60, 60, 14.2, 14.26, 1);
 	// schwarze Wandscheiben mit senkrechter Lichtfuge
 	for (let x = -48; x <= 48; x += 12) for (const sz of [-1, 1]) {
-		if (x === -48 || (sz < 0 && x > -34 && x < 10) || (sz > 0 && x > -36 && x < 12)) continue; // Tore, Galerie, Garage
+		if (x === -48 || (sz < 0 && x > -34 && x < 10) || (sz > 0 && x > -36 && x < 13)) continue; // Tore, Galerie, Garage, Tür Spielhalle Nord
 		s.box('matt', 0x111213, x, 8, sz * 31.72, 1.2, 16, 0.56); s.box('leucht', VOUTE, x, 8.2, sz * 31.42, 0.08, 13.6, 0.04);
 	}
 	for (const z of [-28, -2, 11, 24]) { s.box('matt', 0x111213, 59.72, 8, z, 0.56, 16, 1.2); s.box('leucht', VOUTE, 59.42, z < -20 ? 4.5 : 8.2, z, 0.04, z < -20 ? 6 : 13.6, 0.08); }
@@ -851,7 +853,7 @@ function zentrale(H) {
 }
 
 // ---------- Supersportwagen (lokal: x = vorn, Aufstandsfläche y = 0) ----------
-function fzSuper(v, lack, felge = 0x26282b) {
+export function fzSuper(v, lack, felge = 0x26282b) {
 	const prof = (pts, breite, stoff, farbe, kante = 0.07) => {
 		const f = new THREE.Shape(); pts.forEach(([x, y], i) => i ? f.lineTo(x, y) : f.moveTo(x, y));
 		const g = new THREE.ExtrudeGeometry(f, { depth: breite - kante * 2, bevelEnabled: true, bevelThickness: kante, bevelSize: kante, bevelSegments: 2, steps: 1, curveSegments: 4 });
@@ -878,11 +880,10 @@ function garage(H) {
 	s.flach('leucht', VOUTE, 0.03, -33, 12.36, 9.6, 12.42); schimmer(H, [-33, 12.4], [9.6, 12.4], [0, 2.4], 0.034, 0.16);
 	paneel(H, 'z', 32, -34.5, 11, 0.3, 7, -1);
 	const liste = [[-29.5, v => fzSuper(v, 0x0b0b0c), 'NOCTIS V12', 1.1, 2.5, 1.3], [-22.5, v => fzSuper(v, 0x9a9da1, 0x101112), 'ARGENT GT', 1.1, 2.5, 1.3], [-15.5, fzKoloss, 'KOLOSS 6×6', 1.35, 3.4, 2.8],
-		[-8.5, v => fzSuper(v, 0x3a0d10), 'ROSSO R', 1.1, 2.5, 1.3], [-1.5, v => fzSuper(v, 0xdcdad4, 0x101112), 'BIANCO S', 1.1, 2.5, 1.3], [5.5, fzFalke, 'FALKE VTOL', 2.8, 3.2, 2.2]];
+		[-8.5, v => fzSuper(v, 0x3a0d10), 'ROSSO R', 1.1, 2.5, 1.3], [-1.5, v => fzSuper(v, 0xdcdad4, 0x101112), 'BIANCO S', 1.1, 2.5, 1.3], [5.5, v => fzSuper(v, 0x1d3a2a, 0x8d949d), 'VERDE X', 1.1, 2.5, 1.3]]; // 14.12.: statt des VTOL-Schaustücks (echte Senkrechtstarter stehen im Hangar)
 	for (const [x, bau, name, hb, hl, hoch] of liste) {
 		s.box('metall', 0x070708, x, 0.06, 25, 5.6, 0.12, 9); s.box('leucht', VOUTE, x, 0.025, 25, 5.72, 0.03, 9.12); // Podest mit Lichtkante
-		s.versetzt(x, 0.12, 25.2, PI / 2, () => bau(s), bau === fzFalke ? 0.8 : 1);
-		sperre(x - hb, 25.2 - hl, x + hb, 25.2 + hl, hoch);
+		H.boeden.push({ x0: x - 2.8, z0: 20.5, x1: x + 2.8, z1: 29.5, y0: 0.12, y1: 0.12, achse: 'x' }); // 14.12.: Podest begehbar/befahrbar – die Wagen sind jetzt echte Fahrzeuge (fahrzeuge_unten.js, GARAGE_PLATZ)
 		bodenschrift(H, name, x, 19.4, 0.3, 'n');
 		// Lichtfeld über dem Stellplatz, hängt an feinen Seilen
 		s.box('metall', SCHWARZ, x, 7.9, 25, 4.4, 0.1, 7.4); s.box('leucht', L(0xfff6ea, 2.4), x, 7.84, 25, 3.9, 0.02, 6.9);
@@ -908,12 +909,12 @@ function glasraeume(H) {
 }
 
 // ---------- Gänge, Kino, Tresor ----------
-function gang(H, z0, z1, tuer, ziel) {
+function gang(H, z0, z1, tuer, ziel, west = null) { // west = [von, bis, Höhe]: Tor in der Westwand (14.12.: Hangar, Schleuse B)
 	const { s } = H, n = z0 > 0 ? 1 : -1;
-	raum(H, -56, z0, -40, z1, 6, { wandStoff: 'holz', wand: 0xffffff, m: 4, ohneVoute: true, oeffnungen: { n: [[-56, -40, 5.2]], s: [[-56, -40, 5.2]], o: [[tuer[0], tuer[1], 3.4]] } });
+	raum(H, -56, z0, -40, z1, 6, { wandStoff: 'holz', wand: 0xffffff, m: 4, ohneVoute: true, oeffnungen: { n: [[-56, -40, 5.2]], s: [[-56, -40, 5.2]], o: [[tuer[0], tuer[1], 3.4]], w: west ? [west] : [] } });
 	const zm = (z0 + z1) / 2, l = z1 - z0;
 	s.box('matt', 0x050506, -48, 5.9, zm, 1.6, 0.2, l); s.box('leucht', L(0xfff6ea, 2.3), -48, 5.79, zm, 0.5, 0.02, l - 1); // Lichtschlitz in der Decke
-	for (const x of [-55.6, -40.4]) { s.box('leucht', VOUTE, x, 5.6, zm, 0.06, 0.06, l); wasch(H, 'x', x + (x < -48 ? 0.37 : -0.37), z0, z1, 5.57, 2.6, 1, 0.3); }
+	for (const x of [-55.6, -40.4]) { s.box('leucht', VOUTE, x, 5.6, zm, 0.06, 0.06, l); if (!(west && x < -48)) wasch(H, 'x', x + (x < -48 ? 0.37 : -0.37), z0, z1, 5.57, 2.6, 1, 0.3); }
 	for (const x of [-52.5, -43.5]) s.flach('leucht', L(0xffffff, 1.1), 0.03, x - 0.025, z0 + 0.5, x + 0.025, z1 - 0.5);
 	bodenschrift(H, ziel, -48, zm + n * (l / 2 - 5), 0.55, n > 0 ? 'n' : 's');
 	H.lichter.push([-48, 4.6, zm, 0xfff0dc, 130, 24]);
@@ -995,7 +996,7 @@ function tresor(H) {
 // ---------- Kartbahn-Halle (Norden): Bahn aus kartbahn.js, Fahrerlager an der Südseite ----------
 function karthalle(H) {
 	const { s, sperre, atlas } = H, K = KARTHALLE, S = STRECKE, N = S.N, m = S.mitte, q = S.quer;
-	raum(H, K.x0, K.z0, K.x1, K.z1, K.decke, { oeffnungen: { s: [[-56, -40, 5.2]] } });
+	raum(H, K.x0, K.z0, K.x1, K.z1, K.decke, { oeffnungen: { s: [[-56, -40, 5.2], [15.2, 18.8, 3.2]] } }); // 14.12.: Tür zur Spielhalle Nord
 	tor(H, 'z', K.z0, -56, -40, 5.2);
 	const ab = (k, d, y) => [m[k][0] + q[k][0] * d, y, m[k][1] + q[k][1] * d], oben = [0, 1, 0];
 	for (let i = 0; i < N; i++) {
@@ -1022,7 +1023,7 @@ function karthalle(H) {
 	s.tafel('schild', atlas.feld('START · ZIEL', 96), L(0xffffff, 1.7), [sx - 0.26, 5.1, sz], ...NACH_MX, 0.42);
 	for (let k = 0; k < 5; k++) { s.box('metall', 0x050506, sx - 0.3, 4.35, sz - 1.6 + k * 0.8, 0.12, 0.5, 0.5); s.zyl('blinkC', L(0xff2a20, 2.2), sx - 0.37, 4.35, sz - 1.6 + k * 0.8, 0.16, 0.16, 0.02, 14, 0, 0, PI / 2); }
 	// Fahrerlager: Holzwand, Stellplätze der Karts, Theke der Rennleitung, Reifenregal
-	paneel(H, 'z', K.z0, -38, 58, 0.3, 5, 1);
+	paneel(H, 'z', K.z0, -38, 14.8, 0.3, 5, 1); paneel(H, 'z', K.z0, 19.2, 58, 0.3, 5, 1);
 	s.flach('farbe', 0x0b0b0c, 0.012, -26, 58.4, -6, 66.4);
 	for (let k = 0; k <= 4; k++) s.flach('leucht', L(0xffffff, 1.1), 0.03, -24.015 + k * 4, 59, -23.985 + k * 4, 65.6);
 	bodenschrift(H, 'FAHRERLAGER', -16, 67.2, 0.5, 's'); bodenschrift(H, 'BOXENGASSE', -32, 67.4, 0.4, 's');
@@ -1045,12 +1046,12 @@ function flammenBild() {
 }
 function stunthalle(H) {
 	const { s, sperre, boeden, atlas } = H, X0 = -60, X1 = 50, Z0 = -126, Z1 = -56;
-	raum(H, X0, Z0, X1, Z1, 15, { ohneBoden: true, oeffnungen: { n: [[-56, -40, 5.2]] } });
+	raum(H, X0, Z0, X1, Z1, 15, { ohneBoden: true, oeffnungen: { n: [[-56, -40, 5.2], [2, 12, 4.5]] } }); // 14.12.: Tor zur Ball-Arena
 	tor(H, 'z', Z1, -56, -40, 5.2);
 	// Boden mit Ausschnitt für Grube (x 26…44, z −122…−106) und Ausfahrt-Rampe (x 20…26, z −118…−110)
 	s.flach('boden', 0xffffff, 0, X0, Z0, 20, Z1); s.flach('boden', 0xffffff, 0, 20, Z0, 26, -118); s.flach('boden', 0xffffff, 0, 20, -110, 26, Z1);
 	s.flach('boden', 0xffffff, 0, 26, Z0, 44, -122); s.flach('boden', 0xffffff, 0, 26, -106, 44, Z1); s.flach('boden', 0xffffff, 0, 44, Z0, X1, Z1);
-	paneel(H, 'z', Z1, -38, 48, 0.3, 5, -1);
+	paneel(H, 'z', Z1, -38, 1.5, 0.3, 5, -1); paneel(H, 'z', Z1, 12.5, 48, 0.3, 5, -1);
 	for (let z = -120; z <= -62; z += 14.5) s.box('matt', 0x070708, -5, 14.6, z, 110, 0.8, 0.6);
 	for (let z = -112.75; z <= -62; z += 14.5) for (const x of [-40, -10, 20]) { s.box('metall', SCHWARZ, x, 14.9, z, 16, 0.1, 0.5); s.box('leucht', L(0xfff6ea, 2.4), x, 14.84, z, 15.6, 0.02, 0.3); }
 	bodenschrift(H, 'STUNTHALLE', -48, -62, 0.7, 's');
@@ -1151,7 +1152,7 @@ function stunthalle(H) {
 	H.lichter.push([-10, 9, -70, 0xfff4e6, 280, 46], [4, 9, -92, 0xfff4e6, 280, 46], [35, 9, -108, 0xfff4e6, 260, 44], [-44, 9, -104, 0xfff4e6, 260, 44], [-46, 5, -62, 0xfff0dc, 160, 30], [42, 3, -63, 0xcfe0ff, 150, 26]);
 }
 // Rampenkeil aus Holz mit schwarzen Wangen: Grundfläche x0…x1, z0…z1, steigt entlang der Achse auf h (richtung +1 = zum größeren Wert hin)
-function keil(H, x0, z0, x1, z1, h, achse, richtung) {
+export function keil(H, x0, z0, x1, z1, h, achse, richtung) {
 	const { s, sperre } = H, F = rgb(0x070708);
 	if (achse === 'x') {
 		const xa = richtung > 0 ? x0 : x1, xb = richtung > 0 ? x1 : x0; // xa = Fuß, xb = Kante
@@ -1189,10 +1190,10 @@ function ultraExtras(H) {
 export function baueHalle() {
 	saat = 7;
 	const gruppe = new THREE.Group(); gruppe.name = 'halle';
-	const stoffe = baueStoffe(), kollision = [], boeden = [], lichter = [], raeume = [], gruben = [], anim0 = [], bereiche = [];
+	const stoffe = baueStoffe(), kollision = [], boeden = [], lichter = [], raeume = [], gruben = [], anim0 = [], bereiche = [], fahrverbot = [];
 	// Sperrfläche [x0, z0, x1, z1, oben] bzw. mit Unterkante als 6. Wert [x0, z0, x1, z1, oben, unten] (Möbel auf der Galerie, Grubenränder)
 	const sperre = (x0, z0, x1, z1, oben, unten) => { const e = [Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1), oben]; if (unten !== undefined) e.push(unten); kollision.push(e); return e; };
-	const H = { gruppe, stoffe, s: null, pb: new Sammler(), sperre, boeden, lichter, raeume, gruben, anim: anim0, anim0, atlas: stoffe.atlas };
+	const H = { gruppe, stoffe, s: null, pb: new Sammler(), sperre, boeden, lichter, raeume, gruben, anim: anim0, anim0, atlas: stoffe.atlas, atlas2: stoffe.atlas2, fahrverbot };
 	// Bereiche: je eine Gruppe mit eigenen Gittern; gezeichnet wird nur, was nah genug an der Kamera liegt (weit = Abstand zum Rahmen in m)
 	const bereich = (name, rahmen, weit, bau) => {
 		const g = new THREE.Group(); g.name = 'halle_' + name; gruppe.add(g);
@@ -1204,12 +1205,13 @@ export function baueHalle() {
 		zentrale(H); dock(H); aufzug(H); galerie(H); glasraeume(H); unterGalerie(H); hologramm(H); schiessstand(H); arena(H); garage(H); decke(H); hzZeichen(H); videowand(H);
 		pbNetz = H.pb.baue(H.gruppe, stoffe).pb; pbNetz.name = 'halle_paintball';
 	});
-	bereich('nord', [-56, 32, -14, 56], 170, () => { gang(H, 32, 56, [43, 47], 'KARTBAHN'); kino(H); });
+	bereich('nord', [-56, 32, -14, 56], 170, () => { gang(H, 32, 56, [43, 47], 'KARTBAHN', [38, 50, 5.2]); kino(H); });
 	bereich('kart', [KARTHALLE.x0, KARTHALLE.z0, KARTHALLE.x1, KARTHALLE.z1], 170, () => karthalle(H));
-	bereich('sued', [-56, -56, -18, -32], 170, () => { gang(H, -56, -32, [-47, -43], 'STUNTHALLE'); tresor(H); });
+	bereich('sued', [-56, -56, -18, -32], 170, () => { gang(H, -56, -32, [-47, -43], 'STUNTHALLE', [-50, -42, 4.5]); tresor(H); });
 	bereich('stunt', [-60, -126, 50, -56], 170, () => stunthalle(H));
+	const ausbau = baueAusbau(H, bereich); // 14.12.2026: neue Bereiche (ausbau.js)
 	const ultra = ultraExtras(H); gruppe.add(ultra);
-	for (const b of bereiche) for (const k of ['schild', 'glas', 'netz', 'schein']) if (b.netze[k]) b.netze[k].renderOrder = { schild: 2, glas: 3, netz: 4, schein: 1 }[k];
+	for (const b of bereiche) for (const k of ['schild', 'schild2', 'glas', 'netz', 'schein']) if (b.netze[k]) b.netze[k].renderOrder = { schild: 2, schild2: 2, glas: 3, netz: 4, schein: 1 }[k];
 	// Blinken
 	anim0.push(t => { stoffe.blinkA.color.setScalar(Math.sin(t * 6.3) > 0 ? 1 : 0.08); stoffe.blinkB.color.setScalar(0.35 + 0.65 * Math.abs(Math.sin(t * 2.1 + Math.sin(t * 13) * 0.6))); stoffe.blinkC.color.setScalar((t * 1.7) % 1 < 0.35 ? 1 : 0.12); });
 	gruppe.traverse(o => { if (o.isMesh || o.isLine || o.isPoints) { o.castShadow = false; o.receiveShadow = false; } });
@@ -1237,7 +1239,7 @@ export function baueHalle() {
 		return false;
 	};
 	return {
-		gruppe, kollision, boeden, lichter, raeume, gruben, bereiche,
+		gruppe, kollision, boeden, lichter, raeume, gruben, bereiche, fahrverbot, ausbau, stoffe,
 		imRaum, bodenLokal, sichtFrei,
 		aufzug: { x: -30, z: -24.5 },
 		paintball: [pbNetz],

@@ -225,7 +225,7 @@ export class Heli {
 	// Worauf würde der Heli an (x, z) aufsetzen? Gelände, Landeplatz oder ein Dach. null = Welt fehlt dort.
 	grund(welt, x, z) {
 		const g = welt.boden(x, z, this.pos.y, 3000); if (!g) return null;
-		const h = welt.blockiert(x, z, 1.7);
+		const h = welt.blockiert(x, z, 1.7, this.pos.y); // 14.12.: mit eigener Höhe (unter Tage zählen die Bäume und Häuser darüber nicht; Talwiese-Hangar)
 		return h ? Math.max(g.y, Number.isFinite(h.oben) ? h.oben - 4 : g.y + 10) : g.y; // Haus: Dachhöhe · Baum: ca. 10 m
 	}
 
@@ -270,6 +270,7 @@ export class Heli {
 			nx = tx; nz = tz;
 		}
 		let ny = Math.min(this.pos.y + this.vy * dt, unten + F.maxHoehe);
+		{ const dk = welt.decke?.(nx, nz, this.pos.y); if (dk !== undefined && ny > dk - 3) { ny = Math.max(unten, Math.min(ny, dk - 3)); this.vy = Math.min(0, this.vy); } } // 14.12.: Hallendecke bzw. geschlossene Luke über dem Hubschrauber (Talwiese-Hangar)
 		if (ny <= unten) { ny = unten; if (this.vy <= 0) this.amBoden = true; this.vy = Math.max(0, this.vy); }
 		else if (ny > unten + 0.05) this.amBoden = false;
 		this.pos.set(nx, ny, nz);

@@ -51,7 +51,7 @@ export function starteKarte({ ich, fz, andere, rennen, kurzTipp }) {
 		if (unterwegs >= PARALLEL || !meta.da.has(n)) return null;
 		t = { img: new Image(), ok: false }; kacheln.set(n, t); unterwegs++;
 		t.img.onload = () => { t.ok = true; unterwegs--; }; t.img.onerror = () => { unterwegs--; };
-		t.img.src = `daten/stadt/b_${i}_${j}_k.jpg`;
+		t.img.src = `daten/stadt/b_${i}_${j}_k.${meta.bildEndung || 'jpg'}`;
 		if (kacheln.size > BEHALTEN) { for (const [kn, kt] of kacheln) { if (kacheln.size <= BEHALTEN * 0.8) break; if (kt.ok) kacheln.delete(kn); } }
 		return null;
 	}
