@@ -42,7 +42,11 @@ export class Unterwelt {
 		const fund = new THREE.Mesh(new THREE.BoxGeometry(2.86, 2.2, 2.86).translate(0, -1.1, 0), new THREE.MeshStandardMaterial({ color: 0x8d8b80, roughness: 0.95 }));
 		fund.receiveShadow = true; this.pumpe.gruppe.add(fund);
 		T.blocker.push({ x: p.x, z: p.z, r: p.r, hx: 1.35, hz: 1.35, obj: { haus: true, oben: p.y + 2.8 } });
-		const [tx, tz] = dreheY(p.r, 0, 2.1); this.pumpeVor = new V3(p.x + tx, p.y, p.z + tz); this.pumpeR = p.r;
+		// 14.12. (Ole steckte beim Rauskommen im Stegeländer): Austrittspunkt vor der Tür nur dort, wo kein Blocker (Geländer, Wall) ist
+		const frei = (x, z) => !T.blocker.some(b => { const dx = x - b.x, dz = z - b.z, c = Math.cos(b.r), s = Math.sin(b.r); return Math.abs(dx * c - dz * s) < b.hx + 0.4 && Math.abs(dx * s + dz * c) < b.hz + 0.4; });
+		let vor = null;
+		for (const [vx, vz] of [[0, 2.1], [-0.6, 2.1], [0.6, 2.1], [-1, 1.9], [0, 2.6], [-0.9, 2.6], [0.9, 2.6], [-1.4, 2.2], [0, 3.2], [-1.4, 3]]) { const [ox, oz] = dreheY(p.r, vx, vz); if (frei(p.x + ox, p.z + oz)) { vor = [ox, oz]; break; } }
+		const [tx, tz] = vor || dreheY(p.r, 0, 2.1); this.pumpeVor = new V3(p.x + tx, p.y, p.z + tz); this.pumpeR = p.r;
 		// unter Tage
 		const u = this.gruppe = new THREE.Group(); u.name = 'unterwelt'; T.api.scene.add(u); u.visible = false;
 		this.schacht = M.baueSchleusenkammer(); this.schacht.gruppe.position.set(this.S.x, SCHACHT_OBEN, this.S.z); this.schacht.gruppe.rotation.y = this.r; u.add(this.schacht.gruppe);
