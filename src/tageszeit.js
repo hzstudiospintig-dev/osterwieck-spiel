@@ -268,6 +268,7 @@ export class Tageszeit {
 		// Laternen: Kopf glüht, Lichtkreis am Boden, Leuchtpunkt – weich an zwischen Sonnenhöhe -1° und -3°
 		const an = this.dunkel ? weich(-1, -3, h) * 0.85 + 0.15 : 0;
 		this.lampenAn = an;
+		if (L.ortsschilder) L.ortsschilder.nacht(this.dunkel ? weich(-1, -4, h) : 0); // Ortstafeln: nachts schwach selbstleuchtend (welt_ortsschilder.js)
 		if (L.laternenStoff) { L.laternenStoff.emissive.copy(LATERNE); L.laternenStoff.emissiveIntensity = 3.2 * an; }
 		if (L.laternenFleck) { L.laternenFleck.visible = an > 0; L.laternenFleck.opacity = (this.lampenZahl > 0 ? 0.32 : 0.62) * an; } // ohne echte Lichter (Handy) trägt der Lichtkreis allein
 		if (L.laternenSchein) { L.laternenSchein.visible = an > 0; L.laternenSchein.opacity = 0.9 * an; }

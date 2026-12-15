@@ -47,9 +47,21 @@ export class Ortsschilder {
 		});
 		const f = felder - 1, x0 = (f % SPALTEN) * W, y0 = Math.floor(f / SPALTEN) * H; g.fillStyle = '#6d7278'; g.fillRect(x0, y0, W, H);
 		const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = klein ? 2 : 8; tex.userData.geteilt = true;
-		this.mat = new THREE.MeshStandardMaterial({ map: tex, color: 0xcfcfcf, roughness: 0.8, metalness: 0 }); // etwas gedämpft: nachts im Scheinwerfer sonst überstrahlt this.mat.userData.geteilt = true;
+		// Nachts (Ole 15.12.2026: „nachts aus der Nähe schwer lesbar“): Eine echte Ortstafel ist rückstrahlend, hier leuchtet sie schwach selbst (emissive = dieselbe Tafel,
+		// Stärke nacht(k) von tageszeit.js), damit sie auch ohne Scheinwerfer lesbar ist; zugleich sinkt die Grundhelligkeit (color), damit der Scheinwerfer
+		// (SpotLight, nah sehr stark) die gelbe Fläche nicht weiß überstrahlt und die schwarze Schrift Kontrast behält.
+		this.mat = new THREE.MeshStandardMaterial({ map: tex, color: 0xcfcfcf, roughness: 0.85, metalness: 0, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0 });
+		this.mat.userData.geteilt = true;
+		this.nacht(this.k || 0);
 		this.zeilen = zeilen; this.felder = felder;
 		return this.mat;
+	}
+	// k = 0 (Tag) … 1 (tiefe Nacht), gestellt von tageszeit.js: Selbstleuchten rauf, Grundhelligkeit runter (siehe baueAtlas)
+	nacht(k) {
+		this.k = k;
+		if (!this.mat) return;
+		this.mat.emissiveIntensity = 0.42 * k;
+		const g = 0.81 * (1 - 0.4 * k); this.mat.color.setRGB(g, g, g);
 	}
 	uvFeld(f) { const sp = f % SPALTEN, ze = Math.floor(f / SPALTEN); return [sp / SPALTEN, 1 - (ze + 1) / this.zeilen, (sp + 1) / SPALTEN, 1 - ze / this.zeilen]; }
 	baueKachel(t) {

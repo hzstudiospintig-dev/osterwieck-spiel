@@ -167,6 +167,7 @@ export function weltLicht() {
 		// setzeSchatten(false) schaltet den Schattenwurf der Sonne ab (nachts), himmelsSonne = Sonnenstand des Himmels.
 		fensterLicht: w.S?.oeff.userData.licht, laternenFleck: w.S?.lichtFleck, laternenSchein: w.S?.lichtSchein,
 		setzeSchatten: an => w.setzeSchatten(an), himmelsSonne: w.himmel?.material.uniforms.sunPosition.value,
+		get ortsschilder() { return w.ortsschilder; }, // nachts schwach selbstleuchtende Ortstafeln (welt_ortsschilder.js, tageszeit.js ruft nacht(k))
 	};
 }
 // Laternen im Umkreis r um (x, z): [{ x, y, z, kopf }] – y = Boden am Mast, kopf = Höhe des Leuchtenkopfs.
@@ -1268,8 +1269,9 @@ export class Welt {
 			} : null;
 			const gesims = det && art === 'p' && zh() < 0.35, sockelFach = istFach && zh() < 0.75;
 			// die längste Wand bekommt die Haustür bzw. das Tor
-			let laengste = null; for (const w of h.w) if (w.e - w.u > 1.9 && (!laengste || w.b > laengste.b)) laengste = w;
-			if (garage) { laengste = null; for (const w of h.w) if (w.e - w.u > 1.9 && w.b > 2.5 && (!laengste || w.b < laengste.b)) laengste = w; }
+			// (w.ni = Innenwand einer Durchfahrt, werkzeug/durchfahrten.py: keine Tür, keine Fenster)
+			let laengste = null; for (const w of h.w) if (!w.ni && w.e - w.u > 1.9 && (!laengste || w.b > laengste.b)) laengste = w;
+			if (garage) { laengste = null; for (const w of h.w) if (!w.ni && w.e - w.u > 1.9 && w.b > 2.5 && (!laengste || w.b < laengste.b)) laengste = w; }
 
 			// Frei stehende Mauer (Art m, z. B. Parkmauer): schlichter Körper aus den Stücken h.mk = [x, z, Krone, …] – Deckfläche
 			// und Seiten bis unter das Gelände, ohne Dach, Fenster, Tür, Sockel (h.w und h.d sind bei Mauern leer).
@@ -1299,7 +1301,7 @@ export class Welt {
 					ziel.ecke(ox + rx * u, y - this.h0 - (unten ? 1.5 : 0), oz + rz * u, nx, 0, nz, tu, tv, wandFarbe, y - w.u - (unten ? 1.5 : 0));
 				}
 				for (let i = 0; i < w.t.length; i += 3) ziel.dreieck(basis + w.t[i], basis + w.t[i + 1], basis + w.t[i + 2]);
-				if (klein || hoch < 2.1 || breit < 1.5) continue;
+				if (klein || hoch < 2.1 || breit < 1.5 || w.ni) continue;
 
 				// Öffnungen liegen 4 cm vor der Wand
 				const vor = 0.045, y0 = w.u - this.h0;
