@@ -16,7 +16,7 @@ const V3 = THREE.Vector3, PI = Math.PI, r2 = v => Math.round(v * 100) / 100;
 // fester Zufall aus zwei Zahlen (auf allen Geräten gleich)
 const hash = (a, b) => { let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return (h ^ (h >>> 16)) >>> 0; };
 const BR = 0.9;                       // Radius des Balls
-const [FX0, FZ0, FX1, FZ1] = BALL.feld, MX = (FX0 + FX1) / 2, MZ = (FZ0 + FZ1) / 2, [TZ0, TZ1] = BALL.tor;
+const [FX0, FZ0, FX1, FZ1] = BALL.feld, MX = (FX0 + FX1) / 2, MZ = (FZ0 + FZ1) / 2, [TZ0, TZ1] = BALL.tor, TIEF = BALL.tief;
 const PB_ZIELE = [[24, 2.6, -11.75, 0], [36, 3.2, -11.75, 0], [48, 2.6, -11.75, 0], [24, 2.6, 29.75, PI], [36, 3.2, 29.75, PI], [48, 2.6, 29.75, PI]]; // Zielscheiben am Netz: x, y, z, Drehung
 
 function ballBild() {
@@ -37,7 +37,8 @@ export class Neu {
 			{ g: 'pc', ...PC.pult, dauer: 150, vor: 7, text: 'Lava-Parcours starten', hilfe: 'Lava-Parcours: Alle auf die grüne Startplatte! Rennen und springen (Shift + Leertaste), der Boden ist Lava.' },
 			{ g: 'kr', ...PULTE.kart, dauer: 300, vor: 12, text: 'Kartrennen starten (3 Runden)', hilfe: 'Kartrennen in 12 Sekunden: ins Kart und auf die Bahn! Die drei Runden zählen ab der Start-Ziel-Linie.' },
 			{ g: 'pb', ...PULTE.paint, dauer: 120, vor: 5, text: 'Paintball-Runde starten (2 min)', hilfe: 'Paintball: Mitspieler treffen = 2 Punkte, leuchtende Scheiben am Netz = 1 Punkt. Markierer nehmen (Gestell oder Q)!' },
-			{ g: 'hb', ...BALL.pult, dauer: 180, vor: 7, text: 'Hoverball starten (3 min)', hilfe: 'Hoverball: Ball ins Tor der anderen schieben. Fahrzeuge stehen vor der Arena (Buggys), alle anderen gehen auch.' }];
+			{ g: 'hb', ...BALL.pult, dauer: 180, vor: 7, text: 'Hoverball starten (3 min)', hilfe: 'Hoverball: Ball ins Tor der anderen schieben. Buggys stehen in den Gängen; Einfahrt über die Gatter in den Längsbanden. X: Boost.' },
+			{ g: 'hbr', aktion: 'reset', ...BALL.reset, text: 'Punktestand auf null' }];
 		W.registriere('lj', { name: 'Lichtjagd', bereit: () => this.zuFuss() && this.inZone(-10, 34, 8, 54), neu: r => this.ljNeu(r) });
 		W.registriere('pc', { name: 'Lava-Parcours', zeit: true, text: s => s.toFixed(2) + ' s', punkteText: p => p ? 'Platte ' + p + ' / ' + (PC.platten.length - 1) : 'am Start', bereit: () => this.zuFuss() && this.platte() === 0,
 			neu: () => { this.pc = null; }, start: r => this.pcStart(r) });
@@ -45,14 +46,14 @@ export class Neu {
 			neu: () => { this.kr = { uhr: new Rundenuhr(), runden: -1, fertig: false }; } });
 		W.registriere('pb', { name: 'Paintball', bereit: () => this.zuFuss() && this.pbWaffe() && this.inZone(6, -16, 60, 32), neu: () => { const w = T.api.waffen; this.pb = { t0: w?.treffer || 0, g0: w?.getroffen || 0, ziele: 0, hit: new Set() }; } });
 		W.registriere('hb', { name: 'Hoverball', bereit: () => this.inZone(BALL.x0, BALL.z0 - 8, BALL.x1, BALL.z1), punkteText: (p, e) => (this.team(e.id) ? 'Blau' : 'Orange') + ' · ' + p + (p === 1 ? ' Tor' : ' Tore'), alleFertigEndet: false,
-			neu: r => { this.hbRunde = { id: r.id, teams: null }; }, start: r => this.hbStart(r), ende: (tab) => this.hbEnde(tab) });
+			neu: r => { this.hbRunde = { id: r.id, teams: null }; if (r.t0 > performance.now()) this.kickoff(0, r.t0); }, start: r => this.hbStart(r), ende: (tab) => this.hbEnde(tab) });
 		W.registriere('ss', { name: 'Schießstand', bereit: () => T.modus?.art === 'waffe' && T.modus.von === this.S, punkteText: p => p + ' Ringe' });
 		W.registriere('ws', { name: 'Schanzen-Weitsprung', text: w => w.toFixed(1) + ' m' });
 		// Nachbesserung 14.12.: auch Driftfläche, Halfpipe und Sprungturm werden gewertet (Bestwerte der Sitzung)
 		W.registriere('dr', { name: 'Drift-Kette', text: p => Math.round(p) + ' P' }); W.registriere('ho', { name: 'Sprunghöhe', text: w => w.toFixed(1) + ' m' }); W.registriere('tu', { name: 'Turmsprung', text: w => w.toFixed(1) + ' m' });
 		this.drift = { p: 0, pause: 0 }; this.hoch = 0; this.turm = null;
 		this.tipp = tipp;
-		this.baueLichtjagd(); this.baueBall(); this.baueZiele();
+		this.baueLichtjagd(); this.baueBall(); this.baueZiele(); this.anstoss = null; this.resetNr = Math.floor(Date.now() / 1000) % 1e6 * 10; this.resetGesehen = new Map(); this.tafelSchluessel = '';
 		this.pc = null; this.kr = null; this.pb = null; this.hbRunde = null; this.wsLuft = false; this.wsAb = null; this.fussAlt = null;
 		// Anschluss für Paket B (Social-Deduction-Spiel): das andere Spiel meldet sich mit registriere({ text, tue }) an
 		const B = SCHLEUSE_B, vor = this.U.inWelt(B.vor.x, 0, B.vor.z);
@@ -73,6 +74,7 @@ export class Neu {
 		if (p.y > -15 || !this.U.nah(p.x, p.z)) return null;
 		const l = this.S.lokalP(p); let best = null;
 		for (const q of this.pulte) { const d = Math.hypot(l.x - q.x, l.z - q.z); if (d < 2.1 && l.y < 1.5 && (!best || d < best.abstand)) best = { abstand: d, q }; }
+		if (best?.q.aktion === 'reset') return { abstand: best.abstand, text: best.q.text, tue: () => this.resetTaste() };
 		if (best) {
 			const q = best.q, ph = this.W.phase(q.g), name = this.W.spiele[q.g].name;
 			if (ph === 'aus' || ph === 'ende') return { abstand: best.abstand, text: q.text, tue: () => { this.W.starte(q.g, q.dauer, q.vor); this.tipp(q.hilfe, 5200); this.T.ton.ding(); } };
@@ -83,12 +85,19 @@ export class Neu {
 		return null;
 	}
 	// Taste G / Knopf „Start“ im Fahrzeug
-	startText(v) { return v.art === 'kart' && this.W.phase('kr') === 'aus' && v.z > 56 ? 'Rennen' : this.W.phase('hb') === 'aus' && v.x > BALL.x0 && v.x < BALL.x1 && v.z > BALL.z0 && v.z < BALL.z1 ? 'Anpfiff' : ''; }
+	inArena(v) { return v.x > BALL.x0 && v.x < BALL.x1 && v.z > BALL.z0 && v.z < BALL.z1; }
+	startText(v) { return v.art === 'kart' && this.W.phase('kr') === 'aus' && v.z > 56 && v.z < 150 ? 'Rennen' : this.W.phase('hb') === 'aus' && this.inArena(v) ? 'Anpfiff' : ''; }
 	startTaste(v) {
 		const t = this.startText(v); if (!t) return;
 		if (t === 'Rennen') { this.W.starte('kr', 300, 6); this.tipp('Kartrennen: 3 Runden. Start in 6 Sekunden – wer im Kart sitzt, ist dabei.', 4200); }
 		else { this.W.starte('hb', 180, 5); this.tipp('Hoverball: Anpfiff in 5 Sekunden!', 3000); }
 	}
+	// Punktestand auf null (Pult, G/N im Fahrzeug, Steuerkreuz, Knopf am Handy): Ball in die Mitte, Anstoß mit Countdown
+	resetTaste() {
+		if (!this.unten() || !this.inZone(BALL.x0 - 14, BALL.z0 - 6, BALL.x1 + 6, BALL.z1 + 6)) return;
+		this.resetNr++; this.hbResetLokal(); this.kickoff(0); this.tipp('Punktestand auf null. Anstoß!', 2400); this.T.ton.ding();
+	}
+	hbResetLokal() { const B = this.ball; B.tore = [0, 0]; B.x = MX; B.y = BR; B.z = MZ; B.vx = B.vy = B.vz = 0; B.torBis = 0; B.seq++; this.tafelSchluessel = ''; }
 
 	// ---------- Lichtjagd ----------
 	baueLichtjagd() {
@@ -211,9 +220,12 @@ export class Neu {
 		const g = this.S.gruppe, bild = ballBild();
 		const m = new THREE.Mesh(new THREE.SphereGeometry(BR, 22, 14), new THREE.MeshStandardMaterial({ map: bild, emissive: 0xffffff, emissiveMap: bild, emissiveIntensity: 0.3, roughness: 0.5 }));
 		const sch = new THREE.Mesh(new THREE.CircleGeometry(BR, 20).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.4, depthWrite: false }));
-		const tw = new THREE.Mesh(new THREE.BoxGeometry(0.7, 2.2, 2.4), new THREE.MeshBasicMaterial({ color: 0x2ea6ff, transparent: true, opacity: 0.75 })); tw.visible = false;
+		const tw = new THREE.Mesh(new THREE.BoxGeometry(0.7, 2.6, 4.8), new THREE.MeshBasicMaterial({ color: 0x2ea6ff, transparent: true, opacity: 0.75 })); tw.visible = false;
+		// Spielstandtafeln über den Toren (ein Bild, laufend gemalt)
+		const cv = document.createElement('canvas'); cv.width = 512; cv.height = 224; const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; this.tafelCv = cv; this.tafelTex = tex;
+		for (const [x, ry] of [[FX0 + 0.7, PI / 2], [FX1 - 0.7, -PI / 2]]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 2.97), new THREE.MeshBasicMaterial({ map: tex })); p.position.set(x, 7.6, MZ); p.rotation.y = ry; g.add(p); }
 		m.name = 'hoverball'; g.add(m, sch, tw);
-		this.ball = { m, sch, tw, x: MX, y: BR, z: MZ, vx: 0, vy: 0, vz: 0, tore: [0, 0], seq: 0, gesehen: new Map(), kicks: new Map(), kickNr: Math.floor(Date.now() / 1000) % 1e6 * 100, kick: null, kickZeit: -1e9, torBis: 0, klang: 0 };
+		this.ball = { m, sch, tw, haltBis: 0, x: MX, y: BR, z: MZ, vx: 0, vy: 0, vz: 0, tore: [0, 0], seq: 0, gesehen: new Map(), kicks: new Map(), kickNr: Math.floor(Date.now() / 1000) % 1e6 * 100, kick: null, kickZeit: -1e9, torBis: 0, klang: 0 };
 	}
 	// Wer führt den Ball? Der Spieler mit der kleinsten Kennung unter allen, die in der Arena sind.
 	ballFuehrer() {
@@ -223,6 +235,48 @@ export class Neu {
 		return ids.length ? ids.sort()[0] : null;
 	}
 	// Team: 0 = Orange (verteidigt das Tor im Westen, schießt nach Osten), 1 = Blau. Beim Anpfiff nach Kennung verteilt, Nachzügler zum kleineren Team.
+	// Wer ist gerade in der Arena (Kennungen, sortiert)?
+	arenaSpieler() {
+		const drin = p => this.inZone(BALL.x0 - 1, BALL.z0 - 1, BALL.x1 + 1, BALL.z1 + 1, p), ids = [];
+		if (drin(this.ich.pos)) ids.push(String(this.ich.id));
+		for (const s of this.T.api.andere.values()) if (s.da && s.pos && drin(s.pos)) ids.push(String(s.id));
+		return ids.sort();
+	}
+	// Anstoß: Startplatz je nach Spieleranzahl (1–4) und Team; ohne laufende Runde wechseln die Teams reihum
+	teamArena(id) { const k = this.arenaSpieler(), i = k.indexOf(String(id)); return this.W.phase('hb') !== 'aus' ? this.team(id) : (i < 0 ? 0 : i % 2); }
+	startplatz(id) {
+		const k = this.arenaSpieler(), t = this.teamArena(id), kam = k.filter(x => this.teamArena(x) === t), rang = Math.max(0, kam.indexOf(String(id)));
+		const [x, z] = BALL.start(t, rang % 2, Math.min(2, kam.length)); return { x, z, r: BALL.startR(t), team: t };
+	}
+	// Nach Anpfiff, Tor oder Reset: nach 2 s auf die Startpunkte, 3 s Countdown, dann LOS. Alle Geräte starten das aus demselben Ereignis.
+	kickoff(vor = 2000, bis = 0) { // bis: der Rundenstart zählt selbst herunter (Wettkampf)
+		const jetzt = performance.now(); this.anstoss = { t: jetzt + vor, frei: bis || jetzt + vor + 3300, sek: 9, bewegt: false, rund: !!bis };
+		this.ball.haltBis = this.anstoss.frei;
+	}
+	anstossUpdate() {
+		const A = this.anstoss; if (!A) return; const jetzt = performance.now(), B = this.ball;
+		if (!A.bewegt && jetzt >= A.t) {
+			A.bewegt = true; const v = this.meinFahrzeug();
+			if (v && this.inArena(v)) { const p = this.startplatz(this.ich.id); v.x = p.x; v.z = p.z; v.r = p.r; v.vx = v.vz = v.vy = 0; v.luft = 0; v.lenk = 0; v.y = this.U.halle.bodenLokal(v.x, v.z, 1) ?? 0; v.frostBis = A.frei; this.S.fuhrpark.setze(v); }
+			else if (this.zuFuss() && this.inZone(BALL.x0, BALL.z0, BALL.x1, BALL.z1) && this.inZone(FX0, FZ0, FX1, FZ1)) { /* zu Fuß: bleibt stehen, wo man ist */ }
+		}
+		if (A.bewegt) {
+			const sek = Math.ceil((A.frei - jetzt) / 1000);
+			if (sek !== A.sek) { A.sek = sek; if (A.rund) { /* zählt die Runde */ } else if (sek > 0 && sek <= 3) { this.W.zeigeGross(String(sek), 800, '#ffd65a'); this.T.ton.ping(0.5); } else if (sek <= 0) { this.W.zeigeGross('LOS!', 800, '#7dff9a'); this.T.ton.ding(); } }
+			if (jetzt > A.frei + 100) this.anstoss = null;
+		}
+		B.haltBis = Math.max(B.haltBis, A.frei);
+	}
+	tafelMalen(jetzt) {
+		const B = this.ball, A = this.anstoss, ph = this.W.phase('hb'), z = this.W.zeit('hb');
+		const status = A && jetzt < A.frei ? (A.bewegt ? String(Math.max(1, Math.ceil((A.frei - jetzt) / 1000))) : 'TOR!') : ph === 'laeuft' ? Math.floor(Math.max(0, 180 - z) / 60) + ':' + String(Math.floor(Math.max(0, 180 - z) % 60)).padStart(2, '0') : ph === 'vor' ? 'GLEICH' : 'HOVERBALL';
+		const k = B.tore.join(':') + status; if (k === this.tafelSchluessel) return; this.tafelSchluessel = k;
+		const g = this.tafelCv.getContext('2d'); g.fillStyle = '#07080a'; g.fillRect(0, 0, 512, 224);
+		g.fillStyle = '#ff8a2a'; g.fillRect(0, 0, 8, 224); g.fillStyle = '#2ea6ff'; g.fillRect(504, 0, 8, 224);
+		g.textAlign = 'center'; g.font = 'bold 22px Arial'; g.fillStyle = '#ff9a3a'; g.fillText('ORANGE', 110, 36); g.fillStyle = '#5ab8ff'; g.fillText('BLAU', 402, 36);
+		g.font = 'bold 120px Arial'; g.fillStyle = '#ff9a3a'; g.fillText(String(B.tore[0]), 110, 150); g.fillStyle = '#5ab8ff'; g.fillText(String(B.tore[1]), 402, 150); g.fillStyle = '#e8e4da'; g.fillText(':', 256, 140);
+		g.font = 'bold 40px Arial'; g.fillStyle = '#ffd65a'; g.fillText(status, 256, 205); this.tafelTex.needsUpdate = true;
+	}
 	team(id) {
 		const R = this.hbRunde; if (!R) return 0;
 		if (!R.teams) R.teams = new Map();
@@ -234,7 +288,7 @@ export class Neu {
 	}
 	hbStart(r) {
 		const B = this.ball; if (this.hbRunde) this.hbRunde.teams = null;
-		if (this.ballFuehrer() === String(this.ich.id) || !this.ballFuehrer()) { B.tore = [0, 0]; B.x = MX; B.y = BR + 2; B.z = MZ; B.vx = B.vy = B.vz = 0; B.torBis = 0; B.seq++; }
+		if (this.ballFuehrer() === String(this.ich.id) || !this.ballFuehrer()) { B.tore = [0, 0]; B.x = MX; B.y = BR; B.z = MZ; B.vx = B.vy = B.vz = 0; B.torBis = 0; B.seq++; }
 		this.tipp('Anpfiff! Du spielst für ' + (this.team(this.ich.id) ? 'BLAU (Tor im Westen angreifen)' : 'ORANGE (Tor im Osten angreifen)') + '.', 3600);
 	}
 	hbEnde(tab) {
@@ -261,7 +315,7 @@ export class Neu {
 			const bl = tw.bl, bk = tw.bk;
 			if (Array.isArray(bl) && bl.length >= 9 && bl.every(Number.isFinite) && String(s.id) === fuehrer && B.gesehen.get(s.id) !== bl[0]) {
 				B.gesehen.set(s.id, bl[0]);
-				if (bl[7] !== B.tore[0] || bl[8] !== B.tore[1]) { if (bl[7] + bl[8] > B.tore[0] + B.tore[1] && nahDran) { W.zeigeGross('TOR!', 1400, bl[7] > B.tore[0] ? '#ff9a3a' : '#5ab8ff'); T.ton.ding(); } B.tore = [bl[7], bl[8]]; }
+				if (bl[7] !== B.tore[0] || bl[8] !== B.tore[1]) { if (bl[7] + bl[8] > B.tore[0] + B.tore[1] && nahDran) { W.zeigeGross('TOR!', 1400, bl[7] > B.tore[0] ? '#ff9a3a' : '#5ab8ff'); T.ton.ding(); this.kickoff(2000); } B.tore = [bl[7], bl[8]]; }
 				if (jetzt - B.kickZeit > 400) { const d = Math.hypot(bl[1] - B.x, bl[2] - B.y, bl[3] - B.z), k = d > 3 ? 1 : 0.3; B.x += (bl[1] - B.x) * k; B.y += (bl[2] - B.y) * k; B.z += (bl[3] - B.z) * k; B.vx = bl[4]; B.vy = bl[5]; B.vz = bl[6]; }
 			}
 			if (Array.isArray(bk) && bk.length === 7 && bk.every(Number.isFinite) && B.kicks.get(s.id) !== bk[0]) {
@@ -271,8 +325,11 @@ export class Neu {
 		}
 		if (!nahDran) { B.m.visible = B.sch.visible = false; this.ichFuehre = false; return; }
 		B.m.visible = B.sch.visible = true;
+		this.anstossUpdate(); this.tafelMalen(jetzt);
+		for (const s of T.api.andere.values()) { const hr = T.twVon(s)?.hr; if (Number.isFinite(hr)) { const alt = this.resetGesehen.get(s.id); this.resetGesehen.set(s.id, hr); if (alt !== undefined && alt !== hr) { if (ichFuehre) this.hbResetLokal(); this.kickoff(0); T.api.kurzTipp('Punktestand auf null (' + s.name + ').', 2200); } } }
 		if (fuehrer) { // nur rechnen, wenn jemand in der Arena ist
-			if (B.torBis) { if (ichFuehre && jetzt > B.torBis) { B.torBis = 0; B.x = MX; B.y = BR + 3; B.z = MZ; B.vx = B.vy = B.vz = 0; B.seq++; } }
+			if (B.torBis) { if (ichFuehre && jetzt > B.torBis) { B.torBis = 0; B.x = MX; B.y = BR; B.z = MZ; B.vx = B.vy = B.vz = 0; B.seq++; } }
+				else if (jetzt < B.haltBis) { if (ichFuehre) { B.x = MX; B.y = BR; B.z = MZ; B.vx = B.vy = B.vz = 0; } } // Anstoß: der Ball liegt bis LOS auf dem Mittelpunkt
 			else {
 				B.vy -= 13 * dt; const lu = 1 - Math.min(1, 0.22 * dt); B.vx *= lu; B.vz *= lu;
 				B.x += B.vx * dt; B.y += B.vy * dt; B.z += B.vz * dt;
@@ -284,12 +341,12 @@ export class Neu {
 					const tief = (B.x - kante) * n;
 					if (tief < BR && !imTor) { B.x = kante + n * BR; B.vx = n * Math.abs(B.vx) * 0.78; this.ballTon(Math.abs(B.vx) / 12); }
 					else if (imTor && tief < -0.5) {
-						B.x = Math.max(kante - 1.1, Math.min(kante + 1.1, B.x)); B.vx *= 0.2; B.vz *= 0.2;
-						if (ichFuehre) { B.tore[seite]++; B.torBis = jetzt + 2300; B.seq++; W.zeigeGross('TOR!', 1400, seite ? '#5ab8ff' : '#ff9a3a'); T.ton.ding(); }
+						B.x = Math.max(n === 1 ? kante - (TIEF - BR - 0.1) : kante - 1.1, Math.min(n === 1 ? kante + 1.1 : kante + (TIEF - BR - 0.1), B.x)); { const d = 1 - Math.min(1, 5 * dt); B.vx *= d; B.vz *= d; }
+						if (ichFuehre) { B.tore[seite]++; B.torBis = jetzt + 2300; B.seq++; W.zeigeGross('TOR!', 1400, seite ? '#5ab8ff' : '#ff9a3a'); T.ton.ding(); this.kickoff(2000); }
 					}
 				}
 				// Torwart (nur allein): pendelt vor dem Ost-Tor
-				if (solo) { const tz = MZ + Math.sin(W.zeit('hb') * 1.25) * 2.3, tx = FX1 - 1.5; B.tw.position.set(tx, 1.1, tz); const qx = THREE.MathUtils.clamp(B.x, tx - 0.35, tx + 0.35), qy = THREE.MathUtils.clamp(B.y, 0, 2.2), qz = THREE.MathUtils.clamp(B.z, tz - 1.2, tz + 1.2), d = Math.hypot(B.x - qx, B.y - qy, B.z - qz); if (d < BR && B.x < tx + 0.3) { B.x = qx - BR - 0.02; B.vx = -Math.abs(B.vx) * 0.8 - 2.5; B.vz += (B.z - tz) * 1.5; this.ballTon(0.7); } }
+				if (solo) { const tz = MZ + Math.sin(W.zeit('hb') * 1.25) * 3.6, tx = FX1 - 1.5; B.tw.position.set(tx, 1.3, tz); const qx = THREE.MathUtils.clamp(B.x, tx - 0.35, tx + 0.35), qy = THREE.MathUtils.clamp(B.y, 0, 2.6), qz = THREE.MathUtils.clamp(B.z, tz - 2.4, tz + 2.4), d = Math.hypot(B.x - qx, B.y - qy, B.z - qz); if (d < BR && B.x < tx + 0.3) { B.x = qx - BR - 0.02; B.vx = -Math.abs(B.vx) * 0.8 - 2.5; B.vz += (B.z - tz) * 1.5; this.ballTon(0.7); } }
 				// mein Körper gegen den Ball
 				const k = this.koerper(dt);
 				if (k) {
@@ -330,7 +387,7 @@ export class Neu {
 			if (T.modus?.art === 'waffe' && T.modus.von === this.S) g = 'ss';
 			else if (this.meinFahrzeug()?.art === 'kart' && l.z > 56) g = 'kr';
 			else if (this.inZone(BALL.x0, BALL.z0 - 2, BALL.x1, BALL.z1)) g = 'hb';
-			else for (const q of this.pulte) if (Math.hypot(l.x - q.x, l.z - q.z) < 7) { g = q.g; break; }
+			else for (const q of this.pulte) if (!q.aktion && Math.hypot(l.x - q.x, l.z - q.z) < 7) { g = q.g; break; }
 		}
 		if (g) {
 			let zusatz = '';
@@ -342,6 +399,7 @@ export class Neu {
 	stand(s) {
 		const L = this.lj, B = this.ball, jetzt = performance.now();
 		if (this.W.phase('lj') !== 'aus' && L.meine.length) s.lj = [L.id, ...L.meine];
+		s.hr = this.resetNr;
 		if (this.ichFuehre) s.bl = [++B.seq, r2(B.x), r2(B.y), r2(B.z), r2(B.vx), r2(B.vy), r2(B.vz), B.tore[0], B.tore[1]];
 		else if (B.kick && jetzt - B.kickZeit < 700) s.bk = B.kick;
 	}

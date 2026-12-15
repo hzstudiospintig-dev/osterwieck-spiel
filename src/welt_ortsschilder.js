@@ -17,6 +17,9 @@ export class Ortsschilder {
 			const a = await fetch('daten/strasse/ortsschilder.json'); if (!a.ok) return;
 			this.daten = await a.json();
 		} catch (e) { console.warn('Ortsschilder', e); return; }
+		// Rückseiten (Zeichen 311, Ortsausgang): je Paar (Ort, Folgeort) ein Atlas-Feld hinter den Vorderseiten (Feld n = Vorderseite des Ortes n)
+		this.paare = new Map(); const nOrte = this.daten.orte.length;
+		for (const s of this.daten.s) { const kk = s[4] + '|' + (s[6] ?? -1); if (!this.paare.has(kk)) this.paare.set(kk, nOrte + this.paare.size); }
 		for (const s of this.daten.s) {
 			const k = Math.floor(s[0] / this.welt.K) + ',' + Math.floor(s[1] / this.welt.K);
 			let l = this.jeKachel.get(k); if (!l) this.jeKachel.set(k, l = []); l.push(s);
@@ -27,24 +30,24 @@ export class Ortsschilder {
 	baueAtlas() {
 		if (this.mat) return this.mat;
 		const klein = ['minimal', 'niedrig'].includes(this.welt.letzteStufe?.name), W = klein ? 160 : 256, H = W / 2;
-		const felder = this.daten.orte.length * 2 + 1, zeilen = Math.ceil(felder / SPALTEN);
+		const felder = this.daten.orte.length + this.paare.size + 1, zeilen = Math.ceil(felder / SPALTEN);
 		const c = document.createElement('canvas'); c.width = SPALTEN * W; c.height = zeilen * H; const g = c.getContext('2d');
 		const text = (t, x, y, px, fett = true) => { let q = px; g.font = `${fett ? '700 ' : '500 '}${q}px "Arial Narrow","DIN Alternate","Helvetica Neue",Arial,sans-serif`; while (g.measureText(t).width > W - 34 * (W / 256) && q > 8) { q -= 1; g.font = `${fett ? '700 ' : '500 '}${q}px "Arial Narrow","DIN Alternate","Helvetica Neue",Arial,sans-serif`; } g.fillText(t, x, y); };
-		this.daten.orte.forEach(([name, kreis], n) => {
-			for (const seite of [0, 1]) {
-				const f = n * 2 + seite, x0 = (f % SPALTEN) * W, y0 = Math.floor(f / SPALTEN) * H, u = W / 256;
-				g.save(); g.translate(x0, y0); g.beginPath(); g.rect(0, 0, W, H); g.clip();
-				g.fillStyle = GELB; g.fillRect(0, 0, W, H);
-				g.strokeStyle = '#111'; g.lineWidth = 9 * u; g.strokeRect(5 * u, 5 * u, W - 10 * u, H - 10 * u);
-				g.fillStyle = '#111'; g.textAlign = 'center'; g.textBaseline = 'middle';
-				text(name, W / 2, H * 0.43, 62 * u);
-				text(kreis, W / 2, H * 0.80, 21 * u, false);
-				if (seite) { // Rückseite: schwarzer Schrägbalken (Ortsausgang)
-					g.fillStyle = '#111'; g.beginPath(); g.moveTo(8 * u, H - 6 * u); g.lineTo(26 * u, H - 6 * u); g.lineTo(W - 8 * u, 6 * u); g.lineTo(W - 26 * u, 6 * u); g.closePath(); g.fill();
-				}
-				g.restore();
+		const zeichne = (f, name, zeile2, seite) => {
+			const x0 = (f % SPALTEN) * W, y0 = Math.floor(f / SPALTEN) * H, u = W / 256;
+			g.save(); g.translate(x0, y0); g.beginPath(); g.rect(0, 0, W, H); g.clip();
+			g.fillStyle = GELB; g.fillRect(0, 0, W, H);
+			g.strokeStyle = '#111'; g.lineWidth = 9 * u; g.strokeRect(5 * u, 5 * u, W - 10 * u, H - 10 * u);
+			g.fillStyle = '#111'; g.textAlign = 'center'; g.textBaseline = 'middle';
+			text(name, W / 2, H * 0.43, 62 * u);
+			text(zeile2, W / 2, H * 0.80, 21 * u, false);
+			if (seite) { // Rückseite: schwarzer Schrägbalken (Ortsausgang)
+				g.fillStyle = '#111'; g.beginPath(); g.moveTo(8 * u, H - 6 * u); g.lineTo(26 * u, H - 6 * u); g.lineTo(W - 8 * u, 6 * u); g.lineTo(W - 26 * u, 6 * u); g.closePath(); g.fill();
 			}
-		});
+			g.restore();
+		};
+		this.daten.orte.forEach(([name, kreis], n) => zeichne(n, name, kreis, 0));
+		for (const [kk, f] of this.paare) { const [o, fo] = kk.split('|').map(Number); zeichne(f, this.daten.orte[o][0], fo >= 0 ? 'weiter: ' + this.daten.folge[fo] : this.daten.orte[o][1], 1); }
 		const f = felder - 1, x0 = (f % SPALTEN) * W, y0 = Math.floor(f / SPALTEN) * H; g.fillStyle = '#6d7278'; g.fillRect(x0, y0, W, H);
 		const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = klein ? 2 : 8; tex.userData.geteilt = true;
 		// Nachts (Ole 15.12.2026: „nachts aus der Nähe schwer lesbar“): Eine echte Ortstafel ist rückstrahlend, hier leuchtet sie schwach selbst (emissive = dieselbe Tafel,
@@ -89,12 +92,12 @@ export class Ortsschilder {
 			flaeche([E(-1, -1, y0), E(-1, 1, y0), E(-1, 1, y1), E(-1, -1, y1)], -dx, 0, -dz, bild);
 		};
 		const BR = 1.3, HO = 0.65;                                   // Tafel in Metern (echte Ortstafel ca. 1,0 × 0,5 – etwas größer, damit man sie aus der Nähe gut liest)
-		for (const [x, z, dxm, dzm, ort, seite] of liste) {
+		for (const [x, z, dxm, dzm, ort, seite, folge] of liste) {
 			const dx = dxm / 1000, dz = dzm / 1000, rx = -dz, rz = dx, boden = this.welt.hoehe(x, z), y1 = boden + 1.55 + HO, y0 = boden + 1.55, hw = BR / 2;
 			// Vorderseite (Normale −d, zeigt zum Hineinfahrenden), Rückseite (Normale +d, zeigt zum Hinausfahrenden); LO = links oben aus Sicht des Betrachters
 			const vorn = [[x - rx * hw - dx * 0.025, y1, z - rz * hw - dz * 0.025], [x + rx * hw - dx * 0.025, y1, z + rz * hw - dz * 0.025], [x + rx * hw - dx * 0.025, y0, z + rz * hw - dz * 0.025], [x - rx * hw - dx * 0.025, y0, z - rz * hw - dz * 0.025]];
 			const hinten = [[x + rx * hw + dx * 0.025, y1, z + rz * hw + dz * 0.025], [x - rx * hw + dx * 0.025, y1, z - rz * hw + dz * 0.025], [x - rx * hw + dx * 0.025, y0, z - rz * hw + dz * 0.025], [x + rx * hw + dx * 0.025, y0, z + rz * hw + dz * 0.025]];
-			flaeche(vorn, -dx, 0, -dz, this.uvFeld(ort * 2)); flaeche(hinten, dx, 0, dz, this.uvFeld(ort * 2 + 1));
+			flaeche(vorn, -dx, 0, -dz, this.uvFeld(ort)); flaeche(hinten, dx, 0, dz, this.uvFeld(this.paare.get(ort + '|' + (folge ?? -1))));
 			for (const o of [-1, 1]) {
 				const px = x + rx * (hw - 0.09) * o, pz = z + rz * (hw - 0.09) * o, fuss = this.welt.hoehe(px, pz) - 0.3;
 				kasten(px, pz, dx, dz, 0.035, 0.035, fuss, y1 + 0.08);

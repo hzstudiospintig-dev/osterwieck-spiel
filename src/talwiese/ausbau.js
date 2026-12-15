@@ -4,10 +4,14 @@
 // - Labor (Südwest, x −100…−62, z −37…−9): Wissenschaftler und Roboter (bewohner.js); nur zu Fuß (Poller, Fahrverbot)
 // - Schleuse B (x −70…−56, z −52…−40): Vorraum mit Tor „SEKTOR B“ = Anschluss für das Spiel aus Paket B (src/talwiese/anschluss_b.txt)
 // - Spielhalle Nord (x −10…58, z 34…54): Lichtjagd und Lava-Parcours (spiele_neu.js); nur zu Fuß
-// - Ball-Arena (x −16…30, z −54…−34): Hoverball mit Fahrzeugen (spiele_neu.js), Tor zur Stunthalle
+// - Lager (x −16…30, z −54…−34, früher Ball-Arena): Regale, Paletten, Stapler (lagerbau.js, lager.js) · Ball-Arena (x 62…162, z −66…−22, arena.js)
 // Hier stehen nur Bau und feste Maße; was man dort tun kann, steht in luke.js, bewohner.js, wettkampf.js, spiele_neu.js.
 import { raum, tor, paneel, sims, pflanze, sessel, L, rgb, T, NEON, FUGE, VOUTE, SCHWARZ, STAHL_D, GLAS, DUNKEL, STAHL,
 	NACH_Z, NACH_MZ, NACH_X, NACH_MX, schirmFeld } from './halle.js';
+
+import { baueLagerHalle, LAGER } from './lagerbau.js';
+import { baueArena } from './arena.js';
+export { LAGER };
 
 const PI = Math.PI;
 // ---------- feste Maße (auch für luke.js, bewohner.js, spiele_neu.js, fahrzeuge_unten.js) ----------
@@ -32,16 +36,22 @@ export const PARCOURS = { lava: [22, 35, 57, 53], pult: { x: 20.6, z: 39.6 }, pl
 	[22, 41, 26, 47, 0.3, 's'], [28, 43, 30, 45, 0.6], [32, 46, 33.4, 47.4, 0.9], [35.5, 43, 37, 44.5, 1.2], [37, 43.5, 43, 44, 1.2, 'b'],
 	[43, 42.8, 45, 44.8, 1.2, 'c'], [47.2, 40, 48.6, 41.4, 1.5], [50.5, 37, 52, 38.5, 1.8], [54, 36, 56.5, 40, 2.0, 'c'], [54, 42.6, 55.4, 44, 2.3],
 	[53.5, 46.6, 55, 48.1, 2.6], [50, 49, 51.5, 50.5, 2.9], [44, 49, 46.8, 51.5, 2.6, 'c'], [40, 49.5, 41.5, 51, 2.9], [33, 48.5, 37.8, 52.5, 3.2, 'z']] };
-export const BALL = { x0: -16, z0: -54, x1: 30, z1: -34, h: 9, feld: [-14, -52.5, 28, -35.5], tor: [-47, -41], torHoch: 2.6, pult: { x: 0.6, z: -53 } };
+// 15.12.2026 (Ole): Arena doppelt so groß und nach Osten verlegt (Gang vom Lager, x 30 … 62). Feld 84 × 34 m (vorher 42 × 17), Tor 11 m breit (vorher 6),
+// Tornetz 3 m tief, Gang rundum 4,8 m / 5 m. Der alte Raum ist jetzt das Lager (lagerbau.js).
+export const BALL = { x0: 62, z0: -66, x1: 162, z1: -22, h: 12, feld: [70, -61, 154, -27], tor: [-49.5, -38.5], torHoch: 4.2, tief: 3, tuer: [-49, -39], gatter: [108, 116],
+	pult: { x: 56, z: -47.9 }, reset: { x: 56, z: -40.1 },
+	// Anstoßpunkte: team 0 = Orange (West, schaut nach Osten), 1 = Blau; rang = Platz im Team, anzahl = Teamgröße (1 oder 2)
+	start(team, rang, anzahl) { const mx = 112, mz = -44, sg = team ? 1 : -1; return anzahl <= 1 ? [mx + sg * 17, mz] : rang === 0 ? [mx + sg * 11, mz - 6] : [mx + sg * 20, mz + 6.5]; },
+	startR: team => team ? -PI / 2 : PI / 2 };
 export const PULTE = { kart: { x: -4.5, z: 58.6 }, paint: { x: 12.4, z: -6.9 }, kino: { x: -36.5, z: 40.2 }, tresor: { x: -37.6, z: -47.8 } }; // Start-Pulte der Wettkämpfe in den alten Bereichen
 
 // Schrift auf dem Boden (wie bodenschrift in halle.js, aber aus dem zweiten Schrift-Atlas): blick 'n' = man schaut nach +z, 's', 'o', 'w'
-function bschrift(H, text, x, z, hoehe, blick = 'n', farbe = 0xd9d8d2) {
+export function bschrift(H, text, x, z, hoehe, blick = 'n', farbe = 0xd9d8d2) {
 	const r = { n: [[-1, 0, 0], [0, 0, 1]], s: [[1, 0, 0], [0, 0, -1]], o: [[0, 0, 1], [1, 0, 0]], w: [[0, 0, -1], [-1, 0, 0]] }[blick];
 	H.s.tafel('schild2', H.atlas2.feld(text, 48), rgb(farbe), [x, 0.022, z], ...r, hoehe);
 }
 // Bedienpult: schwarze Säule mit schrägem Leuchtfeld (E startet dort etwas)
-function pult(H, x, z, farbe = 0xfff4e4) {
+export function pult(H, x, z, farbe = 0xfff4e4) {
 	const { s, sperre } = H;
 	s.box('metall', SCHWARZ, x, 0.5, z, 0.34, 1.0, 0.34); s.box('metall', STAHL_D, x, 1.04, z, 0.46, 0.08, 0.46, 0.25, 0, 0);
 	s.box('leucht', L(farbe, 2.2), x, 1.09, z, 0.34, 0.012, 0.3, 0.25, 0, 0); s.box('leucht', L(farbe, 1.6), x, 0.04, z, 0.4, 0.03, 0.4);
@@ -52,7 +62,7 @@ function kiste(H, x, z, b = 1, h = 1, f = 0x1c1d20) { H.s.box('matt', f, x, h / 
 function fass(H, x, z, f = 0x2a2c2f) { H.s.zyl('metall', f, x, 0.48, z, 0.32, 0.32, 0.96, 16); for (const y of [0.25, 0.7]) H.s.torus('metall', STAHL_D, x, y, z, 0.325, 0.016, PI / 2, 0, 0, 16, 4); H.sperre(x - 0.33, z - 0.33, x + 0.33, z + 0.33, 1.0); }
 
 // Laibung eines Durchgangs durch eine dicke Wand (Boden, Seiten, Sturz): achse 'z' = Wand quer zu z, Öffnung x a…b von z = von bis z = bis
-function laibung(H, achse, a, b, von, bis, hh) {
+export function laibung(H, achse, a, b, von, bis, hh) {
 	const { s } = H, W = 0x9a9da1;
 	if (achse === 'z') { s.flach('boden', 0xffffff, 0, a, von, b, bis); s.flach('matt', 0x121314, hh, a, von, b, bis, -1); s.wandX('wand', W, a, von, bis, 0, hh, 1); s.wandX('wand', W, b, von, bis, 0, hh, -1); }
 	else { s.flach('boden', 0xffffff, 0, von, a, bis, b); s.flach('matt', 0x121314, hh, von, a, bis, b, -1); s.wandZ('wand', W, a, von, bis, 0, hh, 1); s.wandZ('wand', W, b, von, bis, 0, hh, -1); }
@@ -116,7 +126,7 @@ function hangar(H) {
 // ---------- Schleuse B (Vorraum mit Tor zum Spiel aus Paket B) und Zugang zum Labor ----------
 function schleuseB(H) {
 	const { s, sperre, atlas2: atlas } = H, B = SCHLEUSE_B, tz = B.tor.z;
-	raum(H, B.x0, B.z0, B.x1, B.z1, B.h, { wandStoff: 'holz', wand: 0xffffff, m: 4, ohneVoute: true, oeffnungen: { o: [[-50, -42, 4.5]], n: [[-67.6, -64.4, 2.6]] } });
+	raum(H, B.x0, B.z0, B.x1, B.z1, B.h, { wandStoff: 'holz', wand: 0xffffff, m: 4, ohneVoute: true, oeffnungen: { o: [[-50, -42, 4.5]], n: [[-69, -63, 4]] } });
 	tor(H, 'x', -56, -50, -42, 4.5, 2.0);
 	s.box('leucht', L(0xfff6ea, 2.2), -63, B.h - 0.04, tz, 12, 0.02, 0.4);
 	// Tor SEKTOR B in der Westwand: schwarzer Rahmen, Leuchtring, geschlossenes Rolltor (das Spiel aus Paket B meldet sich hier an)
@@ -131,18 +141,15 @@ function schleuseB(H) {
 	s.tafel('schild2', atlas.feld('SEKTOR B · LABOR', 56), L(0xffffff, 1.6), [-55.98, 5.25, -46], ...NACH_X, 0.5);
 	for (const [px, pz] of [[-69.3, -51.3], [-56.7, -51.3]]) { pflanze(s, px, 0, pz, 1.9); sperre(px - 0.3, pz - 0.3, px + 0.3, pz + 0.3, 2.2); }
 	H.lichter.push([-63, 4.4, tz, 0xfff0dc, 150, 26]);
-	// Durchgang zum Labor (nur zu Fuß: zwei Poller, Fahrverbot)
-	tor(H, 'z', -38.5, -67.6, -64.4, 2.6, 3.3); laibung(H, 'z', -67.6, -64.4, -40, -37, 2.6);
-	for (const px of [-66.75, -65.25]) { s.zyl('metall', 0xe0b020, px, 0.5, -38.5, 0.1, 0.1, 1.0, 12); s.zyl('leucht', L(0xffe2a0, 1.6), px, 1.01, -38.5, 0.1, 0.1, 0.03, 12); sperre(px - 0.12, -38.62, px + 0.12, -38.38, 1.05); }
-	s.tafel('schild2', atlas.feld('LABOR · NUR ZU FUSS', 56), L(0xffffff, 1.5), [-66, 3.3, -40.02], ...NACH_MZ, 0.34);
-	H.fahrverbot.push([-68.5, -41.4, -63.5, -36.5]);
+	// Durchgang zum Labor (15.12.2026: 6 m breit, für alle Fahrzeuge – keine Poller, kein Fahrverbot mehr)
+	tor(H, 'z', -38.5, -69, -63, 4, 3.3); laibung(H, 'z', -69, -63, -40, -37, 4);
+	s.tafel('schild2', atlas.feld('LABOR', 56), L(0xffffff, 1.5), [-66, 4.4, -40.02], ...NACH_MZ, 0.34);
 }
 
 // ---------- Labor ----------
 function labor(H) {
 	const { s, sperre, atlas2: atlas } = H, A = LABOR, W = 0xe6e8ea, F = A.feld;
-	raum(H, A.x0, A.z0, A.x1, A.z1, A.h, { wand: 0xffffff, boden: 0xffffff, decke: 0x1a1b1d, oeffnungen: { s: [[-67.6, -64.4, 2.6]] } });
-	H.fahrverbot.push([A.x0, A.z0, A.x1, A.z1]);
+	raum(H, A.x0, A.z0, A.x1, A.z1, A.h, { wand: 0xffffff, boden: 0xffffff, decke: 0x1a1b1d, oeffnungen: { s: [[-69, -63, 4]] } });
 	// helle Deckenfelder
 	for (let x = -94; x <= -68; x += 8.6) for (const z of [-30, -23, -16]) { s.box('metall', SCHWARZ, x, A.h - 0.12, z, 5.2, 0.1, 2.2); s.box('leucht', L(0xffffff, 2.2), x, A.h - 0.18, z, 4.8, 0.02, 1.8); }
 	// Roboter-Testfeld: heller Boden, gelb-schwarzer Rand, Raster, Mittellinie
@@ -184,9 +191,8 @@ function labor(H) {
 // ---------- Spielhalle Nord: Lichtjagd (West), Vorraum, Lava-Parcours (Ost) ----------
 function spielNord(H) {
 	const { s, sperre, atlas2: atlas, boeden } = H, A = SPIEL_NORD, LJ = LICHTJAGD, PC = PARCOURS;
-	raum(H, A.x0, A.z0, A.x1, A.z1, A.h, { oeffnungen: { s: [[11.2, 13.8, 3.2]], n: [[15.2, 18.8, 3.2]] } });
-	tor(H, 'z', 33, 11.2, 13.8, 3.2, 3.0); tor(H, 'z', 55, 15.2, 18.8, 3.2, 3.0); // 2 m dicke Wand: Überlappung 3 m laibung(H, 'z', 11.2, 13.8, 32, 34, 3.2); laibung(H, 'z', 15.2, 18.8, 54, 56, 3.2);
-	H.fahrverbot.push([A.x0, 31.2, A.x1, 56.8]);
+	raum(H, A.x0, A.z0, A.x1, A.z1, A.h, { oeffnungen: { s: [[9, 17, 4.5]], n: [[12, 20, 4.5]] } });
+	tor(H, 'z', 33, 9, 17, 4.5, 3.0); tor(H, 'z', 55, 12, 20, 4.5, 3.0); laibung(H, 'z', 9, 17, 32, 34, 4.5); laibung(H, 'z', 12, 20, 54, 56, 4.5); // 2 m dicke Wand: Überlappung 3 m; 15.12.: 8 m breit, ohne Fahrverbot
 	s.tafel('schild2', atlas.feld('SPIELHALLE', 56), L(0xffffff, 1.6), [12.5, 4.0, 31.96], ...NACH_MZ, 0.5); s.tafel('schild2', atlas.feld('SPIELHALLE', 56), L(0xffffff, 1.6), [17, 4.0, 56.06], ...NACH_Z, 0.5);
 	for (let x = 0; x <= 50; x += 12.5) { s.box('matt', 0x070708, x, A.h - 0.35, 44, 0.6, 0.7, 20); s.box('leucht', L(0xfff6ea, 2.2), x + 3, A.h - 0.04, 44, 0.3, 0.02, 14); }
 	bschrift(H, 'LICHTJAGD', 5.2, 37, 0.5, 'w'); bschrift(H, 'LAVA-PARCOURS', 20.4, 51, 0.5, 'o');
@@ -219,37 +225,6 @@ function spielNord(H) {
 	H.lichter.push([13, 6, 44, 0xfff4e6, 260, 40], [-2, 6, 44, 0xeaf4ff, 240, 34], [40, 7, 44, 0xffc8a0, 300, 46]);
 }
 
-// ---------- Ball-Arena (Hoverball): Feld mit Banden, zwei Tore, Tor zur Stunthalle ----------
-function ballArena(H) {
-	const { s, sperre, atlas2: atlas } = H, A = BALL, [fx0, fz0, fx1, fz1] = A.feld, [t0, t1] = A.tor, mx = (fx0 + fx1) / 2, mz = (fz0 + fz1) / 2;
-	raum(H, A.x0, A.z0, A.x1, A.z1, A.h, { oeffnungen: { s: [[2, 12, 4.5]] } });
-	tor(H, 'z', -55, 2, 12, 4.5, 3.0); laibung(H, 'z', 2, 12, -56, -54, 4.5);
-	s.tafel('schild2', atlas.feld('BALL-ARENA', 56), L(0xffffff, 1.6), [7, 5.3, -56.06], ...NACH_MZ, 0.6);
-	// Spielfeld: dunkler Glanzboden, Linien, Mittelkreis, Torräume in Teamfarbe (West = orange, Ost = blau)
-	s.flach('farbe', 0x0b0c0e, 0.012, fx0, fz0, fx1, fz1);
-	for (const [a, b, c, d] of [[fx0, fz0, fx1, fz0 + 0.1], [fx0, fz1 - 0.1, fx1, fz1], [fx0, fz0, fx0 + 0.1, fz1], [fx1 - 0.1, fz0, fx1, fz1], [mx - 0.05, fz0, mx + 0.05, fz1]]) s.flach('farbe', 0xd9d8d2, 0.02, a, b, c, d);
-	s.ring('farbe', 0xd9d8d2, mx, 0.02, mz, 3.9, 4.0, 56); s.ring('leucht', VOUTE, mx, 0.03, mz, 0.4, 0.46, 24);
-	const ORANGE = 0xff8a2a, BLAU = 0x2ea6ff;
-	for (const [x, f, n] of [[fx0, ORANGE, 1], [fx1, BLAU, -1]]) {
-		s.flach('farbe', f === ORANGE ? 0x3a2010 : 0x10243a, 0.016, Math.min(x, x + n * 5), t0 - 2, Math.max(x, x + n * 5), t1 + 2);
-		// Tor: Rahmen in Teamfarbe, dunkles Netz dahinter (im Wandstreifen)
-		for (const z of [t0, t1]) s.box('leucht', L(f, 2.4), x - n * 0.1, A.torHoch / 2, z, 0.16, A.torHoch, 0.16); s.box('leucht', L(f, 2.4), x - n * 0.1, A.torHoch, (t0 + t1) / 2, 0.16, 0.16, t1 - t0 + 0.16);
-		s.q('matt', 0x050506, x - n * 0.2, 0, t0, x - n * 1.9, A.torHoch, t1); s.wandX('netz', [0.8, 0.8, 0.8], x - n * 0.22, t0, t1, 0, A.torHoch, n, 0.4);
-		s.tafel('schild2', atlas.feld(f === ORANGE ? 'ORANGE' : 'BLAU', 56), L(f, 2.2), [x + n * 2.6, 0.022, (t0 + t1) / 2], [0, 0, -n], [-n, 0, 0], 0.9); // vom Feld aus lesbar
-	}
-	// Banden rund ums Feld (1 m, Glasaufsatz), offen an den Toren und am Tor zur Stunthalle
-	const bande = (x0, z0, x1, z1) => { s.q('metall', 0x1a1b1d, x0, 0, z0, x1, 1.0, z1); s.q('glas', GLAS, x0, 1.0, z0, x1, 2.2, z1); sperre(x0, z0, x1, z1, 2.2); };
-	bande(fx0 - 0.2, fz1, fx1 + 0.2, fz1 + 0.16); bande(fx0 - 0.2, fz0 - 0.16, 2, fz0); bande(12, fz0 - 0.16, fx1 + 0.2, fz0);
-	for (const [x, n] of [[fx0, -1], [fx1, 1]]) { bande(Math.min(x, x + n * 0.16), fz0, Math.max(x, x + n * 0.16), t0); bande(Math.min(x, x + n * 0.16), t1, Math.max(x, x + n * 0.16), fz1); sperre(Math.min(x + n * 1.9, x + n * 2), t0, Math.max(x + n * 1.9, x + n * 2), t1, A.torHoch + 0.4); }
-	s.band('warn', 0xffffff, [2, 0.02, fz0 - 0.5], [12, 0.02, fz0 - 0.5], [0, 0, 0.5], 0.8, [0, 1, 0]);
-	s.tafel('schild2', atlas.feld('HOVERBALL', 80), L(0xffffff, 1.7), [mx, 6.6, A.z1 - 0.05], ...NACH_MZ, 1.2);
-	s.tafel('schild2', atlas.feld('BALL INS GEGNERISCHE TOR · ALLE FAHRZEUGE ERLAUBT', 48), L(0xffffff, 1.3), [mx, 5.5, A.z1 - 0.05], ...NACH_MZ, 0.4);
-	for (let x = fx0 + 4; x < fx1; x += 8.5) { s.box('matt', 0x070708, x, A.h - 0.3, mz, 0.5, 0.6, A.z1 - A.z0); s.box('leucht', L(0xfff6ea, 2.4), x + 2.2, A.h - 0.04, mz, 0.3, 0.02, 15); }
-	pult(H, A.pult.x, A.pult.z, 0xffd23a);
-	bschrift(H, 'BALL-ARENA · BUGGYS', 14, -60.6, 0.5, 's');
-	H.lichter.push([mx - 11, 7, mz, 0xfff4e6, 320, 44], [mx + 11, 7, mz, 0xfff4e6, 320, 44]);
-}
-
 // Pulte der Wettkämpfe in den alten Bereichen (Kartbahn, Paintball)
 function altePulte(H, name) {
 	if (name === 'kart') { pult(H, PULTE.kart.x, PULTE.kart.z, 0xffd23a); bschrift(H, 'RENNEN', PULTE.kart.x, PULTE.kart.z + 1.2, 0.3, 's'); }
@@ -269,6 +244,7 @@ export function baueAusbau(H, bereich) {
 	bereich('hangar', [HANGAR.x0, HANGAR.z0, -56, HANGAR.z1], 110, () => hangar(H));
 	bereich('labor', [LABOR.x0, SCHLEUSE_B.z0, -56, LABOR.z1], 75, () => { schleuseB(H); labor(H); altePulte(H, 'tresor'); });
 	bereich('spielnord', [SPIEL_NORD.x0, SPIEL_NORD.z0, SPIEL_NORD.x1, SPIEL_NORD.z1], 75, () => { spielNord(H); altePulte(H, 'kart'); altePulte(H, 'kino'); });
-	bereich('ball', [BALL.x0, BALL.z0, BALL.x1, BALL.z1], 75, () => { ballArena(H); altePulte(H, 'paint'); altePulte(H, 'schilder'); });
-	return { HANGAR, LUKE, LABOR, SCHLEUSE_B, SPIEL_NORD, LICHTJAGD, PARCOURS, BALL, PULTE };
+	bereich('lager', [LAGER.x0, LAGER.z0, 62, LAGER.z1], 90, () => { baueLagerHalle(H); altePulte(H, 'paint'); altePulte(H, 'schilder'); });
+	bereich('ball', [BALL.x0, BALL.z0, BALL.x1, BALL.z1], 140, () => baueArena(H));
+	return { HANGAR, LUKE, LAGER, LABOR, SCHLEUSE_B, SPIEL_NORD, LICHTJAGD, PARCOURS, BALL, PULTE };
 }

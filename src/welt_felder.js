@@ -14,7 +14,7 @@ import { SHADER_HEBE } from './boden_detail.js'; // Optik-Update 15.12.2026: dun
 
 const FELD = 5, N = 50; // Kantenlänge eines Felds in Metern, Felder je Kachelkante
 // Je Qualitätsstufe: R = bis dahin (Meter) reicht der Bewuchs, n = Zahl der Schichten. minimal: aus.
-const STUFE = { niedrig: { R: 55, n: 3 }, mittel: { R: 130, n: 8 }, hoch: { R: 230, n: 16 }, ultra: { R: 400, n: 16 } }; // 08.12.2026 größer (vorher 45 / 110 / 180)
+const STUFE = { niedrig: { R: 80, n: 3 }, mittel: { R: 130, n: 8 }, hoch: { R: 230, n: 16 }, ultra: { R: 400, n: 16 } }; // 08.12.2026 größer (vorher 45 / 110 / 180)
 // Wuchshöhe je Art in Metern (Nummern wie in baue_stadt.py: 1 Wiese, 2 Getreide, 3 Raps, 4 Mais, 5 Stoppel)
 const HOCH = [0, 0.2, 0.75, 1.2, 2.0, 0.15];
 // fester Zufallswert 0…1 aus ganzen Zahlen
@@ -174,7 +174,13 @@ export class Felder {
 					fHell = mix(1.0, (0.55 + 0.7 * fSpitze * fSpitze + 0.5 * vFeld.x * vFeld.x) * (0.86 + 0.28 * h1.b), vNah); // unten dunkel (Schatten im Bestand), Spitzen hell
 				}
 				#endif`)
-				.replace('#include <map_fragment>', 'diffuseColor.rgb = diffuseColor.rgb * hebeSchatten(fLuft) * fHell + max(fHell - 1.0, 0.0) * vec3(0.02, 0.024, 0.011);'); // Spitzen etwas frischer als das (auf Äckern sehr dunkle) Luftbild
+				.replace('#include <map_fragment>', `
+					// Dunkle Äcker (frisch gepflügt, Winterbild im Luftbild): Der Bestand wäre sonst fast schwarz und sähe flach aus. Bei dunklem Luftbild färbt er sich
+					// zu einem gedeckten Stroh-Oliv (wie der Gerstenacker bei x −3687 / z −3682, den Ole als Vorbild nannte), je dunkler, desto mehr (15.12.2026).
+					vec3 fBasis = hebeSchatten(fLuft); float fLum = dot(fBasis, vec3(0.3333));
+					float fRoh = dot(fLuft, vec3(0.3333)); // Maß ist das ROHE Luftbild: hebeSchatten hebt die Dunkelheit schon an, danach wirkte die Mischung kaum (Prüfer 15.12.: Äcker blieben blauschwarz)
+					fBasis = mix(fBasis, vec3(0.30, 0.27, 0.11) * (0.8 + 0.5 * fLum * 4.0), smoothstep(0.24, 0.08, fRoh) * 0.9 * step(0.5, vReihe.z));
+					diffuseColor.rgb = diffuseColor.rgb * fBasis * fHell + max(fHell - 1.0, 0.0) * vec3(0.02, 0.024, 0.011);`); // Spitzen etwas frischer als das (auf Äckern sehr dunkle) Luftbild
 		};
 		mat.customProgramCacheKey = () => 'feld-schichten';
 		return mat;

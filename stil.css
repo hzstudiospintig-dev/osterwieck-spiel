@@ -145,6 +145,7 @@ body.touch #mess { top: auto; bottom: 16px; }
 #tSpring { width: 72px; height: 72px; right: calc(112px + env(safe-area-inset-right)); bottom: calc(104px + env(safe-area-inset-bottom)); font-size: 12px; } /* Klettern */
 #tRunter { bottom: calc(22px + env(safe-area-inset-bottom)); }
 #tHand { width: 72px; height: 72px; right: calc(194px + env(safe-area-inset-right)); bottom: calc(26px + env(safe-area-inset-bottom)); font-size: 11px; }
+#tRueck { width: 72px; height: 72px; right: calc(194px + env(safe-area-inset-right)); bottom: calc(104px + env(safe-area-inset-bottom)); font-size: 11px; }
 #tFahrer { width: 72px; height: 72px; right: calc(112px + env(safe-area-inset-right)); bottom: calc(26px + env(safe-area-inset-bottom)); }
 body.touch #hoehe { font-size: 11px; }
 #touch #tStart { width: 44px; height: 44px; right: calc(10px + env(safe-area-inset-right)); top: max(8px, env(safe-area-inset-top)); font-size: 22px; }
@@ -314,3 +315,7 @@ body.ohneHilfe #hilfe, body.ohneHilfe #hilfePad { display: none !important; }
 #beendet { position: fixed; inset: 0; z-index: 9999; background: #000; color: #ddd; display: flex; align-items: center; justify-content: center; text-align: center; font: 16px system-ui, sans-serif; }
 #beendet b { font-size: 26px; color: #fff; display: block; margin-bottom: 10px; }
 #beendet button { margin-top: 18px; padding: 10px 22px; font-size: 16px; border-radius: 8px; border: 1px solid #666; background: #222; color: #fff; outline: 3px solid #fff; }
+
+/* Fernglas angelegt (fernglas.js): Anzeigen weg, nur Bild, Maske und Zoom-Anzeige */
+body.fernAn #oben, body.fernAn #hilfe, body.fernAn #hilfePad, body.fernAn #quellen, body.fernAn #tacho, body.fernAn #tipp:empty, body.fernAn .rnKnopf { opacity: 0; pointer-events: none; }
+@media (max-height: 520px) { .waffenKnoepfe { right: 236px !important; bottom: 10px !important; flex-direction: row !important; } }

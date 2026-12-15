@@ -39,7 +39,17 @@ const ZAUN_X = 92.6;                                                            
 const oben = (x, z) => Math.max(2.0, 2.165 + 0.0323 * (Math.min(x, 90) - 46) + 0.0213 * Math.max(0, x - 90) + 0.035 * (z + 58));
 const ostwandX = z => 29.9 - 0.3605 * (z + 43.8);
 
-// Höhe der Lauffläche über dem Hofpflaster (eigene Meter)
+// Holztreppe am Nordflügel (15.12.2026 begehbar): Fußpunkt a, Ende des Laufs b, Ende des Podests c (alles auf der Mittellinie), halbe Breite hw, Höhe oben; setzt baueFluegel()
+let TREPPE = null;
+function treppeHoehe(x, z) {
+	const T = TREPPE; if (!T) return null;
+	const dx = T.c[0] - T.a[0], dz = T.c[1] - T.a[1], L = Math.hypot(dx, dz), t = ((x - T.a[0]) * dx + (z - T.a[1]) * dz) / (L * L), q = ((x - T.a[0]) * -dz + (z - T.a[1]) * dx) / L;
+	if (t < 0 || t > 1 || Math.abs(q) > T.hw) return null;
+	const lauf = T.lauf / L; return T.oben * Math.min(1, t / lauf);
+}
+// Höhe der Lauffläche über dem Hofpflaster (eigene Meter) – zum Laufen inklusive der begehbaren Holztreppe; das Gelände selbst (niveau) kennt sie nicht
+export function laufNiveau(x, z) { const h = treppeHoehe(x, z); return h === null ? niveau(x, z) : Math.max(h, niveau(x, z)); }
+// Höhe des Geländes über dem Hofpflaster (eigene Meter)
 export function niveau(x, z) {
 	if (z > TR.z0 && z < TR.z1 && x > TR.x0 && x < TR.x1) return 0.8 + (oben(TR.x1, z) - 0.8) * (x - TR.x0) / (TR.x1 - TR.x0);
 	if (x >= mauerX(z)) return oben(x, z);
@@ -73,7 +83,7 @@ export class Badersleben extends Hof {
 	// ---------- Welt: Boden, Sperren ----------
 	boden(x, z) {
 		if (!this.gueltig || !this.inBox(x, z)) return null; const lx = x - this.o[0], lz = z - this.o[1]; if (!this.imFlur(lx, lz)) return null;
-		return { y: this.basis + niveau(lx, lz) + 0.02, b: this.belag(lx, lz) };
+		return { y: this.basis + laufNiveau(lx, lz) + 0.02, b: this.belag(lx, lz) };
 	}
 	belag(lx, lz) { if (lx >= mauerX(lz) || lx > ostwandX(lz) + 3) return this.beet && imVieleck(lx, lz, this.beet) ? BEL.ACKER : BEL.WIESE; return BEL.KOPF; }
 	blockiert(x, z, r) { if (!this.aktiv || !this.inBox(x, z, 3)) return null; return this.B.sperren.pruefe(x - this.o[0], z - this.o[1], r); }
@@ -223,7 +233,10 @@ export class Badersleben extends Hof {
 			for (const [u, y] of [[u0, 0], [u0 + (u1 - u0) * 0.5, OBEN * 0.5], [u1, OBEN], [uT - sg * PL / 2, OBEN]]) B.balken('holz', nh.P(u, y - (y ? 0.2 : 0), 1.12), nh.P(u, y + 1.0, 1.12), 0.07, 0.07, DUNK); // Pfosten
 			for (const [u, y] of [[u0 + (u1 - u0) * 0.5, 0], [u1, 0], [uT - sg * PL / 2, 0]]) B.balken('holz', nh.P(u, y, 0.62), nh.P(u, OBEN - 0.08, 0.62), 0.09, 0.09, DUNK); // Stützen unter Lauf und Podest
 			B.balken('holz', nh.P(u0, 1.0, 1.12), nh.P(u1, OBEN + 1.0, 1.12), 0.05, 0.07, HOL); B.balken('holz', nh.P(u1, OBEN + 1.0, 1.12), nh.P(uT - sg * PL / 2, OBEN + 1.0, 1.12), 0.05, 0.07, HOL); // Handlauf
-			const [mx, mz] = nh.xz((u0 + uT - sg * PL / 2) / 2, 0.62); B.sperren.kasten(mx, mz, (LAUF + PL) / 2, 0.55, nh.dreh(), { haus: true, oben: 4 }); }
+			// begehbar: Mittellinie für laufNiveau(); gesperrt sind nur die Seiten (Wangen mit Geländer), nicht mehr der ganze Lauf
+			TREPPE = { a: nh.xz(u0, 0.62), c: nh.xz(uT - sg * PL / 2, 0.62), lauf: Math.abs(u1 - u0), hw: 0.46, oben: OBEN };
+			{ const [mx, mz] = nh.xz((u0 + uT - sg * PL / 2) / 2, 0.1), [nx2, nz2] = nh.xz((u0 + uT - sg * PL / 2) / 2, 1.12); for (const [x2, z2] of [[mx, mz], [nx2, nz2]]) B.sperren.kasten(x2, z2, (LAUF + PL) / 2, 0.07, nh.dreh(), { haus: true, oben: 4 });
+				const [ex, ez] = nh.xz(uT - sg * PL / 2 - sg * 0.12, 0.62); B.sperren.kasten(ex, ez, 0.07, 0.55, nh.dreh(), { haus: true, oben: 4 }); } } // Abschluss am Podestende: man fällt nicht hinaus
 		B.kasten('licht', ...nh.xz(8.1, 0.12), 2.3, 0.14, 0.14, 0.22, -20.2, '#fff1cf');
 		{ const ta = Math.min(uT + sg * 5.25, uT - sg * 0.65) - 0.15, tb = Math.max(uT + sg * 5.25, uT - sg * 0.65) + 0.15; // Schieferdach über den Stalltüren: an der Holztreppe ausgespart
 			for (const [a0, a1] of [[1.5, ta], [tb, 18.4]]) if (a1 - a0 > 0.3) B.flaeche('schiefer', nh.P(a0, 2.95, 0.02), nh.P(a1, 2.95, 0.02), nh.P(a1, 2.62, 1.25), nh.P(a0, 2.62, 1.25), '#c9c9c9', [N[0] * 0.3, 1, N[1] * 0.3]);

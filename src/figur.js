@@ -397,7 +397,7 @@ function baue(look, fein) {
 		}
 		const kraft = laeuft ? Math.min(1, 0.45 + tempo / 7) : 0;
 		const ziel = (teil, achse, wert, flink = 14) => { teil.rotation[achse] += (wert - teil.rotation[achse]) * Math.min(1, dt * flink); };
-		ziel(ober, 'x', 0);
+		ziel(ober, 'x', 0); ziel(ober, 'y', 0); ziel(ober, 'z', 0); // Oberkörper-Drehung (Hoverboard, Waffe) löst sich wieder
 		if (schwanz) schwanz.visible = true;
 		if (rueckG) rueckG.visible = true;
 		// Haltungen der Talwiese (Hängematte, Rudern, Waffe) drehen Schulter, Ellbogen und Hüfte auch seitlich (y/z): weich zurück in die Ruhe.
@@ -428,7 +428,7 @@ function baue(look, fein) {
 		if (rueckG) rueckG.visible = !an;   // Rucksack, Turnbeutel, Umhang ebenso
 		for (const teil of hoch) teil.visible = !an;
 		if (schale) schale.scale.y = an ? 0.86 : 1; // Banane duckt sich unter das Dach
-		innen.position.y = 0; innen.rotation.x = 0; ober.rotation.x = 0;
+		innen.position.y = 0; innen.rotation.x = 0; ober.rotation.set(0, 0, 0);
 		for (const a of arme) {
 			a.schulter.rotation.x = an ? (lenkt ? -1.1 : -0.4) : 0;
 			a.schulter.rotation.y = 0; a.ellbogen.rotation.y = a.ellbogen.rotation.z = 0;
@@ -437,6 +437,15 @@ function baue(look, fein) {
 		}
 	}
 
+	// Zwei Knochen-Rechner (siehe sitzeMoto, stehePose)
+	// Zwei Knochen (Längen a, b) erreichen einen Punkt (dz, dy) relativ zum Gelenk: Winkel des oberen Knochens aus der Senkrechten
+	// nach vorn (alpha) und Beugung im Zwischengelenk (beta). knieVor: Das Zwischengelenk zeigt nach vorn (Knie) bzw. nach hinten (Ellbogen).
+	const zweiKnochen = (a, b, dz, dy, knieVor) => {
+		const d = Math.min(Math.hypot(dz, dy), a + b - 0.002), psi = Math.atan2(dz, -dy);
+		const A = Math.acos(THREE.MathUtils.clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1));
+		const beta = Math.PI - Math.acos(THREE.MathUtils.clamp((a * a + b * b - d * d) / (2 * a * b), -1, 1));
+		return { alpha: knieVor ? psi + A : psi - A, beta };
+	};
 	// Sitzhaltung auf einem Motorrad (Motocross): Beine angewinkelt, Füße auf den Rasten, Oberkörper nach vorn, Hände am Lenker.
 	// Ziele in Metern bei 1,80 m Körpergröße, von der Hüfte aus gemessen (z = nach vorn, y = nach oben):
 	// fuss = Fußrast, griff = Lenkergriff, vor = Neigung des Oberkörpers (rad). Die Gelenke rechnet ein Zwei-Knochen-Rechner aus.
@@ -445,17 +454,11 @@ function baue(look, fein) {
 		sitze(an, true);
 		if (!an) return null;
 		const fuss = z.fuss || { z: 0.1, y: -0.66 }, griff = z.griff || { z: 0.44, y: 0.16 }, vor = z.vor ?? 0.42, k = groesse / 1.8;
-		// Zwei Knochen (Längen a, b) erreichen einen Punkt (dz, dy) relativ zum Gelenk: Winkel des oberen Knochens aus der Senkrechten
-		// nach vorn (alpha) und Beugung im Zwischengelenk (beta). knieVor: Das Zwischengelenk zeigt nach vorn (Knie) bzw. nach hinten (Ellbogen).
-		const zweiKnochen = (a, b, dz, dy, knieVor) => {
-			const d = Math.min(Math.hypot(dz, dy), a + b - 0.002), psi = Math.atan2(dz, -dy);
-			const A = Math.acos(THREE.MathUtils.clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1));
-			const beta = Math.PI - Math.acos(THREE.MathUtils.clamp((a * a + b * b - d * d) / (2 * a * b), -1, 1));
-			return { alpha: knieVor ? psi + A : psi - A, beta };
-		};
 		for (const b of beine) {
-			const r = zweiKnochen(0.42, 0.5, fuss.z / k, fuss.y / k, true);
-			b.huefte.visible = true; b.huefte.rotation.x = -r.alpha; b.knie.rotation.x = r.beta; b.fuss.rotation.x = 0.35;
+			// fuss.x (optional) = seitlicher Abstand des Fußes von der Mitte (m): Das Bein spreizt nach außen (Trittbretter am Hoverbike)
+			const reach = Math.hypot(fuss.z, fuss.y) / k, sp = fuss.x ? Math.asin(THREE.MathUtils.clamp((fuss.x / k - 0.092) / Math.max(0.3, reach), 0, 0.7)) : 0, ca = Math.cos(sp);
+			const r = zweiKnochen(0.42, 0.5, fuss.z / k / ca, fuss.y / k / ca, true);
+			b.huefte.visible = true; b.huefte.rotation.x = -r.alpha; b.huefte.rotation.z = b.seite * sp; b.knie.rotation.x = r.beta; b.fuss.rotation.x = fuss.x ? r.alpha - r.beta : 0.35;
 		}
 		ober.rotation.x = vor;
 		// Schulter relativ zur Hüfte: 0,49 m über der Hüfte, mit dem Oberkörper nach vorn gedreht
@@ -465,6 +468,25 @@ function baue(look, fein) {
 			a.schulter.rotation.x = -r.alpha - vor; // der Oberkörper dreht die Schulter schon mit
 			a.schulter.rotation.z = a.seite * 0.3;
 			a.ellbogen.rotation.x = -r.beta;
+		}
+		return true;
+	}
+
+	// Stehhaltung mit beiden Füßen auf festen Punkten (Hoverboard, 15.12.2026): jedes Bein zielt per Zwei-Knochen-Rechner auf seinen Fußpunkt.
+	// z = { fuss0, fuss1: { z, y } (Punkte von der Hüfte aus in m bei 1,80 m; fuss0 = linkes Bein (+X), fuss1 = rechtes), spreiz (Beine nach außen, rad),
+	//       vor (Oberkörper nach vorn, rad), dreh (Oberkörper drehen, rad), arm0, arm1: { x, z, e } (Schulter x/z, Ellbogen x in rad) }
+	// Die Höhe setzt der Aufrufer: Gruppe-y = Standfläche − (0,92 + fuss.y) × Körpergröße / 1,80 (bei gleichen Fußhöhen).
+	function stehePose(z = {}) {
+		sitze(false);
+		const k = groesse / 1.8, f = [z.fuss0 || { z: 0.12, y: -0.74 }, z.fuss1 || { z: -0.12, y: -0.74 }];
+		beine.forEach((b, i) => {
+			const t = f[b.seite > 0 ? 0 : 1], ca = Math.cos(z.spreiz ?? 0), r = zweiKnochen(0.42, 0.5, t.z / k / ca, t.y / k / ca, true); // Abspreizen kürzt die senkrechte Reichweite: ausgleichen
+			b.huefte.visible = true; b.huefte.rotation.set(-r.alpha, 0, b.seite * (z.spreiz ?? 0)); b.knie.rotation.set(r.beta, 0, 0); b.fuss.rotation.set(-(r.beta - r.alpha) + (t.neig ?? 0), 0, 0); // Fuß bleibt waagerecht
+		});
+		ober.rotation.set(z.vor ?? 0.15, z.dreh ?? 0, 0);
+		for (const a of arme) {
+			const q = (a.seite > 0 ? z.arm0 : z.arm1) || { x: 0, z: 0.5, e: -0.3 };
+			a.schulter.rotation.set(q.x, 0, a.seite * q.z); a.ellbogen.rotation.set(q.e, 0, 0);
 		}
 		return true;
 	}
@@ -512,7 +534,7 @@ function baue(look, fein) {
 		return out;
 	}
 
-	const figur = { gruppe, bewege, klettere, sitze, sitzeMoto, sitzeAuf, kopfAus, augeLokal, groesse, look, beiSchritt: null, gelenke: { beine, arme, ober, innen } }; // gelenke: Talwiese (Liegen, Rudern, Rauchen) // beiSchritt(tempo): setzt ton.js
+	const figur = { gruppe, bewege, klettere, sitze, sitzeMoto, stehePose, sitzeAuf, kopfAus, augeLokal, groesse, look, beiSchritt: null, schrittPhase: () => phase, gelenke: { beine, arme, ober, innen } }; // gelenke: Talwiese (Liegen, Rudern, Rauchen) // beiSchritt(tempo): setzt ton.js
 	return figur;
 }
 

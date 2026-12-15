@@ -143,6 +143,8 @@ export class Tageszeit {
 		if (this.raffer === 1 && !this.rafferGewollt) this.raffer = 0; // feste Uhrzeit bleibt stehen
 		this.test = true; this.letzte = -1e9;
 	}
+	// Zurück zur echten Uhr (Einstellung „Tageszeit: Echt“, 15.12.2026)
+	setzeEcht() { this.fest = null; this.raffer = 1; this.rafferGewollt = false; this.test = false; this.letzte = -1e9; }
 	setzeRaffer(faktor) {
 		this.spielAb = this.jetzt(); this.echtAb = Date.now();
 		this.raffer = faktor; this.rafferGewollt = true; if (this.fest === null) this.fest = this.spielAb;
@@ -285,7 +287,7 @@ export class Tageszeit {
 
 	// Echte Lichter nur an den nächsten Laternen um den Spieler (PC: hoch 6, mittel 3; Handy und kleine Stufen: keine).
 	pflegeLampen(jetztBild, dt, ort) {
-		const stufe = this.stufe(), zahl = !this.dunkel || this.handy ? 0 : stufe === 'hoch' ? 6 : stufe === 'mittel' ? 3 : 0;
+		const stufe = this.stufe(), zahl = !this.dunkel || this.handy ? 0 : stufe === 'ultra' ? 10 : stufe === 'hoch' ? 6 : stufe === 'mittel' ? 3 : 0;
 		if (zahl !== this.lampenZahl) { // Lichter an- oder abmelden (die Grafikkarte übersetzt die Oberflächen dann einmal neu)
 			this.lampenZahl = zahl; this.letzte = -1e9; // Lichtkreise gleich an die neue Zahl anpassen
 			while (this.lampen.length < zahl) { const licht = new THREE.PointLight(LATERNE, 0, 24, 2); licht.castShadow = false; this.scene.add(licht); this.lampen.push({ licht, schluessel: '', ziel: 0, k: 0 }); }

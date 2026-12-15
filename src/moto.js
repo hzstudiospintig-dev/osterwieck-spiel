@@ -16,22 +16,30 @@ export const MOTO_ART0 = FUHRPARK.length + 1;
 
 // Datenblatt im „50-PS-Modus“ (Ole besitzt eine Stark Varg; Werte aus dem Gedächtnis, nicht nachgeschlagen):
 // kw = Leistung, kg = Gewicht ohne Fahrer, vmax = Höchsttempo in km/h (abgeregelt), null100 = Sekunden auf 100 km/h.
-const VARG_TECHNIK = { motor: 'Elektro, 37 kW (50-PS-Modus), Riemenantrieb', kw: 37, kg: 118, vmax: 120, abgeregelt: true, null100: 3.3, cwA: 0.42 };
+// Seit 15.12.2026 (Ole): Mit Enduro-Rädern (Stollenreifen, Speichenräder) 135 km/h, mit Supermoto-Rädern (glatte Straßenreifen, breite Gussräder) 167 km/h.
+const VARG_TECHNIK = { motor: 'Elektro, 37 kW (50-PS-Modus), Riemenantrieb · Enduro-Räder', kw: 37, kg: 118, vmax: 135, abgeregelt: true, null100: 3.3, cwA: 0.42 };
+const VARG_SUPERMOTO = { motor: 'Elektro, 37 kW (50-PS-Modus), Riemenantrieb · Supermoto-Räder', kw: 37, kg: 118, vmax: 167, abgeregelt: true, null100: 3.1, cwA: 0.4 };
 export const MOTOS = [
 	{ modell: 'varg', name: 'Stark Varg grau', farbe: 0x7d848b, kz: 'HZ OW 109', antrieb: 'heck', fahr: { zug: 12 }, technik: VARG_TECHNIK },
 	{ modell: 'varg', name: 'Stark Varg weiß', farbe: 0xeeeeea, kz: 'HZ OW 110', antrieb: 'heck', fahr: { zug: 12 }, technik: VARG_TECHNIK },
+	// Supermoto-Bereifung (Art-Nummern hinter den Hof-Autos, siehe main.js MOTO2_ART0)
+	{ modell: 'varg', reifen: 'supermoto', name: 'Stark Varg Supermoto grau', farbe: 0x7d848b, kz: 'HZ OW 111', antrieb: 'heck', fahr: { zug: 12 }, technik: VARG_SUPERMOTO },
+	{ modell: 'varg', reifen: 'supermoto', name: 'Stark Varg Supermoto weiß', farbe: 0xeeeeea, kz: 'HZ OW 112', antrieb: 'heck', fahr: { zug: 12 }, technik: VARG_SUPERMOTO },
 ];
 
 // ---------- Fahrverhalten: alle Werte zum Nachstimmen ----------
 // Lenken: Das Motorrad folgt einer Wunsch-Gierrate (rad/s). Im Stand gar nicht (es steht auf der Stütze und kippt nicht),
 // langsam sehr eng, schnell ruhig und stabil. Die Schräglage ergibt sich daraus: tan(Winkel) = Tempo × Gierrate / g.
 export const LENKEN = {
-	R_MIN: 2.2,      // m: engster Kreis bei Schrittgeschwindigkeit
-	A_QUER: 10,      // m/s²: so viel Seitenkraft halten die Stollenreifen (1 g ≈ 45° Schräglage)
-	V_STAB: 28,      // m/s: bei diesem Tempo ist der Lenkausschlag auf die Hälfte gedämpft (stabil bei Tempo)
-	K_FOLGE: 9,      // 1/s: wie schnell die Gierrate dem Wunsch folgt
+	// Seit 15.12.2026 (Ole: „lenkbar nur unter 30–40 km/h“): echte Vorderradlenkung (Fahrradmodell: Gierrate = Tempo · tan(Lenkwinkel) / Radstand)
+	// UND Schräglage. Der Lenkwinkel nimmt mit dem Tempo ab, wird aber nie null; bei hohem Tempo begrenzt die Haftung (Schräglage) die Kurve.
+	D0: 0.62,        // rad: Lenkwinkel im Schritttempo (≈ 36°, Kreis von 2,2 m)
+	V_D: 9,          // m/s: bei diesem Tempo ist der Lenkwinkel schon deutlich kleiner (Dämpfung ∝ 1 / (1 + (v/V_D)^1,5))
+	A_QUER: 17.5,    // m/s²: so viel Seitenkraft halten die Stollenreifen (1,8 g; 15.12. nachgebessert: bei 130 km/h waren es nur 18°/s, jetzt ≈ 25°/s, bei 90 km/h 38°/s)
+	V_STAB: 110,     // m/s: sanfte Dämpfung der Wunsch-Gierrate bei sehr hohem Tempo (stabil, aber nicht träge)
+	K_FOLGE: 12,     // 1/s: wie schnell die Gierrate dem Wunsch folgt
 	LEHN_MAX: 0.95,  // rad: größte Schräglage (≈ 54°)
-	LEHN_FOLGE: 9,   // 1/s: wie schnell sich das Motorrad hinlegt bzw. aufrichtet
+	LEHN_FOLGE: 10,  // 1/s: wie schnell sich das Motorrad hinlegt bzw. aufrichtet
 };
 
 // Wheelie: Winkel des Vorderrads über dem Boden θ (rad, 0 = beide Räder am Boden). Modell: θ'' = Heben − Schwerkraft − Dämpfung · θ'.
@@ -135,10 +143,10 @@ class Sammler {
 }
 
 // Rad mit Stollenreifen: Reifen (jeder zweite Abschnitt ein Stollen), Felge, Nabe und Speichen. nah = fein, sonst grob.
-function baueRad(R, rimR, breite, nah) {
+function baueRad(R, rimR, breite, nah, slick = false) {
 	const s = new Sammler(), tube = (R - rimR) / 2, tub = nah ? 32 : 14;
 	const torus = new THREE.TorusGeometry(R - tube, tube, nah ? 6 : 5, tub);
-	if (nah) { // Stollen: jeder zweite Abschnitt des Reifens wächst nach außen, dazwischen Rillen
+	if (nah && !slick) { // Stollen: jeder zweite Abschnitt des Reifens wächst nach außen, dazwischen Rillen
 		const pos = torus.attributes.position, nor = torus.attributes.normal;
 		for (let j = 0; j <= 6; j++) for (let i = 0; i <= tub; i++) {
 			const k = j * (tub + 1) + i, schulter = j === 1 || j === 5, d = (i + (schulter ? 1 : 0)) % 2 ? (schulter ? 0.02 : 0.024) : -0.006; // Schachbrett-Stollen: Mitte und Schulter versetzt (nach Foto der Stark Varg)
@@ -147,7 +155,11 @@ function baueRad(R, rimR, breite, nah) {
 	}
 	s.form('gummi', torus, 0, 0, 0, 0, Math.PI / 2, 0, 1, 1, breite / (2 * tube));
 	s.walze('metall', rimR + 0.004, breite * 0.78, 0, 0, 0, nah ? 18 : 10, true);
-	if (nah) {
+	if (nah && slick) { // Supermoto: glatter Straßenreifen, breite Gussfelge mit sechs kräftigen Speichen in Gold
+		s.walze('metall', 0.04, 0.12, 0, 0, 0, 10);
+		for (let i = 0; i < 3; i++) s.kiste('gold', 0.03, rimR * 2 - 0.02, 0.035, 0, 0, 0, i / 3 * Math.PI, 0, 0);
+		s.walze('gold', rimR - 0.004, breite * 0.9, 0, 0, 0, 22, true);
+	} else if (nah) {
 		s.walze('metall', 0.034, 0.1, 0, 0, 0, 8);
 		// Speichenrad: 36 dünne Speichen (18 Durchmesser, abwechselnd links/rechts versetzt wie die Speichenflansche), Bremsscheibe am Hinterrad kommt vom Aufrufer
 		for (let i = 0; i < 18; i++) s.kiste('metall', 0.004, rimR * 2 - 0.03, 0.004, i % 2 ? 0.022 : -0.022, 0, 0, i / 18 * Math.PI, 0, 0);
@@ -279,8 +291,8 @@ export function baueMotoModell(spec) {
 	nahG.add(rahmen);
 	// Räder (nah drehen sich; Mitte der Achse)
 	const radV = new THREE.Group(), radH = new THREE.Group();
-	const rv = baueRad(AV.y, 0.267, 0.1, true), rh = baueRad(AH.y, 0.228, 0.125, true);
-	for (const [r, g] of [[rv, radV], [rh, radH]]) for (const key of ['gummi', 'metall']) { const geo = r.fertig(key); if (geo) g.add(mesh(geo, matVon[key], key !== 'gummi' || true)); }
+	const slick = spec.reifen === 'supermoto', rv = baueRad(AV.y, 0.267, slick ? 0.12 : 0.1, true, slick), rh = baueRad(AH.y, 0.228, slick ? 0.16 : 0.125, true, slick);
+	for (const [r, g] of [[rv, radV], [rh, radH]]) for (const key of ['gummi', 'metall', 'gold']) { const geo = r.fertig(key); if (geo) g.add(mesh(geo, matVon[key], key !== 'gummi' || true)); }
 	{ const p = new THREE.Vector3(0, AV.y, AV.z).applyMatrix4(zuLenk); radV.position.copy(p); lenkKern.add(radV); }
 	radH.position.set(0, AH.y, AH.z); nahG.add(radH);
 	// Rücklicht, Kennzeichen
@@ -321,7 +333,7 @@ export class Moto extends Auto {
 	// opt.art = MOTO_ART0 + Variante · opt.kz = eigenes Kennzeichen (für geholte Motorräder)
 	constructor(id, scene, opt = {}) {
 		const art = opt.art ?? MOTO_ART0;
-		super(id, scene, { art, spec: MOTOS[art - MOTO_ART0], baue: baueMotoModell, kz: opt.kz, glanz: false });
+		super(id, scene, { art, spec: opt.spec ?? MOTOS[art - MOTO_ART0], baue: baueMotoModell, kz: opt.kz, glanz: false });
 		this.istMoto = true;
 		this.kasten = { hl: 1.02, hb: 0.3, vz: 0 };
 		this.traegheit = this.masse * (2.1 * 2.1 + 0.6 * 0.6) / 12 * 1.5;
@@ -423,7 +435,9 @@ export class Moto extends Auto {
 
 			// --- Lenken: Wunsch-Gierrate nach Tempo, kein Rutschen quer außer nach einem Stoß
 			const ba = Math.abs(u);
-			let rMax = Math.min(ba / LENKEN.R_MIN, LENKEN.A_QUER * gM / Math.max(ba, 1)) / (1 + (ba / LENKEN.V_STAB) ** 2);
+			const dMax = LENKEN.D0 / (1 + (ba / LENKEN.V_D) ** 1.5);          // Lenkwinkel: nimmt mit dem Tempo ab, nie null
+			const rGeo = ba * Math.tan(dMax) / L, rGrip = LENKEN.A_QUER * gM / Math.max(ba, 1); // Kurve durch das Vorderrad bzw. Grenze der Haftung
+			let rMax = Math.min(rGeo, rGrip) / (1 + (ba / LENKEN.V_STAB) ** 2);
 			rMax *= 1 - 0.45 * Math.min(1, wh / 0.5);                       // mit hochgezogenem Vorderrad lenkt es schlechter
 			const rZiel = lenk * rMax * (u >= -0.2 ? 1 : -1);
 			r += (rZiel - r) * Math.min(1, h * LENKEN.K_FOLGE);
@@ -499,7 +513,7 @@ export class Moto extends Auto {
 		this.lehn += (lehnZiel - this.lehn) * Math.min(1, dt * LENKEN.LEHN_FOLGE);
 		this.wank = -this.lehn;
 		// Lenkeinschlag des Vorderrads (für die Anzeige): langsam voller Einschlag, schnell nur ein kleiner Winkel passend zur Kurve
-		const ba2 = Math.abs(u), lenkZiel = ba2 < 1.5 ? lenk * 0.55 : klemme(Math.atan(L * r / ba2) * (u >= 0 ? 1 : -1), -0.55, 0.55);
+		const ba2 = Math.abs(u), lenkZiel = lenk * LENKEN.D0 / (1 + (ba2 / LENKEN.V_D) ** 1.5) * (u >= -0.2 ? 1 : -1); // sichtbares Vorderrad: voller Einschlag langsam, bei Tempo ein kleiner, aber sichtbarer Winkel
 		this.lenkung += (lenkZiel - this.lenkung) * Math.min(1, dt * 10);
 		// Höhe: Boden folgen, bei Kuppen und Rampen abheben, fliegen, landen (fahrzeuge/untergrund.js)
 		const ev = senkrecht(this, dt, (vo.y + hi.y) / 2, Math.hypot(u, v) * dt); feder(this, dt);

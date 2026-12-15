@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { PULTE } from './ausbau.js';
 
 const PI = Math.PI;
+const TASTEN = ['1', '2', '3', '4', '5', '6', 'weg', 'ok', 'zu']; // Reihenfolge im Tresor-Fenster (3 × 3) für Steuerkreuz und Pfeiltasten
 const hash = (a, b) => { let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return (h ^ (h >>> 16)) >>> 0; };
 // Kino: drei Antwortfelder vor der Leinwand (Hallen-Koordinaten); von den Sitzen aus liegt Feld 1 links
 const FELDER = [[38.4, 42.6], [42.9, 47.1], [47.4, 51.6]], FX0 = -20, FX1 = -15.6, FARBEN = ['#ff5a48', '#ffd23a', '#4aa8ff'], FARBEN_HEX = [0xff5a48, 0xffd23a, 0x4aa8ff];
@@ -44,7 +45,7 @@ export class Raumspiele {
 		// ---- Tresor ----
 		W.registriere('tr', { name: 'Tresor knacken', zeit: true, text: s => s.toFixed(1) + ' s', punkteText: p => p + (p === 1 ? ' Versuch' : ' Versuche'), bereit: () => this.zuFuss() && this.inZone(-39.6, -54, -18, -36) || this.T.modus?.von === this,
 			neu: r => { this.tr = { id: r.id, code: [0, 1, 2, 3].map(i => hash(r.id, i + 11) % 6 + 1), versuche: [], ein: [], fertig: false }; this.male(); } });
-		this.tr = null; this.baueFenster();
+		this.tr = null; this.fok = 0; this.baueFenster();
 	}
 	get ich() { return this.T.api.ich; }
 	zuFuss() { return this.ich.imAuto < 0 && !this.T.modus; }
@@ -89,20 +90,22 @@ export class Raumspiele {
 	// ---------- Tresor ----------
 	baueFenster() {
 		const e = this.fenster = document.createElement('div');
-		e.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(340px,92vw);padding:14px 16px;border-radius:12px;background:rgba(10,14,22,.92);color:#e8f4ff;font:600 15px/1.4 system-ui,sans-serif;z-index:46;display:none;border:1px solid rgba(255,214,90,.5);text-align:center';
+		e.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(380px,94vw);padding:16px 16px;border-radius:12px;background:rgba(10,14,22,.92);color:#e8f4ff;font:600 15px/1.4 system-ui,sans-serif;z-index:46;display:none;border:1px solid rgba(255,214,90,.5);text-align:center';
 		document.body.appendChild(e);
-		e.addEventListener('pointerdown', ev => { const k = ev.target?.dataset?.k; if (!k) return; ev.preventDefault(); ev.stopPropagation(); this.tippe(k); });
+		e.addEventListener('pointerdown', ev => { const k = ev.target?.dataset?.k; if (!k) return; ev.preventDefault(); ev.stopPropagation(); this.fok = Math.max(0, TASTEN.indexOf(String(k))); this.tippe(k); });
 	}
+	hilfe() { const g = this.T.api.pad?.aktiv ? 'pad' : this.T.api.touch?.aktiv ? 'handy' : 'pc'; return g === 'pad' ? 'Steuerkreuz: wählen · A: drücken · X: ⌫ · Y: prüfen · B: zu' : g === 'handy' ? 'Tippen · ✕ schließt' : 'Tasten 1–6, ⌫, Eingabe · Pfeile + Leertaste · Esc schließt'; }
 	male() {
 		const t = this.tr, e = this.fenster; if (!t) { e.style.display = 'none'; return; }
 		const ph = this.W.phase('tr'), z = this.W.zeit('tr');
 		const zeile = v => `<div style="letter-spacing:.35em;font-size:20px">${v.z.join('')} <span style="letter-spacing:.1em;color:#ffd65a">${'●'.repeat(v.voll)}${'○'.repeat(v.halb)}${'·'.repeat(4 - v.voll - v.halb)}</span></div>`;
-		const kn = (k, text) => `<button data-k="${k}" style="width:44px;height:44px;margin:3px;border-radius:8px;border:1px solid rgba(255,255,255,.5);background:rgba(40,52,70,.9);color:#fff;font:700 18px system-ui;touch-action:none">${text}</button>`;
+		// Knöpfe groß (Handy: mind. 64 × 58 px), der mit Controller/Tastatur gewählte ist gelb umrandet (this.fok, Reihenfolge TASTEN)
+		const kn = (k, text) => (k = String(k), `<button data-k="${k}" style="width:${k === 'ok' || k === 'weg' || k === 'zu' ? 98 : 98}px;height:58px;margin:4px;border-radius:10px;border:2px solid ${TASTEN[this.fok] === k ? '#ffd65a' : 'rgba(255,255,255,.5)'};background:${TASTEN[this.fok] === k ? 'rgba(120,96,20,.95)' : 'rgba(40,52,70,.9)'};box-shadow:${TASTEN[this.fok] === k ? '0 0 0 3px rgba(255,214,90,.55)' : 'none'};color:#fff;font:700 24px system-ui;touch-action:none">${text}</button>`);
 		e.innerHTML = `<div style="opacity:.75;font-size:12px;letter-spacing:.06em">TRESOR KNACKEN · 4 Ziffern aus 1–6</div>`
 			+ (ph === 'vor' ? `<div style="font-size:22px;margin:10px">Start in ${Math.ceil(-z)} s</div>` : '')
 			+ `<div style="max-height:190px;overflow:hidden;margin:6px 0">${t.versuche.slice(-6).map(zeile).join('')}</div>`
-			+ (t.fertig ? `<div style="font-size:22px;color:#7dff9a;margin:8px">Geknackt! ${t.zeit.toFixed(1)} s</div>` : `<div style="font-size:30px;letter-spacing:.4em;margin:6px 0">${(t.ein.join('') + '____').slice(0, 4)}</div><div>${[1, 2, 3, 4, 5, 6].map(n => kn(n, n)).join('')}</div><div>${kn('weg', '⌫')}${kn('ok', 'OK')}${kn('zu', '✕')}</div>`)
-			+ `<div style="opacity:.7;font-size:11px;margin-top:6px">● richtig am Platz · ○ kommt vor, anderer Platz · Tasten 1–6, ⌫, Eingabe · E schließt</div>`;
+			+ (t.fertig ? `<div style="font-size:22px;color:#7dff9a;margin:8px">Geknackt! ${t.zeit.toFixed(1)} s</div>` : `<div style="font-size:30px;letter-spacing:.4em;margin:6px 0">${(t.ein.join('') + '____').slice(0, 4)}</div><div>${[1, 2, 3].map(n => kn(n, n)).join('')}</div><div>${[4, 5, 6].map(n => kn(n, n)).join('')}</div><div>${kn('weg', '⌫')}${kn('ok', 'OK')}${kn('zu', '✕')}</div>`)
+			+ `<div style="opacity:.7;font-size:11px;margin-top:6px">● richtig am Platz · ○ kommt vor, anderer Platz · ${this.hilfe()}</div>`;
 	}
 	tippe(k) {
 		const t = this.tr; if (!t) return;
@@ -124,14 +127,33 @@ export class Raumspiele {
 		const W = this.W, ph = W.phase('tr');
 		if (ph === 'aus' || ph === 'ende' || !this.tr || this.tr.id !== W.runde('tr')?.id) { W.starte('tr', 240, 3); this.T.api.kurzTipp('Tresor knacken: Wer im Tresorraum steht und das Pult benutzt, spielt mit demselben Code.', 4200); }
 		this.T.setzeModus({ art: 'tresor', von: this }); this.fenster.style.display = 'block'; this.male();
-		if (document.pointerLockElement && this.T.api.touch?.aktiv) document.exitPointerLock?.();
+		this.fok = 0; if (document.pointerLockElement) document.exitPointerLock?.(); // Maus frei, damit man die Knöpfe anklicken kann
 	}
 	// Modus (talwiese.js): Figur steht, Tasten gehen ans Schloss
 	steuere(dt) { const ich = this.ich; ich.tempo = 0; ich.figur.gruppe.position.copy(ich.pos); ich.figur.bewege(dt, 0); if (this.W.phase('tr') === 'vor') this.male(); }
-	taste(m, code, an) { if (!an) return; const n = /^(?:Digit|Numpad)([1-6])$/.exec(code); if (n) this.tippe(n[1]); else if (code === 'Backspace') this.tippe('weg'); else if (code === 'Enter' || code === 'NumpadEnter') this.tippe('ok'); }
+	taste(m, code, an) {
+		if (!an) return; const n = /^(?:Digit|Numpad)([1-6])$/.exec(code);
+		if (n) this.tippe(n[1]); else if (code === 'Backspace') this.tippe('weg'); else if (code === 'Enter' || code === 'NumpadEnter') this.tippe('ok');
+		else if (code === 'ArrowLeft') this.fokus(-1, 0); else if (code === 'ArrowRight') this.fokus(1, 0); else if (code === 'ArrowUp') this.fokus(0, -1); else if (code === 'ArrowDown') this.fokus(0, 1);
+	}
+	// Eingabe-Fokus (talwiese.js exklusiv/padFokus): Tresor-Fenster hat die Tasten und den Controller für sich
+	exklusiv() { return !!this.tr && this.fenster.style.display !== 'none'; }
+	springe() { this.tippe(TASTEN[this.fok]); } // Leertaste: den gewählten Knopf drücken
+	fokus(dx, dy) { const x = this.fok % 3, y = Math.floor(this.fok / 3), nx = Math.max(0, Math.min(2, x + dx)), ny = Math.max(0, Math.min(2, y + dy)); this.fok = ny * 3 + nx; this.male(); }
+	padSteuer(m, pad, dt, jetzt) {
+		const K = { A: 0, B: 1, X: 2, Y: 3, MENUE: 9, HOCH: 12, RUNTER: 13, LINKS: 14, RECHTS: 15 };
+		if (pad.gedrueckt(K.LINKS)) this.fokus(-1, 0); if (pad.gedrueckt(K.RECHTS)) this.fokus(1, 0); if (pad.gedrueckt(K.HOCH)) this.fokus(0, -1); if (pad.gedrueckt(K.RUNTER)) this.fokus(0, 1);
+		const sx = Math.abs(pad.lx) > 0.6 ? Math.sign(pad.lx) : 0, sy = Math.abs(pad.ly) > 0.6 ? Math.sign(pad.ly) : 0;
+		if ((sx || sy) && jetzt - (this.stickZeit || 0) > 230) { this.stickZeit = jetzt; this.fokus(sy ? 0 : sx, sy); } else if (!sx && !sy) this.stickZeit = 0;
+		if (pad.gedrueckt(K.A)) this.tippe(TASTEN[this.fok]);
+		if (pad.gedrueckt(K.X)) this.tippe('weg');
+		if (pad.gedrueckt(K.Y)) this.tippe('ok');
+		if (pad.gedrueckt(K.B) || pad.gedrueckt(K.MENUE)) this.T.beende();
+		return true;
+	}
 	einAus() { this.T.modus = null; this.verlassen(); }
 	verlassen() { this.fenster.style.display = 'none'; }
-	tipp(m, geraet) { return geraet === 'handy' ? '' : '1–6: Ziffer · Eingabe: prüfen · ' + (geraet === 'pad' ? 'Y' : 'E') + ': schließen'; }
+	tipp(m, geraet) { return geraet === 'handy' ? '' : geraet === 'pad' ? 'Steuerkreuz: wählen · A: drücken · X: ⌫ · Y: prüfen · B: schließen' : '1–6: Ziffer · Eingabe: prüfen · Pfeile + Leertaste · Esc/E: schließen'; }
 
 	angebot(p) {
 		if (p.y > -15 || !this.U.nah(p.x, p.z)) return null;

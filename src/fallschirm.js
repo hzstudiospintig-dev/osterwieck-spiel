@@ -55,7 +55,8 @@ export class Fallschirm {
 		this.phase = 2; this.auf = 0; this.api.kam.neig = Math.min(this.api.kam.neig, 0.05); this.api.kurzTipp('Schirm offen: A/D drehen · W schneller · S bremsen (kurz vor dem Boden: Landung abfangen)', 3600);
 		return true;
 	}
-	abbrechen() { if (!this.phase) return; this.phase = 0; this.v.set(0, 0, 0); const fg = this.api.ich.figur?.gruppe; if (fg) { fg.rotation.x = 0; fg.rotation.z = 0; } this.schirm.gruppe.visible = false; this.pack.visible = false; }
+	rueckZoom() { if (this.zoom0 !== undefined) { this.api.kam.zoom = this.zoom0; this.zoom0 = undefined; } }
+	abbrechen() { if (!this.phase) return; this.rueckZoom(); this.phase = 0; this.v.set(0, 0, 0); const fg = this.api.ich.figur?.gruppe; if (fg) { fg.rotation.x = 0; fg.rotation.z = 0; } this.schirm.gruppe.visible = false; this.pack.visible = false; }
 	stand(s) { if (this.phase) s.fsch = [this.phase, Math.round(this.api.ich.blick * 100) / 100]; }
 
 	// jedes Bild, solange aktiv (statt Laufen)
@@ -71,6 +72,9 @@ export class Fallschirm {
 			const sp = v.length(); v.y += (-G - K_FREI * sp * v.y) * dt;
 			if (st.vor || st.quer) ich.blick += Math.atan2(Math.sin(Math.atan2(zx, zz) - ich.blick), Math.cos(Math.atan2(zx, zz) - ich.blick)) * Math.min(1, dt * 3);
 		} else {
+			// Kamera unter dem Schirm (15.12.2026): weiter weg und leicht von unten, damit man Schirm (8,5 m breit, 5 m über dem Kopf) und Figur zusammen im Bild hat
+			if (this.zoom0 === undefined) this.zoom0 = kam.zoom;
+			kam.zoom += (2.5 - kam.zoom) * Math.min(1, dt * 1.4); kam.neig += (-0.03 - kam.neig) * Math.min(1, dt * 1.5);
 			this.auf = Math.min(1, this.auf + dt / OEFFNEN);
 			const lenk = st.quer, bremse = Math.max(0, -st.vor), gas = Math.max(0, st.vor);
 			ich.blick -= lenk * (0.9 + gas * 0.5) * dt;
@@ -82,7 +86,7 @@ export class Fallschirm {
 		if (hoch < 6 && grund.blockiert?.(nx, nz, 0.4)) { v.x *= -0.2; v.z *= -0.2; } else { ich.pos.x = nx; ich.pos.z = nz; }
 		ich.pos.y = ny;
 		const g = grund.boden(ich.pos.x, ich.pos.z, ich.pos.y + 0.5, 60);
-		if (g && ich.pos.y <= g.y) { ich.pos.y = g.y; this.lande(Math.hypot(v.x, v.y, v.z)); return; }
+		if (g && ich.pos.y <= g.y) { ich.pos.y = g.y; this.lande(Math.hypot(v.x * 0.6, v.y, v.z * 0.6)); return; } // waagrechtes Tempo zählt weniger (Prüfer 15.12.: normale Landung galt sonst als hart)
 		// Figur: Freifall bäuchlings, unter dem Schirm aufrecht mit leichtem Pendeln
 		const fg = ich.figur.gruppe; fg.position.copy(ich.pos); fg.rotation.order = 'YXZ'; fg.rotation.y = ich.blick;
 		fg.rotation.x = this.phase === 1 ? 1.35 : Math.sin(this.t * 1.7) * 0.06 * (1 - this.auf * 0.5);
@@ -92,7 +96,7 @@ export class Fallschirm {
 	}
 	lande(tempo) {
 		const { ich } = this.api, fg = ich.figur.gruppe;
-		this.phase = 0; this.v.set(0, 0, 0); ich.vy = 0; ich.amBoden = true;
+		this.rueckZoom(); this.phase = 0; this.v.set(0, 0, 0); ich.vy = 0; ich.amBoden = true;
 		fg.rotation.x = 0; fg.rotation.z = 0; this.schirm.gruppe.visible = false; this.pack.visible = false;
 		const hart = tempo > 9;
 		this.api.kurzTipp(tempo > 30 ? 'Aua – Landung ohne Schirm. Nichts passiert, aber das war knapp.' : hart ? 'Harte Landung!' : 'Sauber gelandet.', 2200);

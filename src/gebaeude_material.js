@@ -156,6 +156,40 @@ export function baueHausTexturen(R, hoch) {
 		T.klinker = p.farbe; T.klinkerN = p.normal;
 	}
 
+	// ---------- Bruchstein (Naturstein, Kalk): unregelmäßige Lagen, helle Steine, dunkle Fugen (Ole 15.12.2026: Natursteinhäuser Badersleben/Steintorstraße) ----------
+	{
+		const p = paar(R, 256, 256, (x, w, h, H, s) => {
+			const z = zufall('bruch'), f = (fa, g) => H ? grau(g) : fa;
+			x.fillStyle = f('#8f8672', 40); x.fillRect(0, 0, w, h);
+			const hell = [[236, 228, 208], [224, 214, 190], [214, 203, 176], [231, 222, 200], [205, 194, 168], [240, 234, 218], [219, 208, 184]];
+			const reihen = []; let sum = 0;
+			while (sum < h) { const rh = 18 + Math.floor(z() * 16); reihen.push(Math.min(rh, h - sum)); sum += rh; }
+			if (reihen.length > 1 && reihen[reihen.length - 1] < 12) reihen[reihen.length - 2] += reihen.pop();
+			let y = 0;
+			for (const rh of reihen) {
+				let xx = -z() * 50;
+				while (xx < w) {
+					const sw = 30 + Math.floor(z() * 44), c = hell[Math.floor(z() * hell.length)], gap = 2.4 + z() * 1.6, v = 0.93 + z() * 0.1;
+					const x0 = xx + gap / 2, y0 = y + gap / 2, bw = sw - gap, bh = rh - gap, r = 2 + z() * 4, ton = z(), fleckig = z() < 0.3, fx = z(), fy = z();
+					for (const dx of [0, -w, w]) {
+						if (x0 + dx > w || x0 + dx + bw < 0) continue;
+						x.fillStyle = f(`rgb(${(c[0] * v) | 0},${(c[1] * v) | 0},${(c[2] * v) | 0})`, 150 + ton * 90);
+						x.beginPath(); x.roundRect(x0 + dx, y0, bw, bh, r); x.fill();
+						if (!H) {
+							const gr = x.createLinearGradient(0, y0, 0, y0 + bh); gr.addColorStop(0, 'rgba(255,255,255,0.25)'); gr.addColorStop(0.5, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(70,52,22,0.22)');
+							x.fillStyle = gr; x.beginPath(); x.roundRect(x0 + dx, y0, bw, bh, r); x.fill();
+							if (fleckig) { x.fillStyle = 'rgba(160,138,92,0.16)'; x.beginPath(); x.ellipse(x0 + dx + bw * fx, y0 + bh * fy, bw * 0.28, bh * 0.34, 0, 0, 7); x.fill(); }
+						}
+					}
+					xx += sw;
+				}
+				y += rh;
+			}
+			if (!H) korn(x, 9, z);
+		}, { sk, normal: 2.0 });
+		T.bruch = p.farbe; T.bruchN = p.normal;
+	}
+
 	// ---------- Bretter: senkrechte Bahnen mit Maserung, Ästen und dunklen Fugen ----------
 	{
 		const p = paar(R, 256, 256, (x, w, h, H, s) => {
@@ -360,7 +394,7 @@ export function richteWandSchmutz(m) {
 // Normalenbilder an- oder abschalten (Stufe mittel und hoch: an); Wirkung sofort
 export function setzeHausMaterial(S, T, haus) {
 	const an = haus >= 1;
-	const liste = [[S.putz, T.putzN, 0.7], [S.fach, T.fachN, 1.0], [S.klinker, T.klinkerN, 0.9], [S.bretter, T.brettN, 0.8],
+	const liste = [[S.putz, T.putzN, 0.7], [S.fach, T.fachN, 1.0], [S.klinker, T.klinkerN, 0.9], [S.bruch, T.bruchN, 1.0], [S.bretter, T.brettN, 0.8],
 		[S.dach, T.dachN, 1.1], [S.biber, T.biberN, 1.0], [S.schiefer, T.schieferN, 0.9], [S.flach, T.flachN, 0.7]];
 	for (const [m, n, s] of liste) {
 		if (!m || !n) continue;

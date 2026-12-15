@@ -74,6 +74,7 @@ export function tuerTeile(det, P, U, N, b, hh, farben, rahmen) {
 export function band(det, P, U, N, breite, h, d, f) { quader(det, P, U, N, breite, h, d, f, { unten: true, links: false, rechts: false }); }
 
 // ---------- Dach ----------
+const Z11 = !/[?&]z11=aus/.test(location.search); // Testschalter ?z11=aus: Fixes von Auftrag 11 (Z-Fighting) aus, zum Vergleichen
 const rund = v => Math.round(v * 20); // 5-cm-Raster
 const schluessel = (a, b) => { const A = rund(a[0]) + ',' + rund(a[1]) + ',' + rund(a[2]), B = rund(b[0]) + ',' + rund(b[1]) + ',' + rund(b[2]); return A < B ? A + '|' + B : B + '|' + A; };
 
@@ -100,6 +101,40 @@ export function dachTeile(det, haus, h0, o) {
 		}
 	}
 	let ersteTraufe = null;
+	// Z-Fighting (Auftrag 11): Stirnbretter und Ortgangbretter liegen 3 cm vor der Dachkante. Die Kante sitzt oft 3 cm hinter der Wandebene (LoD2-Dach etwas kleiner als der Grundriss):
+	// dann läge das Brett genau in der Wandebene und flackerte mit ihr; ebenso zwei Bretter auf fast derselben Kante (zwei Dachflächen mit verschieden langen freien Kanten).
+	// Darum wird der Abstand (3, 5,5, 8, 10,5 cm) so gewählt, dass keine Wand dieses Hauses und kein früher gelegtes Brett in derselben Ebene liegt.
+	const walls = Z11 ? (haus.w || []).filter(w => !w.ni && w.p && w.p.length >= 6).map(w => {
+		const rl = Math.hypot(w.r[0], w.r[1]) || 1, nl = Math.hypot(w.n[0], w.n[1]) || 1; let u0 = 1e9, u1 = -1e9, y0 = 1e9, y1 = -1e9;
+		for (let i = 0; i < w.p.length; i += 2) { u0 = Math.min(u0, w.p[i]); u1 = Math.max(u1, w.p[i]); y0 = Math.min(y0, w.p[i + 1]); y1 = Math.max(y1, w.p[i + 1]); }
+		return { ox: w.o[0], oz: w.o[1], rx: w.r[0] / rl, rz: w.r[1] / rl, nx: w.n[0] / nl, nz: w.n[1] / nl, u0, u1, y0: y0 - h0, y1: y1 - h0 };
+	}) : [];
+	const platziert = [];
+	const bretAbstand = (a, b, ox, oz, hoeheUnten) => {
+		const l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1, ux = (b[0] - a[0]) / l, uz = (b[2] - a[2]) / l, ya = Math.min(a[1], b[1]) - hoeheUnten, yb = Math.max(a[1], b[1]);
+		let wahl = 0.03;
+		for (const off of [0.03, 0.055, 0.08, 0.105]) {
+			const px = a[0] + ox * off, pz = a[2] + oz * off; let frei = true;
+			for (const W of walls) {
+				if (W.nx * ox + W.nz * oz < 0.99 || Math.abs(W.rx * ux + W.rz * uz) < 0.998) continue; // nur Wände mit gleicher Blickrichtung, parallel
+				if (Math.abs((px - W.ox) * W.nx + (pz - W.oz) * W.nz) > 0.012 || yb < W.y0 - 0.05 || ya > W.y1 + 0.05) continue;
+				const s0 = W.rx * (a[0] - W.ox) + W.rz * (a[2] - W.oz), s1 = W.rx * (b[0] - W.ox) + W.rz * (b[2] - W.oz);
+				if (Math.max(s0, s1) < W.u0 - 0.05 || Math.min(s0, s1) > W.u1 + 0.05) continue;
+				frei = false; break;
+			}
+			if (frei) for (const P of platziert) {
+				if (P.ox * ox + P.oz * oz < 0.99 || Math.abs((px - P.px) * P.ox + (pz - P.pz) * P.oz) > 0.012 || yb < P.ya - 0.02 || ya > P.yb + 0.02) continue;
+				const sa = (a[0] - P.ax) * P.ux + (a[2] - P.az) * P.uz, sb = (b[0] - P.ax) * P.ux + (b[2] - P.az) * P.uz;
+				if (Math.max(sa, sb) < 0.05 || Math.min(sa, sb) > P.l - 0.05) continue;
+				frei = false; break;
+			}
+			wahl = off; if (frei) break;
+		}
+		platziert.push({ ax: a[0], az: a[2], ux, uz, l, ox, oz, px: a[0] + ox * wahl, pz: a[2] + oz * wahl, ya, yb });
+		return wahl;
+	};
+	const gelegt = new Set(); // Z-Fighting (Auftrag 11): zwei Dachflächen mit derselben freien Kante (Doppel, Anbau in einer Ebene) bekommen nur ein Brett, sonst liegen zwei Bretter 1,2 cm übereinander
+	const kante10 = (a, b) => { const q = v => Math.round(v * 10); const A = q(a[0]) + ',' + q(a[1]) + ',' + q(a[2]), B = q(b[0]) + ',' + q(b[1]) + ',' + q(b[2]); return A < B ? A + '|' + B : B + '|' + A; };
 	for (const e of kanten) {
 		const { a, b } = e, dx = b[0] - a[0], dz = b[2] - a[2], dy = b[1] - a[1], l = Math.hypot(dx, dz);
 		if (l < 1.0) continue;
@@ -109,28 +144,33 @@ export function dachTeile(det, haus, h0, o) {
 		const geteilt = zaehler.get(e.k) > 1, waage = Math.abs(dy) < 0.06;
 		if (e.eben) { // Flachdach: Rand = Attika
 			if (!o.attika || geteilt || l < 1.2) continue;
-			quader(det, [(a[0] + b[0]) / 2 - ox * 0.2, Math.min(a[1], b[1]), (a[2] + b[2]) / 2 - oz * 0.2], [ux, uz], [ox, oz], l, 0.4, 0.2, o.farben.attika, { unten: false, links: false, rechts: false, hinten: true });
+			quader(det, [(a[0] + b[0]) / 2 - ox * (Z11 ? 0.185 : 0.2), Math.min(a[1], b[1]), (a[2] + b[2]) / 2 - oz * (Z11 ? 0.185 : 0.2)], [ux, uz], [ox, oz], l, 0.4, 0.2, o.farben.attika, { unten: false, links: false, rechts: false, hinten: true });
 			continue;
 		}
 		if (geteilt) {
-			if (waage && a[1] > e.ymax - 0.12 && l > 1.5) firste.push({ a, b, l, ux, uz, n: e.n });
+			// Jede gemeinsame Kante kommt einmal je Dachfläche vor: eine Firstkappe nur einmal bauen (sonst liegen zwei gleiche Kappen mit anderer Triangulierung übereinander = Flackern)
+			if (waage && a[1] > e.ymax - 0.12 && l > 1.5) { const kf = kante10(a, b); if (!Z11 || !gelegt.has('F' + kf)) { gelegt.add('F' + kf); firste.push({ a, b, l, ux, uz, n: e.n }); } }
 			continue;
 		}
+		const k10 = kante10(a, b); if (gelegt.has(k10)) continue; gelegt.add(k10);
 		if (waage && a[1] < e.ymin + 0.12 && l > 0.8) { // Traufe: Stirnbrett, Rinne
-			const y = (a[1] + b[1]) / 2;
-			viereck(det, [a[0] + ox * 0.012, a[1], a[2] + oz * 0.012], [b[0] + ox * 0.012, b[1], b[2] + oz * 0.012], [b[0] + ox * 0.012, b[1] - 0.17, b[2] + oz * 0.012], [a[0] + ox * 0.012, a[1] - 0.17, a[2] + oz * 0.012], [ox, 0, oz], o.farben.brett);
-			quader(det, [(a[0] + b[0]) / 2 + ox * 0.015, y - 0.2, (a[2] + b[2]) / 2 + oz * 0.015], [ux, uz], [ox, oz], l, 0.1, 0.13, o.farben.rinne, { unten: false });
+			const ab = Z11 ? bretAbstand(a, b, ox, oz, 0.17) : 0.03; const y = (a[1] + b[1]) / 2;
+			viereck(det, [a[0] + ox * ab, a[1], a[2] + oz * ab], [b[0] + ox * ab, b[1], b[2] + oz * ab], [b[0] + ox * ab, b[1] - 0.17, b[2] + oz * ab], [a[0] + ox * ab, a[1] - 0.17, a[2] + oz * ab], [ox, 0, oz], o.farben.brett);
+			quader(det, [(a[0] + b[0]) / 2 + ox * 0.045, y - 0.2, (a[2] + b[2]) / 2 + oz * 0.045], [ux, uz], [ox, oz], l, 0.1, 0.13, o.farben.rinne, { unten: false });
 			if (!ersteTraufe || l > ersteTraufe.l) ersteTraufe = { a, b, l, ux, uz, ox, oz, y };
 		} else if (!waage && l > 0.8) { // Ortgang: Brett entlang der schrägen Kante
-			viereck(det, [a[0] + ox * 0.012, a[1], a[2] + oz * 0.012], [b[0] + ox * 0.012, b[1], b[2] + oz * 0.012], [b[0] + ox * 0.012, b[1] - 0.2, b[2] + oz * 0.012], [a[0] + ox * 0.012, a[1] - 0.2, a[2] + oz * 0.012], [ox, 0, oz], o.farben.brett);
+			const ab = Z11 ? bretAbstand(a, b, ox, oz, 0.2) : 0.03;
+			viereck(det, [a[0] + ox * ab, a[1], a[2] + oz * ab], [b[0] + ox * ab, b[1], b[2] + oz * ab], [b[0] + ox * ab, b[1] - 0.2, b[2] + oz * ab], [a[0] + ox * ab, a[1] - 0.2, a[2] + oz * ab], [ox, 0, oz], o.farben.brett);
 		}
 	}
 	// Firstkappen: kleines Dreikant-Prisma, 17 cm je Seite
 	for (const f of firste) {
 		const hn = Math.sqrt(Math.max(0, 1 - f.n[1] * f.n[1])), tan = hn / Math.max(0.2, f.n[1]), sx = -f.uz, sz = f.ux, hw = 0.17;
 		const y = (f.a[1] + f.b[1]) / 2, yb = y - hw * tan - 0.02, ya = y + 0.12;
+		// Die Endflächen der Kappe lägen genau in der Giebelwand-Ebene (First endet bündig an der Wand): 2,5 cm kürzer, dann flackert die Stirn nicht mit der Wand
+		const k = Z11 ? 0.025 : 0, A0 = [f.a[0] + f.ux * k, f.a[1], f.a[2] + f.uz * k], B0 = [f.b[0] - f.ux * k, f.b[1], f.b[2] - f.uz * k];
 		const P = (pt, s, yy) => [pt[0] + sx * s, yy, pt[2] + sz * s];
-		const aL = P(f.a, hw, yb), bL = P(f.b, hw, yb), aR = P(f.a, -hw, yb), bR = P(f.b, -hw, yb), aT = P(f.a, 0, ya), bT = P(f.b, 0, ya);
+		const aL = P(A0, hw, yb), bL = P(B0, hw, yb), aR = P(A0, -hw, yb), bR = P(B0, -hw, yb), aT = P(A0, 0, ya), bT = P(B0, 0, ya);
 		viereck(det, aL, bL, bT, aT, [sx * 0.7, 0.7, sz * 0.7], o.farben.first);
 		viereck(det, aR, bR, bT, aT, [-sx * 0.7, 0.7, -sz * 0.7], o.farben.first);
 		dreieck(det, aL, aR, aT, [-f.ux, 0, -f.uz], o.farben.first);
@@ -140,8 +180,11 @@ export function dachTeile(det, haus, h0, o) {
 }
 
 // Schornstein auf dem längsten First: Mauerwerk mit Abdeckplatte
+// Merkt die Lage jedes Schornsteins (x, y über Schlot relativ zu welt.h0, z) für den Winter-Rauch in leben.js
+export const KAMINE = new Map();
 export function schornstein(det, first, t, farbe, platte) {
 	const y = (first.a[1] + first.b[1]) / 2, px = first.a[0] + (first.b[0] - first.a[0]) * t, pz = first.a[2] + (first.b[2] - first.a[2]) * t;
+	KAMINE.set(Math.round(px * 2) + ',' + Math.round(pz * 2), [px, y + 1.05, pz]);
 	const U = [first.ux, first.uz], N = [-first.uz, first.ux], w = 0.56, d = 0.56;
 	quader(det, [px - N[0] * d / 2, y - 0.9, pz - N[1] * d / 2], U, N, w, 1.0 + 0.95, d, farbe, { oben: false, unten: false });
 	quader(det, [px - N[0] * 0.37, y + 0.95, pz - N[1] * 0.37], U, N, 0.74, 0.08, 0.74, platte, { unten: true });

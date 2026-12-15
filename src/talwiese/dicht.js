@@ -5,7 +5,7 @@ import { baueDichtwald } from '../dichtwald.js';
 import { lukenMitte } from './talwiese.js';
 import { wegCode } from '../welt_unterholz.js';
 
-const RADIUS = 95, LUKE_FREI = 24;
+const RADIUS = 95, LUKE_FREI = 14; // Lichtung um die Luke: Landekreis r 9 + 5 m (Ole 15.12.: nur rundherum ein bisschen frei; vorher 24 m, die Luke war schon von weitem zu sehen)
 
 export class Dicht {
 	constructor(T, boden) {

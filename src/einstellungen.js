@@ -20,14 +20,19 @@ export const OPTIONEN = [
 	{ key: 'bewuchs', titel: 'Bewuchs (Gras, Büsche nah)', standard: 'an', werte: [['an', 'An'], ['aus', 'Aus']],
 		hinweis: 'Gibt es nur bei Bildqualität Hoch.', sperre: () => PARAM.get('bewuchs') === 'aus' ? 'Per Adresse (?bewuchs=aus) abgeschaltet' : '', fest: () => PARAM.get('bewuchs') === 'aus' ? 'aus' : '' },
 	{ key: 'himmelLeben', titel: 'Vögel und Wolken', standard: 'an', werte: [['an', 'An'], ['aus', 'Aus']], hinweis: 'Ziehende Wolken, Vogelschwärme, Tauben am Markt. Aus spart etwas Leistung.' },
-	{ key: 'wetter', titel: 'Wetter', standard: 'echt', werte: [['echt', 'Echt'], ['schoen', 'Immer schön'], ['aus', 'Aus']],
-		hinweis: 'Echt: das aktuelle Wetter von Osterwieck (Open-Meteo): Wolken, Regen, Schnee, Nebel, Wind, Gewitter. Aus: kein Abruf, nichts verändert. Auf Minimal nur Himmel, Licht und Nebel.',
+	{ key: 'orteLeben', titel: 'Leben in den Orten', standard: 'an', werte: [['an', 'An'], ['aus', 'Aus']], hinweis: 'Fußgänger, Mülltonnen, Blumenkästen, Briefkästen, Lichterketten (Dezember) und Rauch aus Schornsteinen (Winter). Je höher die Bildqualität, desto mehr. Aus spart etwas Leistung.' },
+	{ key: 'wetter', titel: 'Wetter', standard: 'echt', werte: [['echt', 'Echtes Wetter'], ['sonne', 'Sonne'], ['bewoelkt', 'Bewölkt'], ['regen', 'Regen'], ['gewitter', 'Gewitter'], ['nebel', 'Nebel'], ['schnee', 'Schnee'], ['aus', 'Aus']],
+		hinweis: 'Echtes Wetter: das aktuelle Wetter von Osterwieck (Open-Meteo), alle 10 Minuten. Sonst stellst du es selbst ein (Schnee legt mit der Zeit Weiß auf Boden und Dächer). Aus: kein Abruf, nichts verändert. Im Mehrspieler gilt das Wetter des Gastgebers. Auf Minimal nur Himmel, Licht und Nebel.',
 		sperre: () => PARAM.get('wetter') ? 'Per Adresse (?wetter=) festgelegt' : '', info: k => k.wetterText?.() || '' },
+	{ key: 'tageszeit', titel: 'Tageszeit', standard: 'echt', werte: [['echt', 'Echte Uhr'], ['morgen', 'Morgen'], ['mittag', 'Mittag'], ['abend', 'Abend'], ['nacht', 'Nacht']],
+		hinweis: 'Echte Uhr: Sonne und Mond stehen wie draußen in Osterwieck. Sonst bleibt die Uhr auf der gewählten Zeit stehen (Morgen 8:00, Mittag 12:30, Abend 16:00, Nacht 23:30).',
+		sperre: () => PARAM.get('zeit') || PARAM.get('zeitraffer') ? 'Per Adresse (?zeit=) festgelegt' : '' },
 	{ key: 'fps', titel: 'Bildrate anzeigen', standard: 'aus', werte: [['aus', 'Aus'], ['an', 'An']], sperre: () => PARAM.has('fps') ? 'Per Adresse (?fps=1) an' : '', fest: () => PARAM.has('fps') ? 'an' : '' },
 	{ key: 'lautstaerke', titel: 'Lautstärke', standard: '100', werte: [['0', 'Aus'], ['25', '25 %'], ['50', '50 %'], ['75', '75 %'], ['100', '100 %']], hinweis: 'Gesamtlautstärke aller Geräusche (Motor, Umgebung, Effekte).' },
 	{ key: 'lautMotor', titel: 'Lautstärke Motor und Reifen', standard: '100', werte: [['0', 'Aus'], ['25', '25 %'], ['50', '50 %'], ['75', '75 %'], ['100', '100 %']], hinweis: 'Motor, Quietschen, Rollen, Fahrtwind, Rotor.' },
 	{ key: 'lautUmwelt', titel: 'Lautstärke Umgebung', standard: '100', werte: [['0', 'Aus'], ['25', '25 %'], ['50', '50 %'], ['75', '75 %'], ['100', '100 %']], hinweis: 'Vögel, Grillen, Wind, Stadtrauschen.' },
 	{ key: 'lautEffekt', titel: 'Lautstärke Effekte', standard: '100', werte: [['0', 'Aus'], ['25', '25 %'], ['50', '50 %'], ['75', '75 %'], ['100', '100 %']], hinweis: 'Schritte, Landungen, Hupe, Aufprall, Rennen-Töne.' },
+	{ key: 'wippen', titel: 'Kamera-Wippen beim Gehen (Ego)', standard: 'leicht', werte: [['leicht', 'Leicht'], ['normal', 'Normal'], ['aus', 'Aus']], hinweis: 'Ganz leichtes Auf und Ab im Takt der Schritte in der Ego-Sicht. Aus, wenn dir davon schwindlig wird (Handy).' },
 	{ key: 'kamEmpf', titel: 'Kamera-Empfindlichkeit', standard: 'normal', werte: [['niedrig', 'Niedrig'], ['normal', 'Normal'], ['hoch', 'Hoch'], ['sehr', 'Sehr hoch']], hinweis: 'Maus, Wischen am Handy und rechter Stick.' },
 	{ key: 'kamInvY', titel: 'Kamera oben/unten umkehren', standard: 'aus', werte: [['aus', 'Aus'], ['an', 'An']] },
 ];
@@ -38,6 +43,7 @@ export function ladeWerte() {
 	const w = { ...STANDARDS };
 	try {
 		const alt = JSON.parse(localStorage.getItem(SPEICHER) || 'null');
+		if (alt?.wetter === 'schoen') alt.wetter = 'sonne'; // alte Einstellung „Immer schön“
 		if (alt && typeof alt === 'object') for (const o of OPTIONEN) if (o.werte.some(v => v[0] === alt[o.key])) w[o.key] = alt[o.key];
 	} catch { /* ohne Speicher geht es auch */ }
 	return w;

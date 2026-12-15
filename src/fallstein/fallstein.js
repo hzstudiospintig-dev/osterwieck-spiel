@@ -1,5 +1,6 @@
 // Fallstein (14.12.2026, Wunsch Ole): die Dreieckshütte am Kleinen Fallstein (Schutzhütte mit Blick auf Bühne und Rhoden, Spielkoordinaten
-// x −1265, z −2511, offene Seite Richtung Rimbeck) und ihr Geheimnis. Wer in die Hütte bis nach hinten zum roten Mülleimer geht, steigt die
+// x −4961, z −4442 (Kachel −20/−18; am 15.12. von x −1265 / z −2511 hierher versetzt, Ole: dort stand in den Daten das „Bushäuschen“), offene Seite nach Nordosten
+// zur Doppelbank mit Tisch Richtung Rhoden) und ihr Geheimnis. Wer in die Hütte bis nach hinten zum roten Mülleimer geht, steigt die
 // Leiter an der Rückwand hoch – und die hört nicht auf: 30 m darüber schwebt „Wolke 7“, eine Felseninsel mit Feuerschale, Sofa, Hängematten,
 // sieben Freunden, Hund, Minispielen und Aussicht auf Osterwieck, Harz und Brocken (insel.js, freunde.js, spiele.js).
 // Von außen ist nichts zu sehen: Die Insel wird nur gezeichnet, solange man selbst oben ist; Mitspieler oben sind für die unten unsichtbar.
@@ -11,6 +12,7 @@ import { dreheY, zurueckY } from '../talwiese/talwiese.js';
 import { nachAbstand } from '../talwiese/ton.js';
 import { B as BEL } from '../fahrzeuge/untergrund.js';
 import { baueHuette, HUETTE } from './huette.js';
+import { baueGrenzturm, TURM } from './grenzturm.js';
 import { baueHuettenNatur, DOSIS } from './natur.js';
 import { baueInsel, inselBoden, begehbar, ORTE } from './insel.js';
 import { Freunde } from './freunde.js';
@@ -19,12 +21,14 @@ import { Klang } from './ton.js';
 import { baueDichtwald } from '../dichtwald.js';
 
 const V3 = THREE.Vector3;
-// Lage aus OpenStreetMap (Gebäude ~o1161747427, amenity=shelter): Mitte des Grundrisses, offene Seite entlang der kurzen Kante Richtung Rimbeck
-export const HUETTE_ORT = { x: -1264.96, z: -2511.07, auf: [-0.962, -0.274], haus: '~o1161747427' };
+// Lage nach Oles Angabe (15.12.2026): dort steht in den Kacheldaten (k_-20_-18, sitze) ein „Wartehäuschen“ (Art 3, Mitte −4963,3 / −4441,4, Blick 136°) – das ist in Wirklichkeit
+// die Dreieckshütte. Das Häuschen wird beim Kachelbau weggelassen (unten, baueSitze), die Hütte steht an seiner Stelle und blickt wie es nach Nordosten, zum Picknicktisch (−4952,9 / −4448,8).
+export const HUETTE_ORT = { x: -4961.0, z: -4442.0, auf: [0.695, -0.719], haus: null };
 const DREH = Math.atan2(HUETTE_ORT.auf[0], HUETTE_ORT.auf[1]); // rotation.y der Hütte: eigenes +z = offene Seite
 const HOCH = 30;                                                 // so weit schwebt die Insel über der Hütte
 // Bäume, Büsche und Bewuchs der Welt bleiben um die Hütte weg (eigene Pflanzen, natur.js) – gilt ab dem Laden dieses Moduls
-fuegeSperreHinzu(HUETTE_ORT.x, HUETTE_ORT.z, 9);
+fuegeSperreHinzu(TURM.x, TURM.z, 8); // Platz für den Grenzturm (grenzturm.js)
+fuegeSperreHinzu(HUETTE_ORT.x, HUETTE_ORT.z, 8.5); // der Picknicktisch (12 m entfernt) bleibt unberührt
 
 // Lichtermeer bei Nacht: Orte ringsum [x, z, Lichter, Streuung in m] (Lage aus OpenStreetMap). Die Welt zeichnet so weit entfernte Kacheln nicht,
 // deshalb stehen die Lichtpunkte auf der echten Sichtlinie, aber näher (innerhalb der Sichtweite). Dazu das rote Blinklicht auf dem Brocken.
@@ -42,10 +46,13 @@ export function starteFallstein(T) {
 class Fallstein {
 	constructor(T) {
 		this.T = T; const a = T.api;
-		a.welt.sonder?.aus?.add(HUETTE_ORT.haus); // der schlichte Kasten aus den Gebäudedaten weicht der Dreieckshütte
-		// … und ebenso der „Schuppen“, den welt_details.js dort aus dem Höhenmodell erkannt hat (daten/details/d_-6_-11.json)
+		// Das „Wartehäuschen mit Baum in der Mitte“ der Kacheldaten (sitze, Art 3) fällt weg – dort steht jetzt die Hütte. (Dauerhaft gehört das in baue_stadt.py: Eintrag [−4963.26, −4441.38, 136, 3, 0] in k_-20_-18 streichen.)
+		const W = a.welt;
+		if (W.baueSitze && !W.ohneHuetteSitz) { const alt = W.baueSitze.bind(W); W.baueSitze = (t, liste) => alt(t, (liste || []).filter(s => !(s[3] === 3 && Math.hypot(s[0] - HUETTE_ORT.x, s[1] - HUETTE_ORT.z) < 14))); W.ohneHuetteSitz = true; }
+		// … und was die Welt dort sonst an Kleinbauten erkannt hat (Schuppen aus dem Höhenmodell, welt_details.js)
 		const D = a.welt.details;
-		if (D?.baue && !D.ohneFallstein) { const alt = D.baue.bind(D); D.baue = (t, o) => alt(t, (o || []).filter(e => !(e.a === 'schuppen' && Math.hypot(e.x - HUETTE_ORT.x, e.z - HUETTE_ORT.z) < 6))); D.ohneFallstein = true; }
+		if (D?.baue && !D.ohneFallstein) { const alt = D.baue.bind(D); D.baue = (t, o) => alt(t, (o || []).filter(e => !(e.a === 'schuppen' && Math.hypot(e.x - HUETTE_ORT.x, e.z - HUETTE_ORT.z) < 8))); D.ohneFallstein = true; }
+		this.turm = null; this.turmSperren = [];     // DDR-Grenzturm (baut sich in der Nähe)
 		this.unten = null; this.insel = null;       // Hütte + Natur / Insel: entstehen erst, wenn man in die Nähe kommt
 		this.C = new V3(HUETTE_ORT.x, 0, HUETTE_ORT.z + 2); // Ursprung der Insel (Höhe folgt beim Bau der Hütte)
 		this.oben = false;                          // bin ich auf der Insel?
@@ -85,6 +92,9 @@ class Fallstein {
 	}
 	// undefined = die Welt entscheidet; null = frei; sonst das Hindernis
 	blockiert(x, z, r) {
+		if (this.turm && !this.oben && Math.abs(x - TURM.x) < 12 && Math.abs(z - TURM.z) < 12) {
+			for (const b of this.turmSperren) { const [lx, lz] = zurueckY(b.r, x - b.x, z - b.z); if (Math.abs(lx) < b.hx + r && Math.abs(lz) < b.hz + r) return b.obj; }
+		}
 		if (this.oben && this.insel) {
 			const lx = x - this.C.x, lz = z - this.C.z;
 			if (Math.abs(lx) > 60 || Math.abs(lz - 8) > 60) return undefined; // weit weg von der Insel gilt die Welt (Fahrzeuge, Tiere)
@@ -131,6 +141,20 @@ class Fallstein {
 		if (D) { g.add(D.gruppe); for (const b of D.baeume) this.sperren.push({ x: b.x, z: b.z, r: b.r, obj: { baum: true } }); this.dicht = D; }
 		this.unten = { gruppe: g, y, gefaelle, eingang: (() => { const [ox, oz] = dreheY(DREH, 0, HUETTE.tief / 2 + 1.6); return new V3(HUETTE_ORT.x + ox, y, HUETTE_ORT.z + oz); })() };
 		this.C.y = y + HOCH;
+	}
+	// DDR-Grenzturm (Ole 15.12.2026: x −5329, z −4727, Kachel −22/−19): Betonturm mit kleinem Kasten, nur zum Ansehen
+	baueTurm() {
+		const T = this.T, w = T.api.welt, t = baueGrenzturm(), hoehe = (x, z) => w.hoehe(x, z);
+		let y = -1e9; for (const lx of [-5, -2.5, 0, 2.5, 5]) for (const lz of [-3, 0, 3]) { const [ox, oz] = dreheY(TURM.dreh, lx, lz); y = Math.max(y, hoehe(TURM.x + ox, TURM.z + oz)); }
+		y += 0.08;
+		t.gruppe.position.set(TURM.x, y, TURM.z); t.gruppe.rotation.y = TURM.dreh; T.api.scene.add(t.gruppe);
+		const wand = { haus: true, oben: y + t.hoehe };
+		for (const [lx, lz, hx, hz] of t.sperren) { const [ox, oz] = dreheY(TURM.dreh, lx, lz); this.turmSperren.push({ x: TURM.x + ox, z: TURM.z + oz, r: TURM.dreh, hx, hz, obj: wand }); }
+		// Unterholz und Gras ringsum (wie im übrigen Fallstein), nicht auf dem Bauwerk
+		const frei = (x, z) => { if (Math.hypot(x - TURM.x, z - TURM.z) <= 8) return false; const b = w.boden.call(w, x, z).b; return b === BEL.WIESE || b === BEL.SCHOTTER || b === BEL.KEIN; };
+		const D = baueDichtwald({ welt: w, mitte: TURM, radius: 34, rMin: 8, stufe: this.stufe(), saat: 5329, frei });
+		if (D) { T.api.scene.add(D.gruppe); for (const b of D.baeume) this.turmSperren.push({ x: b.x, z: b.z, r: 0, hx: b.r, hz: b.r, obj: { baum: true } }); this.turmWald = D; }
+		this.turm = { gruppe: t.gruppe, y };
 	}
 	baueOben() {
 		const T = this.T, stufe = this.stufe(), I = this.insel = baueInsel(stufe, T);
@@ -213,6 +237,9 @@ class Fallstein {
 	update(dt, jetzt) {
 		const T = this.T, a = T.api, ich = a.ich, kam = a.camera.position, t = T.zeit;
 		const weit = Math.hypot(kam.x - HUETTE_ORT.x, kam.z - HUETTE_ORT.z);
+		const wt = Math.hypot(kam.x - TURM.x, kam.z - TURM.z);
+		if (!this.turm) { if (wt < 450 && T.unterwelt.geladen(TURM.x, TURM.z) && a.zustand() === 'spiel') this.baueTurm(); }
+		else { this.turm.gruppe.visible = wt < 900; if (this.turmWald) this.turmWald.gruppe.visible = wt < 300; }
 		// Bau erst in der Nähe und wenn das Gelände dort geladen ist; die Insel etwas später (ein Bild Abstand, damit nichts ruckt)
 		if (!this.unten) { if (weit < 420 && T.unterwelt.geladen(HUETTE_ORT.x, HUETTE_ORT.z) && a.zustand() === 'spiel') this.baueUnten(); return; }
 		this.unten.gruppe.visible = weit < 900;

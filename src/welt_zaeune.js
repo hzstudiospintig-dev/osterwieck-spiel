@@ -16,6 +16,9 @@ const FELD = 2.5;                                   // Länge eines Zaunfelds
 const DICKE = { h: 0.05, m: 0.04, d: 0.03, g: 0.05, r: 0.2, s: 0.35, l: 0.15, e: 0.4 };   // halbe Dicke für die Kollision
 const FARBE = { pfosten: new THREE.Color(0x6b5a45), metall: new THREE.Color(0x777b7f), leit: new THREE.Color(0xb8bcc0), leitPfosten: new THREE.Color(0x8a8d90) };
 
+// Steinton je Mauer(-stück): fast weiß bis warm beige (Vertexfarbe × Textur), stabil je Lage
+const STEIN_TON = [0xffffff, 0xf7f1e2, 0xefe7d3, 0xfaf5e8, 0xe9e0ca];
+function steinTon(x, z, art) { const i = Math.abs(Math.floor(x / 14) * 31 + Math.floor(z / 14) * 17) % STEIN_TON.length; return new THREE.Color(STEIN_TON[art === 's' ? 4 : i]); }
 function leinwand(b, h, zeichne) { const c = document.createElement('canvas'); c.width = b; c.height = h; zeichne(c.getContext('2d'), b, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t; }
 function texturen() {
 	return {
@@ -33,10 +36,30 @@ function texturen() {
 			for (let x = 4; x < b; x += 10) g.fillRect(x, 0, 3, h);
 		}),
 		d: leinwand(64, 32, (g, b, h) => { g.fillStyle = '#c8c8c8'; g.fillRect(0, 4, b, 2); g.fillRect(0, 15, b, 2); g.fillRect(0, 26, b, 2); }),
-		stein: leinwand(128, 128, (g, b, h) => { // Bruchstein
-			g.fillStyle = '#a39d92'; g.fillRect(0, 0, b, h);
-			for (let y = 0, r = 0; y < h; y += 21, r++) for (let x = (r % 2) * 18; x < b + 40; x += 36) {
-				const v = 150 + ((x * 7 + y * 13) % 40); g.fillStyle = `rgb(${v},${v - 4},${v - 12})`; g.fillRect(x + 1, y + 1, 33, 19);
+		stein: leinwand(256, 256, (g, b, h) => { // Kalk-/Bruchstein (Harz/Huy: hell, weiß-beige, unregelmäßige Lagen; Ole 15.12.2026: „nicht backsteinfarben, die ist so weiß, beige“)
+			let sd = 1234567; const zu = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+			g.fillStyle = '#a89f8a'; g.fillRect(0, 0, b, h);                                   // Fugenmörtel (dunkler als der Stein)
+			const hell = ['#ebe5d4', '#e2d9c3', '#d9ceb4', '#e8e0cc', '#d3c8ae', '#efe9da', '#dcd2bb', '#cfc4aa'];
+			const reihen = []; let sumH = 0;
+			while (sumH < h) { const rh = 30 + Math.floor(zu() * 26); reihen.push(Math.min(rh, h - sumH)); sumH += rh; }
+			if (reihen.length > 1 && reihen[reihen.length - 1] < 18) { reihen[reihen.length - 2] += reihen.pop(); }
+			let y = 0;
+			for (const rh of reihen) {
+				let x = -zu() * 60;
+				while (x < b) {
+					const sw = 44 + Math.floor(zu() * 70), f = hell[Math.floor(zu() * hell.length)], gap = 3 + zu() * 2;
+					const x0 = x + gap / 2, y0 = y + gap / 2, w = sw - gap, hh = rh - gap, r = 3 + zu() * 5;
+					for (const dx of [0, -b, b]) {                                               // über den Rand wiederholen (nahtlos)
+						if (x0 + dx > b || x0 + dx + w < 0) continue;
+						g.fillStyle = f; g.beginPath(); g.roundRect(x0 + dx, y0, w, hh, r); g.fill();
+						const gr = g.createLinearGradient(0, y0, 0, y0 + hh); gr.addColorStop(0, 'rgba(255,255,255,0.28)'); gr.addColorStop(0.45, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(60,45,20,0.20)');
+						g.fillStyle = gr; g.beginPath(); g.roundRect(x0 + dx, y0, w, hh, r); g.fill();
+						if (zu() < 0.35) { g.fillStyle = 'rgba(150,130,90,0.14)'; g.beginPath(); g.ellipse(x0 + dx + w * zu(), y0 + hh * zu(), w * 0.25, hh * 0.3, 0, 0, 7); g.fill(); }   // Flecken (Flechten, Verwitterung)
+						for (let k = 0; k < 6; k++) { g.fillStyle = zu() < 0.5 ? 'rgba(255,255,255,0.12)' : 'rgba(90,75,50,0.10)'; g.fillRect(x0 + dx + zu() * w, y0 + zu() * hh, 1 + zu() * 2, 1 + zu() * 2); }
+					}
+					x += sw;
+				}
+				y += rh;
 			}
 		}),
 	};
@@ -107,6 +130,10 @@ export class Zaeune {
 			b.u.push(u0, v0, u1, v0, u1, v1, u0, v1); b.i.push(o, o + 1, o + 2, o, o + 2, o + 3);
 		};
 		const nummern = new Set(); let seg = 0;
+		// Z-Fighting (Auftrag 11): Pfosten an derselben Stelle (Zaunlinien, die sich berühren oder doppelt gezeichnet sind: OSM + Fahrtbilder + Flurstück) nur einmal bauen,
+		// sonst liegen ihre Seitenflächen in denselben Ebenen übereinander. Raster 10 cm je Puffer.
+		const posten = new Set();
+		const pfosten = (b, x, z, y, h, hb, farbe) => { const k = (b === B.fest ? 'f' : 'l') + Math.round(x * 10) + ',' + Math.round(z * 10); if (posten.has(k)) return; posten.add(k); postenKasten(b, x, z, y, h, hb, farbe); };
 		const eintragen = s => {
 			seg++; const r = DICKE[s.art] + 1.3;
 			for (let cx = Math.floor((Math.min(s.ax, s.bx) - r) / ZELLE); cx <= Math.floor((Math.max(s.ax, s.bx) + r) / ZELLE); cx++)
@@ -115,6 +142,24 @@ export class Zaeune {
 				}
 		};
 		const bd = (x, z) => w.boden(x, z).y;
+		// Z-Fighting (Auftrag 11): Zaunfelder (Durchsichtsplatten ohne Dicke) auf der Grundstücksgrenze liegen oft genau auf einer Hauswand (Haus steht an der Grenze): beide in derselben Ebene.
+		// Dort wird die Platte nicht gezeichnet (die Wand ist der Zaun); die Kollision bleibt (eintragen). ?z11=aus schaltet das ab.
+		const Z11 = !/[?&]z11=aus/.test(location.search);
+		const anWand = (ax, az, bx, bz) => {
+			const mx = (ax + bx) / 2, mz = (az + bz) / 2, l = Math.hypot(bx - ax, bz - az) || 1, ux = (bx - ax) / l, uz = (bz - az) / l;
+			for (let cx = Math.floor((mx - 12) / 20); cx <= Math.floor((mx + 12) / 20); cx++) for (let cz = Math.floor((mz - 12) / 20); cz <= Math.floor((mz + 12) / 20); cz++) {
+				const lst = w.zellen.get(cx + ',' + cz); if (!lst) continue;
+				for (const e of lst) for (const ring of e.f) for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+					const kx = ring[i] - ring[j], kz = ring[i + 1] - ring[j + 1], kl = Math.hypot(kx, kz); if (kl < 0.3) continue;
+					const vx = kx / kl, vz = kz / kl; if (Math.abs(vx * uz - vz * ux) > 0.03) continue; // parallel?
+					const d = (a, b) => (a - ring[j]) * -vz + (b - ring[j + 1]) * vx; // Abstand zur Wandlinie
+					if (Math.abs(d(mx, mz)) > 0.07 || Math.abs(d(ax, az)) > 0.09 || Math.abs(d(bx, bz)) > 0.09) continue;
+					const sa = (ax - ring[j]) * vx + (az - ring[j + 1]) * vz, sb = (bx - ring[j]) * vx + (bz - ring[j + 1]) * vz;
+					if (Math.min(sa, sb) > -0.15 && Math.max(sa, sb) < kl + 0.15) return true; // Feld liegt ganz im Bereich der Wand
+				}
+			}
+			return false;
+		};
 		for (const [art, hoch, p] of linien) {
 			for (let a = 0; a < p.length - 2; a += 2) {
 				const x0 = p[a], z0 = p[a + 1], l = Math.hypot(p[a + 2] - x0, p[a + 3] - z0); if (l < 0.05) continue;
@@ -130,9 +175,9 @@ export class Zaeune {
 					if (art === 'e') continue;
 					if (UMFAHRBAR.has(art)) { sg.v0 = { fest: (B.fest?.p.length || 0) / 3, [art]: (B[art]?.p.length || 0) / 3 }; sg.v1 = null; sg.puffer = B; }
 					if (art === 'r' || art === 's') { // Mauerkörper: zwei Seiten, Krone, Stirn (Boden unten wird weggelassen)
-						const b = puffer('stein'), d = DICKE[art], qx = -uz * d, qz = ux * d, ub = Math.min(ya, yb) - 0.35, ta = ya + hoch, tb = yb + hoch, f = new THREE.Color(art === 's' ? 0xc4bdb0 : 0xb0aaa0), u1 = stueck / 2;
-						quad(b, [ax + qx, ub, az + qz], [bx + qx, ub, bz + qz], [bx + qx, tb, bz + qz], [ax + qx, ta, az + qz], qx / d, 0, qz / d, 0, u1, 0, (hoch + 0.35) / 1.2, f);
-						quad(b, [bx - qx, ub, bz - qz], [ax - qx, ub, az - qz], [ax - qx, ta, az - qz], [bx - qx, tb, bz - qz], -qx / d, 0, -qz / d, 0, u1, 0, (hoch + 0.35) / 1.2, f);
+						const b = puffer('stein'), d = DICKE[art], qx = -uz * d, qz = ux * d, ub = Math.min(ya, yb) - 0.35, ta = ya + hoch, tb = yb + hoch, f = steinTon(ax, az, art), u1 = stueck / 1.5;
+						quad(b, [ax + qx, ub, az + qz], [bx + qx, ub, bz + qz], [bx + qx, tb, bz + qz], [ax + qx, ta, az + qz], qx / d, 0, qz / d, 0, u1, 0, (hoch + 0.35) / 0.95, f);
+						quad(b, [bx - qx, ub, bz - qz], [ax - qx, ub, az - qz], [ax - qx, ta, az - qz], [bx - qx, tb, bz - qz], -qx / d, 0, -qz / d, 0, u1, 0, (hoch + 0.35) / 0.95, f);
 						quad(b, [ax + qx, ta, az + qz], [bx + qx, tb, bz + qz], [bx - qx, tb, bz - qz], [ax - qx, ta, az - qz], 0, 1, 0, 0, u1, 0, 0.3, f);
 						if (k === 0 && a === 0 || k === teile - 1 && a >= p.length - 4) { const s2 = k === 0 && a === 0 ? -1 : 1, ex = s2 > 0 ? bx : ax, ez = s2 > 0 ? bz : az, ey = s2 > 0 ? yb : ya; quad(b, [ex + qx * s2, ub, ez + qz * s2], [ex - qx * s2, ub, ez - qz * s2], [ex - qx * s2, ey + hoch, ez - qz * s2], [ex + qx * s2, ey + hoch, ez + qz * s2], ux * s2, 0, uz * s2, 0, 1, 0, 1, f); }
 						continue;
@@ -140,15 +185,16 @@ export class Zaeune {
 					if (art === 'l') { // Leitplanke: Band 0,3 m hoch in 0,5–0,8 m Höhe + Pfosten alle 4 m (jedes zweite Feld)
 						const b = puffer('fest'), nx = -uz, nz = ux, ea = (y) => [ax, ya + y, az], eb = (y) => [bx, yb + y, bz];
 						for (const s of [1, -1]) { const o = 0.06 * s; const A = [ax + nx * o, 0, az + nz * o], Bq = [bx + nx * o, 0, bz + nz * o]; quad(b, [A[0], ya + 0.5, A[2]], [Bq[0], yb + 0.5, Bq[2]], [Bq[0], yb + 0.8, Bq[2]], [A[0], ya + 0.8, A[2]], nx * s, 0, nz * s, 0, 1, 0, 1, FARBE.leit); }
-						if (k % 2 === 0) postenKasten(b, ax, az, ya, 0.75, 0.05, FARBE.leitPfosten);
+						if (k % 2 === 0) pfosten(b, ax, az, ya, 0.75, 0.05, FARBE.leitPfosten);
 						continue;
 					}
 					// Zaunfeld: Durchsichtsplatte + Pfosten
 					const b = puffer(art), nx = -uz, nz = ux, u1 = stueck / FELD;
 					const unten = art === 'g' ? 0 : -0.05;
-					quad(b, [ax, ya + unten, az], [bx, yb + unten, bz], [bx, yb + hoch, bz], [ax, ya + hoch, az], nx, 0, nz, 0, u1, 0, 1);
-					postenKasten(puffer('fest'), ax, az, ya, hoch + 0.05, art === 'h' ? 0.06 : 0.04, art === 'h' ? FARBE.pfosten : FARBE.metall);
-					if (k === teile - 1 && a >= p.length - 4) postenKasten(puffer('fest'), bx, bz, yb, hoch + 0.05, art === 'h' ? 0.06 : 0.04, art === 'h' ? FARBE.pfosten : FARBE.metall);
+					const fa = Math.round(ax * 10) + ',' + Math.round(az * 10), fb = Math.round(bx * 10) + ',' + Math.round(bz * 10), fk = art + (fa < fb ? fa + '|' + fb : fb + '|' + fa);
+					if (!posten.has(fk)) { posten.add(fk); if (!(Z11 && anWand(ax, az, bx, bz))) quad(b, [ax, ya + unten, az], [bx, yb + unten, bz], [bx, yb + hoch, bz], [ax, ya + hoch, az], nx, 0, nz, 0, u1, 0, 1); } // doppelt gezeichnete Zaunfelder (gleiche Enden) nur einmal
+					pfosten(puffer('fest'), ax, az, ya, hoch + 0.05, art === 'h' ? 0.06 : 0.04, art === 'h' ? FARBE.pfosten : FARBE.metall);
+					if (k === teile - 1 && a >= p.length - 4) pfosten(puffer('fest'), bx, bz, yb, hoch + 0.05, art === 'h' ? 0.06 : 0.04, art === 'h' ? FARBE.pfosten : FARBE.metall);
 					if (sg.v0) { sg.teile = [['fest', sg.v0.fest, B.fest.p.length / 3], [art, sg.v0[art], B[art].p.length / 3]]; delete sg.v0; delete sg.v1; delete sg.puffer; }
 				}
 			}

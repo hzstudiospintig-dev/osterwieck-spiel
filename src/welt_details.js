@@ -15,6 +15,20 @@ import * as THREE from 'three';
 import { Pools } from './welt_pools.js';
 
 const GRAD = Math.PI / 180;
+// Kompakte Ortsdaten je Kachel für leben.js (Fußgänger, Mülltonnen, Blumenkästen …): Hauswände [ox, oz, rx, rz, nx, nz, Breite] und die Ortsstraßen.
+// Nur Kacheln mit mindestens 10 Häusern und Ortsstraßen (io); die Rohdaten der Kachel gibt welt_amt.js nach dem Bauen frei.
+export const ORTSDATEN = new Map();
+function merkeOrtsdaten(t) {
+	try {
+		const d = t.daten; if (!d || !d.haeuser || d.haeuser.length < 10 || !(d.wege || []).some(w => w.io)) return;
+		const waende = [];
+		for (const h of d.haeuser) for (const w of h.w || []) {
+			if (!w.p || w.p.length < 6 || !w.o) continue; let b = 0; for (let i = 0; i < w.p.length; i += 2) b = Math.max(b, w.p[i]);
+			if (b >= 2.4) waende.push([w.o[0], w.o[1], w.r[0], w.r[1], w.n[0], w.n[1], b]);
+		}
+		ORTSDATEN.set(t.nr, { wege: d.wege.filter(w => w.io), waende });
+	} catch (e) { /* ohne Ortsdaten gibt es dort nur kein Leben */ }
+}
 // Sichtweite in Metern je Stufe: gross (Fermenter, Masten, Windräder, Solarfelder …) / klein (Schuppen, Tore, Spielgeräte); nie über die Sichtweite der Stufe
 const WEITE = {
 	minimal: { gross: 320, klein: 90 },
@@ -151,6 +165,7 @@ export class Details {
 	}
 
 	baueKachel(t) {
+		merkeOrtsdaten(t); // Leben in den Orten (leben.js): Wände und Wege merken, bevor welt_amt.js die Kachelrohdaten wegwirft
 		this.pools?.baueKachel(t);
 		if (!this.index || !this.kacheln.has(t.i + ',' + t.j)) return;
 		fetch(`daten/details/d_${t.i}_${t.j}.json`).then(a => a.ok ? a.json() : null).then(d => {

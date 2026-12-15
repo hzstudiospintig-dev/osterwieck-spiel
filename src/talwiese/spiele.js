@@ -9,10 +9,13 @@ import * as P from './pose.js';
 import { dreheY, winkelDiff, zumWinkel } from './talwiese.js';
 import { nachAbstand } from './ton.js';
 import { Fuhrpark } from './fahrzeuge_unten.js'; // Karts, Golfkarts, E-Roller
+import { TEAMS } from '../waffen.js';
 
 const V3 = THREE.Vector3;
 const BAHNEN = [-30, -27, -24, -21, -18];
 const FARBEN = [0xff3b6b, 0x2ee6ff, 0xffd23a, 0x7dff5a, 0xb46bff, 0xff8a2a];
+// Haltung auf dem Hoverbike (15.12.2026): Füße auf den seitlichen Trittbrettern (x = Abstand von der Mitte), Hände am Lenker
+const HOVER_POSE = { fuss: { x: 0.37, z: 0.02, y: -0.5 }, griff: { z: 0.52, y: 0.12 }, vor: 0.5 };
 const farbeVon = id => { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return FARBEN[h % FARBEN.length]; };
 
 function scheibenTextur() {
@@ -116,7 +119,7 @@ export class Spiele {
 		T.api.kam.ego = true; T.api.kam.gier = this.weltR(Math.PI / 2); T.api.kam.neig = 0.3;
 		this.punkte = 0; this.schuesse = 0;
 		for (const z of this.ziele) { z.kipp = 0; }
-		P.rechteHand(T.api.ich.figur).add(this.waffe); this.waffe.position.set(0, -0.31, 0.02); this.waffe.rotation.set(-Math.PI / 2, 0, 0); this.waffe.visible = true;
+		P.rechteHand(T.api.ich.figur).add(this.waffe); this.waffe.position.set(0, -0.31, 0.02); this.waffe.rotation.set(Math.PI / 2, 0, 0); this.waffe.visible = true;
 		T.zeigeKreuz(true);
 	}
 	schiesse() {
@@ -170,6 +173,11 @@ export class Spiele {
 				for (const z of [0.55, -0.6]) { const glut = new THREE.Mesh(new THREE.CircleGeometry(0.22, 18), n); glut.rotation.x = Math.PI / 2; glut.position.set(s * 0.52, -0.1, z); g.add(glut); }
 				const arm = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.05, 0.08), koerperM); arm.position.set(s * 0.32, -0.04, 0.55); g.add(arm); const arm2 = arm.clone(); arm2.position.z = -0.6; g.add(arm2);
 				const streif = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.03, 1.3), n); streif.position.set(s * 0.2, 0.12, 0); g.add(streif);
+			}
+			for (const s of [-1, 1]) { // Trittbretter mit Strebe und Leuchtkante: hier stehen die Füße des Fahrers
+				const brett = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, 0.56), koerperM); brett.position.set(s * 0.38, -0.125, 0.04); g.add(brett);
+				const strebe = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.035, 0.12), koerperM); strebe.position.set(s * 0.27, -0.13, 0.04); g.add(strebe);
+				const kante = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 0.56), n); kante.position.set(s * 0.455, -0.115, 0.04); g.add(kante);
 			}
 			const lenker = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.7, 8), koerperM); lenker.rotation.z = Math.PI / 2; lenker.position.set(0, 0.42, 0.32); g.add(lenker);
 			const schein = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLUT, color: i ? 0xffd2a0 : 0xfff4e4, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false })); schein.scale.set(2.2, 0.5, 1); schein.position.y = -0.45; g.add(schein);
@@ -237,7 +245,7 @@ export class Spiele {
 		const k = f.groesse / 1.8;
 		ich.pos.set(sattel.x, sattel.y - 1.07, sattel.z);
 		f.gruppe.position.set(sattel.x, sattel.y - 0.84 * k, sattel.z); f.gruppe.rotation.order = 'YXZ'; f.gruppe.rotation.y = this.weltR(b.r); f.gruppe.rotation.x = -b.nick * 0.8; f.gruppe.rotation.z = b.neig * 0.7;
-		f.sitzeMoto(true, { fuss: { z: 0.05, y: -0.55 }, griff: { z: 0.52, y: 0.12 }, vor: 0.5 });
+		f.sitzeMoto(true, HOVER_POSE);
 		ich.blick = f.gruppe.rotation.y; ich.tempo = 0; ich.vy = 0; ich.amBoden = true;
 		m.tempo = tempo;
 	}
@@ -257,7 +265,11 @@ export class Spiele {
 		const b = this.bikeAngebot(lp); if (b && (!best || b.abstand < best.abstand)) best = { abstand: b.abstand, text: 'Hoverbike fahren', tue: () => this.steigeAuf(b.b) };
 		const fz = this.fuhrpark.angebot(lp); if (fz && (!best || fz.abstand < best.abstand)) best = fz; // Kart, Golfkart, E-Roller
 		const dg = Math.hypot(lp.x - this.gestell.x, lp.z - this.gestell.z);
-		if (dg < 2.2 && (!best || dg < best.abstand)) best = { abstand: dg, text: (this.hand || this.T.api.waffen?.art === 2) ? 'Markierer zurückhängen' : 'Paintball-Markierer nehmen', tue: () => this.schalteMarkierer() };
+		if (dg < 2.2 && (!best || dg < best.abstand)) { // vier Markierer in Teamfarben (Rot, Blau, Grün, Gelb): E am Gestell nimmt den, vor dem man steht
+			const i = Math.max(0, Math.min(3, Math.round((lp.x - 11.55) / 0.3))), Wf = this.T.api.waffen, halten = !!(this.hand || Wf?.art === 2), gleich = halten && (Wf ? Wf.team === i + 1 : false);
+			best = { abstand: dg, text: gleich ? 'Markierer zurückhängen' : 'Markierer Team ' + TEAMS[i + 1].name + (halten ? ' (Team wechseln)' : ' nehmen'),
+				tue: () => { if (Wf) { if (gleich) Wf.waehle(0); else { Wf.setzeTeam(i + 1, true); if (Wf.art !== 2) Wf.waehle(2); this.T.api.kurzTipp('Team ' + TEAMS[i + 1].name + ' · Linksklick/RT schießt · K wechselt das Team', 2600); } } else this.schalteMarkierer(); } };
+		}
 		return best;
 	}
 	schalteMarkierer() {
@@ -265,7 +277,7 @@ export class Spiele {
 		const W = T.api.waffen; if (W) { W.waehle(W.art === 2 ? 0 : 2); return; } // 12.12.: globales Waffensystem (src/waffen.js)
 		if (this.hand) { this.hand = null; this.markierer.visible = false; T.zeigeKreuz(false); T.zeigeTafel(''); T.zeigeKnoepfe(null); return; }
 		this.hand = 'paint'; this.treffer = 0; this.getroffen = 0;
-		P.rechteHand(ich.figur).add(this.markierer); this.markierer.position.set(0, -0.31, 0.02); this.markierer.rotation.set(-Math.PI / 2, 0, 0); this.markierer.visible = true;
+		P.rechteHand(ich.figur).add(this.markierer); this.markierer.position.set(0, -0.31, 0.02); this.markierer.rotation.set(Math.PI / 2, 0, 0); this.markierer.visible = true;
 		T.zeigeKreuz(true);
 		T.api.kurzTipp('Paintball: Linksklick/RT schießt. Ab in die Arena!', 3200);
 	}
@@ -275,7 +287,7 @@ export class Spiele {
 		if (m.art === 'waffe') {
 			const ich = T.api.ich, U = this.U, p = this.welt(11.8, 0, BAHNEN[m.b]);
 			ich.pos.set(p.x, p.y, p.z); ich.blick = T.api.kam.gier; ich.tempo = 0; ich.vy = 0; ich.amBoden = true;
-			const f = ich.figur; f.gruppe.position.copy(ich.pos); f.gruppe.rotation.y = ich.blick; f.bewege(dt, 0); P.waffe(f, 1);
+			const f = ich.figur; f.gruppe.position.copy(ich.pos); f.gruppe.rotation.y = ich.blick; f.bewege(dt, 0); P.waffe(f, 1, "ein");
 			const pad = T.api.pad;
 			const feuer = this.tasteFeuer || (pad.aktiv && pad.rt > 0.6);
 			if (feuer && !this.warFeuer) this.schiesse();
@@ -426,9 +438,9 @@ export class Spiele {
 				b.fremd = s.id; b.x += (tw.hb[1] - b.x) * a; b.z += (tw.hb[3] - b.z) * a; b.g0 = 0; b.nick = 0; b.hoch = tw.hb[2]; b.r = zumWinkel(b.r, tw.hb[4], a); b.neig = tw.hb[5];
 				this.setzeBike(b);
 				const f = s.figur, sattel = this.welt(b.x - Math.sin(b.r) * 0.25, b.y + b.g0 + b.hoch + 0.32, b.z - Math.cos(b.r) * 0.25), k = f.groesse / 1.8;
-				f.gruppe.position.set(sattel.x, sattel.y - 0.84 * k, sattel.z); f.gruppe.rotation.y = this.weltR(b.r); f.sitzeMoto(true, { fuss: { z: 0.05, y: -0.55 }, griff: { z: 0.52, y: 0.12 }, vor: 0.5 });
+				f.gruppe.position.set(sattel.x, sattel.y - 0.84 * k, sattel.z); f.gruppe.rotation.y = this.weltR(b.r); f.sitzeMoto(true, HOVER_POSE);
 			}
-			if (tw.wf || tw.pm) P.waffe(s.figur, 1);
+			if (tw.wf || tw.pm) P.waffe(s.figur, 1, tw.wf ? "ein" : "zwei");
 		}
 		for (const b of this.bikes) { if (b.fremd && ![...T.api.andere.values()].some(s => s.id === b.fremd && Array.isArray(T.twVon(s)?.hb) && T.twVon(s).hb[0] === b.i)) { b.fremd = null; b.g0 = this.U.halle.bodenLokal(b.x, b.z, b.g0 + b.hoch + 0.3) ?? 0; b.hoch = 0; b.vy = 0; } if (!b.fremd && T.modus?.b !== b) { b.vx *= 0.9; b.vz *= 0.9; this.setzeBike(b); } }
 		if (this.kugeln.length) this.bewegeKugeln(dt);

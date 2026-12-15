@@ -8,7 +8,9 @@ const BANDE = HALB + 0.35;        // Abstand der Banden von der Mittellinie
 const PUNKTE = [[-32, 72], [-4, 71.6], [30, 72], [46, 75.5], [53, 87], [47, 99], [31, 104], [16, 98], [7, 88], [-5, 85], [-15, 93], [-13, 106], [0, 114], [20, 116], [38, 114.5], [50, 116.5], [54.5, 124.5], [49, 131.5], [34, 133], [-30, 133], [-47, 128.5], [-54, 112], [-54, 92], [-50.5, 80.5], [-43, 73.6]];
 const JE = 11;                    // Stützstellen je Abschnitt
 // Boxengasse: Lücke in der äußeren Bande an der Startgeraden (vom Fahrerlager her)
-const LUECKE = [-37, 66, -27, 70];
+// 15.12.2026 (Nachbesserung): Die Lücke lag bei x −37…−27, die Karts und Golfkarts stehen aber bei x −24…−8 und fuhren geradeaus gegen die Bande (hingen bei z ≈ 66,5 fest).
+// Jetzt ist die Bande vor dem ganzen Fahrerlager offen (x −38…−6): jedes Fahrzeug fährt aus der Boxengasse direkt auf die Bahn.
+const LUECKE = [-38, 66, -6, 70];
 
 function kurve(p0, p1, p2, p3, t) { // Catmull-Rom
 	const t2 = t * t, t3 = t2 * t;
@@ -41,9 +43,9 @@ function baue() {
 		if (mx > LUECKE[0] && mx < LUECKE[2] && mz > LUECKE[1] && mz < LUECKE[3]) continue;
 		banden.push([a[0], a[1], b[0], b[1]]);
 	}
-	// Start/Ziel: Stützstelle auf der Startgeraden bei x ≈ −18
+	// Start/Ziel: Stützstelle auf der Startgeraden bei x ≈ −2 (15.12.: war −18; die Startbrücke stand mit ihren Pfosten genau vor den Karts aus dem Fahrerlager)
 	let start = 0, best = 1e9;
-	for (let i = 0; i < N; i++) { const d = Math.hypot(mitte[i][0] + 18, mitte[i][1] - 72); if (d < best) { best = d; start = i; } }
+	for (let i = 0; i < N; i++) { const d = Math.hypot(mitte[i][0] + 2, mitte[i][1] - 72); if (d < best) { best = d; start = i; } }
 	let laenge = 0; for (let i = 0; i < N; i++) { const a = mitte[i], b = mitte[(i + 1) % N]; laenge += Math.hypot(b[0] - a[0], b[1] - a[1]); }
 	return { mitte, quer, links, rechts, bLinks, bRechts, kruemmung, banden, start, N, laenge, luecke: LUECKE };
 }

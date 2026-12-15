@@ -51,6 +51,15 @@ const TEST = {
 	gewitter: { wolken: 1, regen: 1, schnee: 0, nebel: 0.2, gewitter: 1, wind: 11, wr: 240, temp: 19, text: 'Gewitter' },
 };
 const SCHOEN = { wolken: 0.2, regen: 0, schnee: 0, nebel: 0, gewitter: 0, wind: 2, wr: 270 };
+// Wettermenü (Einstellungen, Auftrag 17): Modus → feste Wetterlage. echt = Open-Meteo, aus = nichts verändert.
+// Alte Einstellung „schoen“ (Immer schön) gilt als „sonne“.
+export const WETTER_MODI = {
+	sonne: { ...SCHOEN, wolken: 0.08, text: 'Sonne, klare Sicht' },
+	bewoelkt: { wolken: 0.72, regen: 0, schnee: 0, nebel: 0.04, gewitter: 0, wind: 4, wr: 260, text: 'bewölkt' },
+	regen: TEST.regen, gewitter: TEST.gewitter, nebel: TEST.nebel, schnee: TEST.schnee,
+};
+const MODUS_TEXT = { sonne: 'Sonne', bewoelkt: 'Bewölkt', regen: 'Regen', gewitter: 'Gewitter', nebel: 'Nebel', schnee: 'Schnee' };
+export const SCHNEE_LAGE = { u: { value: 0 } }; // Schneedecke 0 … 1 (schnee.js liest sie in jedem Material)
 const NEUTRAL = { wolken: 0, regen: 0, schnee: 0, nebel: 0, gewitter: 0, wind: 2, wr: 270 };
 
 // ---------- Shader ----------
@@ -115,6 +124,8 @@ export class Wetter {
 		this.farbe = new THREE.Color(); this.grau = new THREE.Color(); this.regenFarbe = new THREE.Color();
 		this.offs = new THREE.Vector3(); this.offsS = new THREE.Vector3();
 		this.letzt = performance.now(); this.blitz = { t: 99, naechster: 8, nachspiel: 0 }; this.fluss = 0;
+		this.eigen = this.modus === 'schoen' ? 'sonne' : this.modus; this.vomHost = null; this.fernT = 0; this.decke = 0;
+		if (this.eigen !== this.modus) this.modus = this.eigen;
 		this.regen = null; this.schnee = null; this.kuppel = null; this.ton = null; this.tonLeerSeit = 0; this.letzteStufeKontrolle = 0;
 		this.baueKuppel();
 		this.setzeZiel();
@@ -165,11 +176,21 @@ export class Wetter {
 	setzeZiel() {
 		if (this.test) { Object.assign(this.ziel, TEST[this.test]); this.gZiel = 1; return; }
 		if (this.modus === 'aus') { Object.assign(this.ziel, NEUTRAL); this.gZiel = 0; }
-		else if (this.modus === 'schoen') { Object.assign(this.ziel, SCHOEN); this.gZiel = 1; }
+		else if (WETTER_MODI[this.modus]) { Object.assign(this.ziel, WETTER_MODI[this.modus]); this.gZiel = 1; }
 		else if (this.daten) { Object.assign(this.ziel, this.werteAus(this.daten)); this.gZiel = 1; }
 		else { Object.assign(this.ziel, NEUTRAL); this.gZiel = 0; } // noch keine Daten / offline: das Spiel läuft mit dem bisherigen, milden Himmel weiter
 	}
-	setzeModus(m) {
+	// Wahl des Spielers (Einstellungen). Im Mehrspieler als Mitspieler gilt das Wetter des Gastgebers (vomHost), die eigene Wahl wartet.
+	setzeModus(m) { if (m === 'schoen') m = 'sonne'; this.eigen = m; this.wendeModus(this.vomHost || m); }
+	// Gastgeber-Wetter (aus dem Weltstand `we`); null = keins (allein / Gastgeber selbst)
+	setzeHost(m) {
+		if (m !== null && !(m === 'echt' || m === 'aus' || WETTER_MODI[m])) m = null;
+		if (m === this.vomHost) return;
+		this.vomHost = m; this.wendeModus(m || this.eigen);
+	}
+	netzModus() { return this.test ? null : this.eigen; }
+	setzeFernSicht(t) { this.fernT = t; } // Fernglas: weniger Nebel in der Ferne (fernglas.js)
+	wendeModus(m) {
 		if (m === this.modus) return;
 		this.modus = m; this.setzeZiel();
 		if (m === 'echt' && !this.test) {
@@ -181,7 +202,8 @@ export class Wetter {
 	text() {
 		if (this.test) return 'Test (?wetter=' + this.test + '): ' + TEST[this.test].text + ', ' + TEST[this.test].temp + ' °C';
 		if (this.modus === 'aus') return '';
-		if (this.modus === 'schoen') return 'Immer schön: Sonne, kein Regen, klare Sicht';
+		if (this.vomHost) return 'Der Gastgeber bestimmt das Wetter: ' + (this.vomHost === 'echt' ? 'echtes Wetter' : MODUS_TEXT[this.vomHost] || 'aus');
+		if (WETTER_MODI[this.modus]) return 'Manuell: ' + WETTER_MODI[this.modus].text;
 		const c = this.daten;
 		if (!c) return this.fehler ? 'Echtes Wetter: keine Verbindung, mildes Standardwetter' : 'Echtes Wetter: wird geladen …';
 		const alter = Math.round((performance.now() - this.stand) / 60000);
@@ -308,6 +330,13 @@ export class Wetter {
 			if (this.blitz.naechster <= 0) { this.blitz.naechster = 6 + Math.random() * 14; this.blitz.t = 0; this.donner(); }
 		}
 		const w = this.werte();
+		{ // Schneedecke: wächst bei Schneefall (manuell schnell, echt langsam), taut bei Regen/Sonne; schnee.js legt sie als Weiß auf Boden und Dächer
+			const manuell = !!WETTER_MODI[this.modus], fall = k.schnee * this.g;
+			let r;
+			if (fall > 0.12) r = (manuell ? 1 / 14 : 1 / 100) * Math.min(1, fall * 1.4);
+			else r = -(manuell ? 1 / 25 : (k.regen > 0.2 ? 1 / 150 : 1 / 600));
+			this.decke = klemme(this.decke + r * dt, 0, 1); SCHNEE_LAGE.u.value = this.decke;
+		}
 		this.wendeLicht(); this.wendeHimmel();
 		this.pflegeNebel(w);
 		this.pflegeKuppel(w, jetzt, drin);
@@ -319,7 +348,8 @@ export class Wetter {
 		const f = this.scene.fog, F = this.fog; if (!f) return;
 		if (f.near !== F.nSet || f.far !== F.fSet) { F.nBasis = f.near; F.fBasis = f.far; }
 		const n = w.nebel * w.f;
-		f.far = mische(F.fBasis, Math.min(F.fBasis, 110), n); f.near = mische(F.nBasis, 2, n);
+		const fb = F.fBasis * (1 + 0.1 * this.fernT), nb = F.nBasis * (1 + 0.7 * this.fernT); // Fernglas: Nebel erst weiter hinten
+		f.far = mische(fb, Math.min(fb, 110), n); f.near = mische(nb, 2, n);
 		F.nSet = f.near; F.fSet = f.far;
 	}
 	pflegeKuppel(w, jetzt, drin) {

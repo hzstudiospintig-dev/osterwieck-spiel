@@ -10,6 +10,7 @@ import * as M from './modelle.js';
 import { baueHalle } from './halle.js';
 import { dreheY, zurueckY, winkelDiff } from './talwiese.js';
 import { TUNNEL_B, TUNNEL_KANAL } from './modelle.js';
+import { bandeTrifft } from './kartbahn.js';
 
 const V3 = THREE.Vector3;
 const SCHACHT_OBEN = -6, TIEFE = 36, TUNNEL = 40, HALLE_Y = -41, WASSER_UNTEN = SCHACHT_OBEN - TIEFE; // -42
@@ -197,7 +198,8 @@ export class Unterwelt {
 		const nass = eigen && this.imWasser(ich.pos);
 		// Nachbesserung 14.12.: geholte Welt-Fahrzeuge (V-Menü) dürfen nicht ins Labor, in die Spielhalle, die Ball-Arena und auf die Kartbahn
 		// (dieselben Fahrverbot-Zonen wie beim Fuhrpark, dazu Arena und Kartbahn-Halle); r ≥ 1 ohne eigenen Modus = Probe für einen Stellplatz
-		if (eigen && (ich.imAuto >= 0 || (r >= 1 && !this.T.modus))) { const [vx, vz] = this.lokal(x, z); if (this.autoVerbot(vx, vz, r)) return WAND; } // wer schon im Wasser ist, darf sich darin bewegen (und wird herausgeholt)
+		// 15.12.2026 (Ole): keine Fahrverbotszonen mehr – alle Fahrzeuge kommen in alle Hallen. Nur die Banden der Kartbahn gelten auch für geholte Welt-Fahrzeuge.
+		if (eigen && ich.imAuto >= 0) { const [vx, vz] = this.lokal(x, z); if (bandeTrifft(vx, vz, Math.min(r, 0.9))) return WAND; }
 		if (this.imTunnelRaum(x, z)) { // Tunnel: Wände, Stirnwand an der Schleuse, Kanalkante
 			const [tx, tz] = this.tunnelLokal(x, z), ax = Math.abs(tx);
 			if (ax > TUNNEL_B - r) return WAND;
@@ -210,7 +212,7 @@ export class Unterwelt {
 			if (Math.abs(lz) > TUNNEL_B - r) return WAND;
 			if (!nass && Math.abs(lz) < TUNNEL_KANAL + r * 0.6) return WAND;
 			if (lx <= -60) return null;
-		} else if (!this.halle.imRaum(lx, lz, -(r + 0.4))) return this.halle.imRaum(lx, lz, 2) ? WAND : (this.inSchacht(ich.pos) || this.inTunnel(ich.pos) ? null : WAND);
+		} else if (!this.raumFrei(lx, lz, r + (r < 0.5 ? 0.4 : 0.15))) return this.halle.imRaum(lx, lz, 2) ? WAND : (this.inSchacht(ich.pos) || this.inTunnel(ich.pos) ? null : WAND);
 		const fy = py - HALLE_Y;
 		for (const k of this.kollision) {
 			if (lx < k[0] - r || lx > k[2] + r || lz < k[1] - r || lz > k[3] + r) continue;
@@ -218,11 +220,18 @@ export class Unterwelt {
 			if (nass && k.becken) continue; // im Becken: Kante hält nicht fest
 			if (unter < fy + 1.7 && k[4] > fy + 0.36) return WAND;
 		}
+		// abgestellte Fahrzeuge (Karts, Golfkarts, Buggys, Stapler …) sind für Figuren zu Fuß und geholte Welt-Fahrzeuge fest; wer selbst im Fuhrpark-Fahrzeug sitzt, rammt sie (fahrzeuge_unten.js)
+		if (eigen && (!this.T.modus || ich.imAuto >= 0)) { const F = this.T.spiele?.fuhrpark; const b = F?.blockiert(lx, lz, r, fy); if (b) return WAND; }
 		return null;
 	}
-	autoVerbot(lx, lz, r = 0) {
-		const zonen = this.verbot || (this.verbot = [...this.halle.fahrverbot, [-16, -57.5, 30, -34], [-60, 54.5, 60, 140]]); // + Ball-Arena samt Tor, Kartbahn-Halle samt Tor
-		return zonen.some(f => lx > f[0] - r && lx < f[2] + r && lz > f[1] - r && lz < f[3] + r);
+	autoVerbot() { return false; } // 15.12.2026: gibt es nicht mehr
+	// Steht ein Körper mit Radius m (Mitte lx/lz) ganz in den Räumen? Mitte und acht Punkte im Abstand m müssen in irgendeinem Raum liegen
+	// (ein Abstand zur Wand je Raum ließ an jeder Tür einen schmalen Spalt, Fahrzeuge blieben dort unsichtbar hängen).
+	raumFrei(lx, lz, m) {
+		const h = this.halle;
+		if (!h.imRaum(lx, lz)) return false;
+		const d = m * 0.7071;
+		return h.imRaum(lx + m, lz) && h.imRaum(lx - m, lz) && h.imRaum(lx, lz + m) && h.imRaum(lx, lz - m) && h.imRaum(lx + d, lz + d) && h.imRaum(lx - d, lz + d) && h.imRaum(lx + d, lz - d) && h.imRaum(lx - d, lz - d);
 	}
 	sicht(x, y, z) {
 		if (y > -1.5 || !this.nah(x, z)) return undefined;

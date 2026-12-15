@@ -212,7 +212,7 @@ function berechne(M, grob = false) {
 	// Drei Sätze von Sammlern: gem = steckt im Nah- und im Fernmodell (Hülle, Leuchten, Grill …) · nurFern = nur fern
 	// (einfache Spiegel) · nurNah = Feinheiten, die man nur aus der Nähe sieht (Innenraum, Spiegel, Wischer, Fugen …).
 	// „sam“ zeigt auf den Satz, in den gerade gebaut wird.
-	const TEILE = ['lack', 'glas', 'trim', 'chrom', 'lichtV', 'lichtH', 'kz'];
+	const TEILE = ['lack', 'glas', 'trim', 'chrom', 'lichtV', 'lichtH', 'kz', 'stoff']; // stoff: mattes Gewebe (Cabrio-Verdeck), eigenes Material ohne Spiegelung
 	const satz = () => Object.fromEntries(TEILE.map(t => [t, new Sammler()]));
 	const gem = satz(), nurFern = satz(), nurNah = satz();
 	let sam = gem;
@@ -450,13 +450,13 @@ function berechne(M, grob = false) {
 		},
 		// Stoffverdeck (Cabrio, 15.12.2026): matter anthrazitfarbener Stoff über dem Dach von s0 bis s1, zwischen den Spriegeln leicht
 		// durchhängend (Falten quer), dunkler Keder an der Dachkante, Quernähte über den Spriegeln
-		verdeck(s0, s1, farbe = 0x4b4c50) {
-			const stoff = sam.trim.farbe(farbe), naht = sam.trim.farbe(0x141516), n = Math.max(8, Math.round((s1 - s0) / 0.05)), BUEGEL = (s1 - s0) / 4, P = [];
+		verdeck(s0, s1, farbe = 0x57595e) {
+			const mal = hex => sam.stoff.farbe(hex), stoffF = farbe, nahtF = 0x0c0d0e, n = Math.max(8, Math.round((s1 - s0) / 0.05)), BUEGEL = (s1 - s0) / 4, P = [];
 			const hebe = s => { const q = ((s - s0) % BUEGEL) / BUEGEL; return 0.016 - 0.012 * Math.sin(Math.PI * q); };
 			const quer = s => ring(s).slice(8).map(([x, y], j) => [x + (j === 0 ? 0.004 : 0), y + hebe(s) * (j === 0 ? 0.5 : 1), Z(s)]);
 			for (let i = 0; i <= n; i++) P.push(quer(s0 + (s1 - s0) * i / n));
-			for (let i = 0; i < n; i++) for (let j = 0; j < 4; j++) (j === 0 ? naht : stoff).platt(P[i][j], P[i + 1][j], P[i + 1][j + 1], P[i][j + 1], [0, 1, 0], true);
-			for (let b = 1; b < 4; b++) { const s = s0 + b * BUEGEL, a = quer(s), c = quer(s + 0.014); for (let j = 1; j < 4; j++) { const up = p => [p[0], p[1] + 0.003, p[2]]; naht.platt(up(a[j]), up(c[j]), up(c[j + 1]), up(a[j + 1]), [0, 1, 0], true); } }
+			for (let i = 0; i < n; i++) for (let j = 0; j < 4; j++) mal(j === 0 ? nahtF : stoffF).platt(P[i][j], P[i + 1][j], P[i + 1][j + 1], P[i][j + 1], [0, 1, 0], true); // Farbe je Fläche setzen (ein Sammler: sonst gewinnt die letzte)
+			for (let b = 1; b < 4; b++) { const s = s0 + b * BUEGEL, a = quer(s), c = quer(s + 0.014); for (let j = 1; j < 4; j++) { const up = p => [p[0], p[1] + 0.003, p[2]]; mal(nahtF).platt(up(a[j]), up(c[j]), up(c[j + 1]), up(a[j + 1]), [0, 1, 0], true); } }
 		},
 		// Dachkantenspoiler: verlängert das Dach ab s0 um laenge nach hinten
 		spoiler(s0, laenge, senkung = 0.02, farbeUnten = FARBE.glanz) {
@@ -585,7 +585,7 @@ function berechne(M, grob = false) {
 	// Maße und Formfunktionen für den feinen Innenraum (innenraum.js baut ihn erst, wenn jemand in der Ego-Sicht im Auto sitzt)
 	const form = { ring, fO, fS, fB, fU, Z, schnitte: S, lenkrad, augeY, sI0, sI1 };
 	const fLack = new Sammler().dazu(gem.lack).dazu(nurFern.lack);
-	const rest = new Sammler().dazu(gem.trim).dazu(nurFern.trim).dazu(gem.chrom).dazu(nurFern.chrom).dazu(gem.glas, 0x0b1015).dazu(gem.kz, 0xdcdcd6);
+	const rest = new Sammler().dazu(gem.trim).dazu(nurFern.trim).dazu(gem.stoff).dazu(gem.chrom).dazu(nurFern.chrom).dazu(gem.glas, 0x0b1015).dazu(gem.kz, 0xdcdcd6);
 	rest.uv.length = 0;
 	const radFern = baueRad(M, false);
 	for (const a of achsen) for (const seite of [1, -1]) rest.dazu(radFern, null, (x, y, z) => [seite * (x + M.spur), y + M.radR, Z(a) + seite * z], seite < 0);
@@ -616,13 +616,21 @@ const gemeinsam = {};
 const alleMaterialien = new Set(); // für die Helligkeit der Spiegelung bei Nacht
 function teile() {
 	if (gemeinsam.glas) return gemeinsam;
-	const env = umgebungsbild(), versatz = { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8 };
+	const env = umgebungsbild(), versatz = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8 };
 	// Leicht getöntes Glas (grünlich-grau wie Wärmeschutzglas), durchsichtig genug, dass man Innenraum und Insassen sieht
 	gemeinsam.glas = new THREE.MeshStandardMaterial({ color: 0x18242a, roughness: 0.06, metalness: 0.7, transparent: true, opacity: 0.5, depthWrite: false, envMap: env });
 	gemeinsam.trim = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.15, envMap: env, ...versatz });
-	gemeinsam.chrom = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18, metalness: 1, envMap: env, ...versatz });
+	gemeinsam.chrom = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18, metalness: 1, envMap: env, ...versatz, polygonOffsetFactor: -2, polygonOffsetUnits: -16 }); // Schichten: Lack 0 < Trim -8 < Chrom -16 < Kennzeichen -24 < Licht -32 (15.12.2026 Z-Fighting: jede Schicht eigene Stufe)
 	gemeinsam.rad = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.45, envMap: env });
-	for (const key in gemeinsam) { gemeinsam[key].userData.spiegel = key === 'chrom' ? 1.2 : key === 'glas' ? 1 : 0.6; alleMaterialien.add(gemeinsam[key]); }
+	// Stoffverdeck: völlig matt, kein Glanz und keine Spiegelung (sonst sieht Stoff wie Lack aus), leichte Rauheit der Gewebes über die Normale
+	gemeinsam.stoff = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 0 });
+	// feines Webmuster (Kreuzköper) aus der Objektposition, nur in der Nähe (bis ~9 m), sonst Moiré; keine Textur nötig
+	gemeinsam.stoff.onBeforeCompile = sh => {
+		sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vOP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvOP = position;');
+		sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vOP;').replace('#include <color_fragment>', '#include <color_fragment>\n\tfloat wv = 0.5 + 0.5 * sin(vOP.x * 1100.0 + vOP.z * 300.0) * sin(vOP.z * 1100.0 - vOP.x * 300.0 + vOP.y * 400.0);\n\tdiffuseColor.rgb *= 1.0 - 0.3 * wv * clamp(1.0 - length(vViewPosition) / 9.0, 0.0, 1.0);');
+	};
+	gemeinsam.stoff.customProgramCacheKey = () => 'karo-stoff';
+	for (const key in gemeinsam) { gemeinsam[key].userData.spiegel = key === 'chrom' ? 1.2 : key === 'glas' ? 1 : key === 'stoff' ? 0 : 0.6; alleMaterialien.add(gemeinsam[key]); }
 	return gemeinsam;
 }
 // Spiegelung an die Helligkeit der Szene anpassen (nachts spiegelt sich kein heller Himmel). hell = 0 … 1
@@ -680,12 +688,13 @@ export function baueKarosserie(M, o) {
 	lack.userData.spiegel = o.metallic ? 1 : 0.8; alleMaterialien.add(lack);
 	lack.userData.serie = { farbe: o.farbe, rau: lack.roughness, metall: lack.metalness, spiegel: lack.userData.spiegel }; // Werte ab Werk (fürs Tuning)
 	lack.envMapIntensity = SPIEGELUNG * lack.userData.spiegel * (hellAlt < 0 ? 1 : hellAlt);
-	const weiss = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3cc, emissiveIntensity: o.lichtAus.vorn, roughness: 0.2, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -12 });
-	const rot = new THREE.MeshStandardMaterial({ color: 0xa30d0d, emissive: 0xd01010, emissiveIntensity: o.lichtAus.hinten, roughness: 0.3, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -12 });
-	const mats = { lack, glas: T.glas, trim: T.trim, chrom: T.chrom, lichtV: weiss, lichtH: rot, kz: o.kzMaterial };
+	const weiss = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3cc, emissiveIntensity: o.lichtAus.vorn, roughness: 0.2, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -32 });
+	const rot = new THREE.MeshStandardMaterial({ color: 0xa30d0d, emissive: 0xd01010, emissiveIntensity: o.lichtAus.hinten, roughness: 0.3, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -32 });
+	const mats = { lack, glas: T.glas, trim: T.trim, chrom: T.chrom, lichtV: weiss, lichtH: rot, kz: o.kzMaterial, stoff: T.stoff };
+	if (o.kzMaterial && !o.kzMaterial.polygonOffset) { o.kzMaterial.polygonOffset = true; o.kzMaterial.polygonOffsetFactor = -3; o.kzMaterial.polygonOffsetUnits = -24; }
 	const stufen = new THREE.LOD(), nah = new THREE.Group(), fern = new THREE.Group();
 	const aufbau = {}, radNetze = []; // Teile des Aufbaus und die vier Rad-Gitter (fürs Tuning)
-	for (const key of ['lack', 'trim', 'chrom', 'lichtV', 'lichtH', 'kz', 'glas']) {
+	for (const key of ['lack', 'trim', 'chrom', 'lichtV', 'lichtH', 'kz', 'glas', 'stoff']) {
 		if (!G.geo[key]) continue;
 		const m = new THREE.Mesh(G.geo[key], mats[key]);
 		if (key !== 'lack' && key !== 'glas') m.userData.keinSchatten = true; // die Hülle wirft den Schatten, Aufsätze nicht nötig

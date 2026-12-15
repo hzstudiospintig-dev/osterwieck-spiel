@@ -23,6 +23,7 @@ import { Autobahn } from './welt_autobahn.js'; // Autobahn A36 mit Rampen, Brüc
 import { Ortsschilder } from './welt_ortsschilder.js'; // Ortsschilder an allen Ortseingängen/-ausgängen im ganzen Gebiet (G3, 15.12.2026)
 import { sperrt } from './talwiese/sperre.js'; // Talwiese/Fallstein: dort fallen Bäume/Büsche der Welt weg
 import { ergaenzeBuesche, DICHTE } from './welt_unterholz.js'; // mehr Dichte: zusätzliche Büsche (Unterholz, Wiesen, Feldraine) beim Kachelbau
+import { entzerreHaeuser } from './welt_entzerren.js'; // Z-Fighting: überlappende Wand-/Dachflächen um 2 cm trennen (Auftrag 11)
 import { baueHausTexturen, richteWandSchmutz, setzeHausMaterial } from './gebaeude_material.js'; // Putz, Fachwerk, Dachziegel, Fenster (Gebäude-Oberflächen)
 import { fensterTeile, tuerTeile, band, dachTeile, schornstein, fallrohr } from './gebaeude_detail.js';  // Feinteile der Häuser als Geometrie (nur Stufe mittel/hoch)
 import { B as BEL } from './fahrzeuge/untergrund.js';
@@ -42,15 +43,17 @@ function streu(a, b, n = 0) {
 }
 
 // Sammelt viele Flächen zu einem einzigen Gitter (schnell zu zeichnen).
+const Z11 = !/[?&]z11=aus/.test(location.search); // Testschalter ?z11=aus: Z-Fighting-Fixes von Auftrag 11 (Sockel/Bänder nur über der Wand) aus, zum Vergleichen
+const ZDEBUG = /[?&]zdebug=1/.test(location.search), ZK = { s: '' }; // ?zdebug=1: jedes Dreieck der Häuser merkt sich Haus/Wand/Teil (werkzeug/pruefe_koplanar.js zscan2 zeigt es an)
 class Sammler {
-	constructor() { this.pos = []; this.norm = []; this.uv = []; this.farbe = []; this.hoehe = []; this.idx = []; this.n = 0; }
+	constructor() { this.pos = []; this.norm = []; this.uv = []; this.farbe = []; this.hoehe = []; this.idx = []; this.n = 0; this.tc = ZDEBUG ? [] : null; }
 	// hh = Höhe der Ecke über dem Wandfuß in Metern (für Spritzwasser/Abdunklung unten an Wänden, gebaeude_material.js); 99 = keine
 	ecke(x, y, z, nx, ny, nz, u, v, f, hh = 99) {
 		this.pos.push(x, y, z); this.norm.push(nx, ny, nz); this.uv.push(u, v); this.farbe.push(f.r, f.g, f.b); this.hoehe.push(hh);
 		return this.n++;
 	}
-	dreieck(a, b, c) { this.idx.push(a, b, c); }
-	viereck(a, b, c, d) { this.idx.push(a, b, c, a, c, d); }
+	dreieck(a, b, c) { this.idx.push(a, b, c); if (this.tc) this.tc.push(ZK.s); }
+	viereck(a, b, c, d) { this.idx.push(a, b, c, a, c, d); if (this.tc) this.tc.push(ZK.s, ZK.s); }
 	gitter(material, schatten = true, wirft = false) {
 		const g = new THREE.BufferGeometry();
 		g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
@@ -60,6 +63,7 @@ class Sammler {
 		g.setAttribute('aH', new THREE.Float32BufferAttribute(this.hoehe, 1));
 		g.setIndex(this.idx);
 		const m = new THREE.Mesh(g, material); m.receiveShadow = schatten; m.castShadow = wirft;
+		if (this.tc) m.userData.tc = this.tc;
 		m.visible = this.idx.length > 0; // leere Gitter kosten sonst unnötig Zeichenaufrufe
 		return m;
 	}
@@ -91,6 +95,7 @@ const HOLZ = [0x7a5a3c, 0x6b5138, 0x574636, 0x86694a].map(F);
 const BLECH = [0xb9bdc0, 0xd6d6d0, 0x8e9aa3, 0xa9b39f, 0xc7c2b4].map(F);
 const NEBEN = [0xd5d2ca, 0xc9c5bb, 0xbdb8ab, 0xdcd8cc].map(F);
 const STEIN = [0xb9b09c, 0xa9a290, 0xc4baa4].map(F);
+const BRUCH = [0xffffff, 0xf7f1e3, 0xefe8d6].map(F);   // Tönung des Bruchstein-Bilds (das Bild trägt die Steinfarben)
 const DACH = [0xa8452f, 0xb5523a, 0x9a3c2a, 0xbb5a3c, 0x7a4a38, 0x5a5350, 0x444446, 0xa64a33].map(F);
 const WEISS = F(0xffffff);
 const SCHOTTER_TON = F(0xcdc2a8), SAUM_ERDE = F(0x7d6c50), SAUM_SCHOTTER = F(0x8c836c); // Wege außerorts (14.12.: erdiger, Saum fürs Verschmelzen)
@@ -514,6 +519,7 @@ export class Welt {
 			if (d.fest) { const b = atob(d.fest), g = new Uint8Array(b.length); for (let n = 0; n < b.length; n++) g[n] = b.charCodeAt(n); t.fest = g; } // Bit je 2-m-Feld: befestigte Fläche ohne Weg (Parkplatz, Hof)
 			this.felder?.lies(t, d);
 			this.autobahn?.kachelDaten(t, d); // Autobahn: Überführungen, Objekte auf der Fahrbahn weg, Gelände angleichen (welt_autobahn.js)
+			this.details?.pools?.graben(t); // Freibäder: Becken ins Gelände graben, Plattenfläche ebnen (welt_pools.js, 15.12.2026)
 			t.zustand = 'daten'; this.bauSchlange.push(t);
 		} catch (e) { console.warn('Kachel', i, j, e); this.kacheln.delete(t.nr); t.bild.then(entsorgeBild); }
 		this.unterwegs--;
@@ -620,6 +626,7 @@ export class Welt {
 	}
 	boden(x, z) {
 		const K = this.K, i = Math.floor(x / K), j = Math.floor(z / K), t = this.kacheln.get(nr(i, j));
+		const pb = this.details?.pools?.boden(x, z); if (pb) return pb; // im Freibad-Becken: Beckengrund bzw. Wasserspiegel (welt_pools.js)
 		if (!t || t.zustand !== 'da') return { y: this.hoehe(x, z), b: BEL.WIESE };
 		let y = this.hoehe(x, z) - SICHT, b = BEL.WIESE;
 		const gy = t.fgY;
@@ -823,7 +830,7 @@ export class Welt {
 		const T = {};
 		// Gebäude-Oberflächen (Putz, Fachwerk, Klinker, Bretter, Dächer, Fenster) mit Normalenbildern: gebaeude_material.js
 		const HT = this.hausTexturen = baueHausTexturen(R, this.Q.haus >= 2);
-		Object.assign(T, { putz: HT.putz, fach: HT.fach, klinker: HT.klinker, bretter: HT.bretter, dach: HT.dach, biber: HT.biber, schiefer: HT.schiefer, flach: HT.flach, oeff: HT.oeff });
+		Object.assign(T, { putz: HT.putz, fach: HT.fach, klinker: HT.klinker, bruch: HT.bruch, bretter: HT.bretter, dach: HT.dach, biber: HT.biber, schiefer: HT.schiefer, flach: HT.flach, oeff: HT.oeff });
 		// Beläge
 		T.asphalt = mal(256, 256, (x, w, h) => {
 			x.fillStyle = '#4b4d50'; x.fillRect(0, 0, w, h); const z = zufall('a');
@@ -962,7 +969,7 @@ export class Welt {
 		const flach = (tex, extra = {}) => { const m = new M({ map: tex, vertexColors: true, roughness: 0.95, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, ...extra }); m.userData.geteilt = true; return m; };
 		const wand = (tex, extra = {}) => { const m = new M({ map: tex, vertexColors: true, roughness: 0.95, ...extra }); m.userData.geteilt = true; return m; };
 		const S = this.S = {
-			putz: wand(T.putz), fach: wand(T.fach, { roughness: 0.9 }), klinker: wand(T.klinker, { roughness: 0.9 }), bretter: wand(T.bretter, { roughness: 0.85 }),
+			putz: wand(T.putz), fach: wand(T.fach, { roughness: 0.9 }), klinker: wand(T.klinker, { roughness: 0.9 }), bruch: wand(T.bruch, { roughness: 0.95 }), bretter: wand(T.bretter, { roughness: 0.85 }),
 			dach: wand(T.dach, { roughness: 0.8, side: THREE.DoubleSide }), schiefer: wand(T.schiefer, { roughness: 0.6, side: THREE.DoubleSide }),
 			biber: wand(T.biber, { roughness: 0.82, side: THREE.DoubleSide }), flach: wand(T.flach, { roughness: 0.95, side: THREE.DoubleSide }),
 			oeff: wand(T.oeff, { roughness: 0.18, metalness: 0.25, envMap: this.umgebung, envMapIntensity: 0.55 }),
@@ -973,6 +980,7 @@ export class Welt {
 			wellen: T.wellen,
 		};
 		S.strich.map = null; S.wasser.map = null; S.mauer.map = null;
+		for (const k in S) if (S[k]?.isMaterial && !S[k].name) S[k].name = k; // Materialnamen (Fahnder werkzeug/pruefe_koplanar.js zeigt sie an)
 		// Wasser tiefer (Ole 12.12.2026: Teiche wirkten am Tag flach): steil von oben gesehen fast schwarz-grün (tiefes Wasser schluckt das Licht),
 		// flach über die Fläche gesehen spiegelt der Himmel (Fresnel über die Umgebung). Dazu weiche, großflächige Farbflecken (Algen, Tiefe).
 		S.wasser.envMapIntensity = 0.75; S.wasser.roughness = 0.06;
@@ -984,10 +992,12 @@ export class Welt {
 				float fleck = 0.5 + 0.25 * sin(vWeltW.x * 0.045 + sin(vWeltW.z * 0.031) * 2.0) + 0.25 * sin(vWeltW.z * 0.052 - vWeltW.x * 0.017);
 				vec3 tief = mix(vec3(0.008, 0.026, 0.028), vec3(0.014, 0.038, 0.03), fleck);
 				diffuseColor.rgb = mix(diffuseColor.rgb, tief, smoothstep(0.15, 0.75, steil));
-			}`);
+			}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+			// Moiré (Prüfer 15.12., Burggraben Westerburg): das kleine, regelmäßige Wellenbild flimmert in der Ferne zu einem Raster. Mit der Entfernung (20–70 m) zur glatten Fläche zurück.
+			normal = normalize(mix(normal, nonPerturbedNormal, smoothstep(18.0, 60.0, length(vViewPosition))));`);
 		};
 		S.wasser.customProgramCacheKey = () => 'wasser-tief';
-		for (const m of [S.putz, S.fach, S.klinker, S.bretter]) richteWandSchmutz(m); // Spritzwasser und Abdunklung unten an den Wänden
+		for (const m of [S.putz, S.fach, S.klinker, S.bruch, S.bretter]) richteWandSchmutz(m); // Spritzwasser und Abdunklung unten an den Wänden
 		setzeHausMaterial(S, HT, this.Q.haus || 0); // Normalenbilder nur ab Stufe mittel
 		// Erleuchtete Fenster bei Nacht: Jedes Fenster trägt eine Klasse 0…4 (in baueHaeuser als ganzzahliger Versatz
 		// der Bild-Koordinate abgelegt, das Bild wiederholt sich, also sieht man tags nichts davon). Klasse 0 bleibt
@@ -1191,7 +1201,7 @@ export class Welt {
 			mat.map = bild; mat.color.set(0xffffff); mat.needsUpdate = true;
 			this.felder?.bild(t, bild); // der Bewuchs der Felder nimmt seine Farbe aus demselben Luftbild
 		});
-		const m = new THREE.Mesh(new THREE.BufferGeometry(), mat); m.receiveShadow = true;
+		const m = new THREE.Mesh(new THREE.BufferGeometry(), mat); m.receiveShadow = true; m.userData.gelaende = true; m.name = 'gelaende';
 		t.boden = m; this.formeBoden(t, stufe);
 		this.ziel.add(m);
 	}
@@ -1236,12 +1246,14 @@ export class Welt {
 	// ---------- Häuser ----------
 	baueHaeuser(haeuser) {
 		const S = this.S;
-		const putz = new Sammler(), fach = new Sammler(), klinker = new Sammler(), bretter = new Sammler(), dach0 = new Sammler(), schiefer = new Sammler(), oeff = new Sammler(), stein = new Sammler();
+		try { entzerreHaeuser(haeuser); } catch (e) { console.warn('entzerreHaeuser', e); }
+		const putz = new Sammler(), fach = new Sammler(), klinker = new Sammler(), bruch = new Sammler(), bretter = new Sammler(), dach0 = new Sammler(), schiefer = new Sammler(), oeff = new Sammler(), stein = new Sammler();
 		const sockelFarbe = F(0x77736c), klinkerSockel = F(0x6f4a3c);
 		// Ausbau der Häuser je Stufe (FEINHEIT.haus): 0 nur Texturen · 1 + Feinteile (`det`), Biber-/Kiesdächer · 2 + Rahmen mit Tiefe, Läden, Fallrohre
 		const HS = this.Q.haus || 0, det = HS >= 1 ? new Sammler() : null, zellenN = new Map(), biber = HS >= 1 ? new Sammler() : null, kies = HS >= 1 ? new Sammler() : null;
 		const kam = this.camera.position, wahlZ = (r, liste) => liste[Math.floor(r() * liste.length)];
 		for (const h of haeuser) {
+			ZK.s = h.id;
 			const z = zufall(h.id), wahl = liste => liste[Math.floor(z() * liste.length)];
 			// Feinteile nah an Wänden und Fenstern: je Zelle von 62,5 m ein eigenes Gitter, damit nur die Umgebung der Kamera gezeichnet wird
 			const detN = det ? (() => { const mx = h.m ? h.m[0] : h.w.length ? h.w[0].o[0] : 0, mz = h.m ? h.m[1] : h.w.length ? h.w[0].o[1] : 0, ci = Math.floor(mx / 62.5), cj = Math.floor(mz / 62.5), k = ci + ',' + cj; if (!zellenN.has(k)) zellenN.set(k, { s: new Sammler(), x: (ci + 0.5) * 62.5, z: (cj + 0.5) * 62.5 }); return zellenN.get(k).s; })() : null;
@@ -1252,8 +1264,9 @@ export class Welt {
 			const holzSchuppen = klein && z() < 0.45;
 			// eigener Zufall fürs Nachtlicht (verändert die übrige Stadt nicht): jedes vierte Haus bleibt ganz dunkel
 			const zl = zufall(h.id + 'licht'), hausHell = zl() < 0.25 ? 0 : 0.2 + zl() * 0.45;
-			const ziel = istFach ? fach : art === 'k' ? klinker : (halle || scheune || holzSchuppen) ? bretter : putz;
-			const palettenFarbe = istFach ? wahl(GEFACH) : art === 'k' ? wahl(KLINKER) : halle ? wahl(BLECH) : (scheune || holzSchuppen) ? wahl(HOLZ) : kirche ? wahl(STEIN) : (klein || garage) ? wahl(NEBEN) : wahl(PUTZ);
+			const bruchHaus = art === 'b', istBruch = bruchHaus || art === 'c';   // Naturstein-/Kalkbruchsteinhaus (Huy/Harzvorland, Ole 15.12.2026); Kirchen (c) ebenfalls Naturstein
+			const ziel = istFach ? fach : istBruch ? bruch : art === 'k' ? klinker : (halle || scheune || holzSchuppen) ? bretter : putz;
+			const palettenFarbe = istBruch ? wahl(BRUCH) : istFach ? wahl(GEFACH) : art === 'k' ? wahl(KLINKER) : halle ? wahl(BLECH) : (scheune || holzSchuppen) ? wahl(HOLZ) : kirche ? wahl(STEIN) : (klein || garage) ? wahl(NEBEN) : wahl(PUTZ);
 			// gemessene Wandfarbe aus Straßenfotos (Feld wf = "rrggbb", von baue_stadt.py schon aufgehellt), sonst die Palette
 			const wandFarbe = (h.wf ? F(parseInt(h.wf, 16)) : palettenFarbe).clone().multiplyScalar(0.93 + zh() * 0.1); // jedes Haus ein wenig anders getönt
 			const zufallsDach = h.a > 600 ? F(0x6d6d70) : wahl(DACH);
@@ -1267,8 +1280,8 @@ export class Welt {
 			const dachFarbe = (h.c ? new THREE.Color().setRGB(h.c[0] / 255, h.c[1] / 255, h.c[2] / 255, THREE.SRGBColorSpace).multiplyScalar(1.25) : zufallsDach).clone().multiplyScalar(0.92 + zh() * 0.16);
 			// Farben der Feinteile (nur mit `det`)
 			const farben = det ? {
-				bank: istFach ? F(0x5a4330) : F(wahlZ(zh, [0xb9b2a4, 0xa8a193, 0xc8c2b4])), rahmen: F(0xf0eee6).multiplyScalar(0.9 + zh() * 0.1),
-				laden: HS >= 2 && !istFach && (art === 'p' || art === 'k') && zh() < 0.3 ? F(wahlZ(zh, [0x3f5a47, 0x6a4a33, 0x7a2f2a, 0x2f4a63, 0xe8e4da])) : null,
+				bank: istFach ? F(0x5a4330) : F(wahlZ(zh, [0xb9b2a4, 0xa8a193, 0xc8c2b4])), rahmen: h.rah ? F(parseInt(h.rah, 16)) : F(0xf0eee6).multiplyScalar(0.9 + zh() * 0.1), // h.rah / h.lad: feste Farben je Haus (Steintorstraße, Oles Fotos)
+				laden: h.lad ? F(parseInt(h.lad, 16)) : HS >= 2 && !istFach && (art === 'p' || art === 'k' || bruchHaus) && zh() < (bruchHaus ? 0.7 : 0.3) ? F(wahlZ(zh, [0x3f5a47, 0x6a4a33, 0x7a2f2a, 0x2f4a63, 0xe8e4da])) : null,
 				stufe: F(0xa09a8d), gewaende: F(wahlZ(zh, [0xd8d2c4, 0xb9b2a4, 0x8a8478])),
 				rinne: F(wahlZ(zh, [0x8d9193, 0x8d9193, 0x5a463a, 0x4d5155])), brett: istFach ? F(0x3d2c1f) : F(wahlZ(zh, [0xe9e6dd, 0xe9e6dd, 0x4a3a2c, 0x4d5155])),
 				first: dachFarbe.clone().multiplyScalar(0.62), attika: F(0xb5b2aa).multiplyScalar(0.9 + zh() * 0.1),
@@ -1282,7 +1295,7 @@ export class Welt {
 			// Frei stehende Mauer (Art m, z. B. Parkmauer): schlichter Körper aus den Stücken h.mk = [x, z, Krone, …] – Deckfläche
 			// und Seiten bis unter das Gelände, ohne Dach, Fenster, Tür, Sockel (h.w und h.d sind bei Mauern leer).
 			if (h.mk) {
-				const fuss = h.mu - this.h0 - 1.5, sf = F(0xa59e92), df = F(0x8f897e);
+				const fuss = h.mu - this.h0 - 1.5, sf = F(0xd6cdb8), df = F(0xc4baa4); // Kalkstein hell statt dunkelgrau (Ole 15.12.2026: Mauern im Harz/Huy weiß-beige)
 				for (const p of h.mk) {
 					const n = p.length / 3, basis = stein.n;
 					for (let i = 0; i < n; i++) stein.ecke(p[i * 3], p[i * 3 + 2] - this.h0, p[i * 3 + 1], 0, 1, 0, 0, 0, df);
@@ -1295,18 +1308,38 @@ export class Welt {
 					}
 				}
 			}
-			for (const w of h.w) {
+			for (const [wi, w] of h.w.entries()) {
+				if (ZDEBUG) ZK.s = h.id + ' W' + wi + ' wand u' + w.u.toFixed(1) + ' b' + w.b.toFixed(1) + (w._oben ? ' _oben' : '') + (w._z ? ' _z' + w._z : '');
 				const ox = w.o[0], oz = w.o[1], rx = w.r[0], rz = w.r[1], nx = w.n[0], nz = w.n[1];
 				const hoch = Math.max(0.1, w.e - w.u), breit = Math.max(0.01, w.b);
 				let stock = Math.max(1, Math.round(hoch / 2.75)); while (stock > 1 && hoch / stock < 2.5) stock--; const stockH = hoch / stock; // nie niedriger als 2,5 m je Geschoss (sonst winzige Fenster, Figur wirkt riesig)
 				const kacheln = Math.max(1, Math.round(breit / 4.8));
-				const basis = ziel.n, mass = ziel === klinker ? 2.0 : ziel === bretter ? 1.6 : 2.5;
+				const basis = ziel.n, mass = ziel === klinker ? 2.0 : ziel === bruch ? 1.7 : ziel === bretter ? 1.6 : 2.5;
+				// 15.12.2026 (Auftrag 11, Z-Fighting): Nur Wände am Boden werden 1,5 m unter das Gelände verlängert. Giebel und obere Wandteile (Basis weit über dem Gelände)
+				// wurden mitverlängert und lagen dadurch 1,5 m tief in der Wand darunter, in genau derselben Ebene: flackernde Giebel an fast jedem Haus.
+				const bodenWand = w.u - h.g < 1.2 && !w._oben;
+				// Z-Fighting (Auftrag 11): Früher wurden die Fußecken der Wandfläche 1,5 m nach unten gezogen. Hat die Fläche knapp über dem Fuß eine Ecke (Torbogen-Öffnung bei Durchfahrten,
+				// Absatz), verzerrt das die Dreiecke so, dass sie sich überlappen (zwei Lagen derselben Wand). Jetzt bleibt die Fläche, wie sie ist, und der Fuß unter dem Gelände ist ein eigener senkrechter Streifen je Fußkante.
+				let nahOben = false; if (Z11 && bodenWand) for (let i = 1; i < w.p.length; i += 2) { const dy = w.p[i] - w.u; if (dy >= 0.02 && dy < 0.6) { nahOben = true; break; } }   // nur solche Flächen (Ecke knapp über dem Fuß) bekommen den Fuß als Streifen
+				const tiefer = bodenWand && !nahOben;
 				for (let i = 0; i < w.p.length; i += 2) {
-					const u = w.p[i], y = w.p[i + 1], unten = y - w.u < 0.02;
+					const u = w.p[i], y = w.p[i + 1], unten = tiefer && y - w.u < 0.02;
 					const tu = istFach ? u / breit * kacheln : u / mass, tv = istFach ? (y - w.u) / stockH : (y - w.u) / mass;
 					ziel.ecke(ox + rx * u, y - this.h0 - (unten ? 1.5 : 0), oz + rz * u, nx, 0, nz, tu, tv, wandFarbe, y - w.u - (unten ? 1.5 : 0));
 				}
 				for (let i = 0; i < w.t.length; i += 3) ziel.dreieck(basis + w.t[i], basis + w.t[i + 1], basis + w.t[i + 2]);
+				if (nahOben) {
+					const np = w.p.length / 2;
+					for (let i = 0; i < np; i++) {
+						const j = (i + 1) % np, ui = w.p[i * 2], yi = w.p[i * 2 + 1], uj = w.p[j * 2], yj = w.p[j * 2 + 1];
+						if (yi - w.u >= 0.02 || yj - w.u >= 0.02 || Math.abs(ui - uj) < 0.02) continue;
+						const E = (u, y, dh) => ziel.ecke(ox + rx * u, y - this.h0 - dh, oz + rz * u, nx, 0, nz, istFach ? u / breit * kacheln : u / mass, istFach ? (y - w.u - dh) / stockH : (y - w.u - dh) / mass, wandFarbe, y - w.u - dh);
+						const a = E(ui, yi, 0), b = E(uj, yj, 0), c = E(uj, yj, 1.5), d = E(ui, yi, 1.5);
+						// Vorderseite nach außen: (b − a) × (d − a) · n
+						const bx = rx * (uj - ui), bz = rz * (uj - ui), dy = -1.5, kx = -(bz * dy) * 1, kz = bx * dy; // (bx,0,bz) × (0,dy,0) = (−bz·dy, 0, bx·dy)
+						if (kx * nx + kz * nz >= 0) ziel.viereck(a, b, c, d); else ziel.viereck(a, d, c, b);
+					}
+				}
 				if (klein || hoch < 2.1 || breit < 1.5 || w.ni) continue;
 
 				// Öffnungen liegen 4 cm vor der Wand
@@ -1320,6 +1353,17 @@ export class Welt {
 					}
 					return drin;
 				};
+				// Breitenstücke [u0, u1] der Wandfläche in der absoluten Höhe yy (Gerade durch das Wandpolygon, gerade/ungerade Kreuzungen): wo die Wand wirklich steht
+				const spannen = yy => {
+					const xs = [], P = w.p;
+					for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) { const au = P[i], ay = P[i + 1], bu = P[j], by = P[j + 1]; if ((ay > yy) !== (by > yy)) xs.push((bu - au) * (yy - ay) / (by - ay) + au); }
+					xs.sort((a2, b2) => a2 - b2); const r = [];
+					for (let k = 0; k + 1 < xs.length; k += 2) if (xs[k + 1] - xs[k] > 0.05) r.push([xs[k], xs[k + 1]]);
+					return r;
+				};
+				const belegtF = []; // schon gesetzte Öffnungen dieser Wand [u0, u1, y0, y1]: gemessene Fenster (oe) liegen manchmal in einem gemessenen Tor, zwei Öffnungen übereinander flackern (Auftrag 11)
+				// Sockel nur dort, wo die Wand bis zum Fuß UND bis 40 cm Höhe reicht (zerschnittene Wandstücke, deren Fuß eine andere Wand übernommen hat, tragen keinen Sockel: zwei Sockel in einer Ebene flackern)
+				const sockelSpannen = () => { const a = spannen(w.u + 0.02), b = spannen(w.u + 0.4), r = []; for (const [a0, a1] of a) for (const [b0, b1] of b) { const lo = Math.max(a0, b0), hi = Math.min(a1, b1); if (hi - lo > 0.05) r.push([lo, hi]); } return r; };
 				const feld = (uMitte, yUnten, b, hh, spalte, zeile, ton = WEISS) => {
 					// Fenster (obere Bildzeile) bekommen eine Licht-Klasse 0…4 für die Nacht: als Versatz um 2 je Klasse
 					const klasse = zeile === 0 && !kirche && zl() < hausHell ? 1 + Math.floor(zl() * 4) : 0;
@@ -1328,14 +1372,16 @@ export class Welt {
 					if (zeile === 0 && spalte === 0) sp = r < 0.18 ? 2 : r < 0.26 ? 3 : 0; else if (zeile === 1 && spalte === 0) sp = r < 0.3 ? 2 : r < 0.45 ? 3 : 0;
 					const tn = ton === WEISS ? (g => ({ r: g, g, b: g }))(0.84 + zw() * 0.16) : ton; // Glas und Rahmen leicht unterschiedlich hell
 					const u0 = uMitte - b / 2, u1 = uMitte + b / 2, tx = sp * 0.25 + klasse * 2, ty = 1 - zeile * 0.5;
+					if (ZDEBUG) ZK.s = h.id + ' W' + wi + ' feld';
 					const rand = 0.12; // Öffnung nur setzen, wenn sie samt Rand ganz auf der Wand liegt
 					if (!aufWand(u0 - rand, yUnten + 0.05) || !aufWand(u1 + rand, yUnten + 0.05) || !aufWand(u0 - rand, yUnten + hh + rand) || !aufWand(u1 + rand, yUnten + hh + rand)) return;
+					if (Z11) { const r0 = uMitte - b / 2 - 0.04, r1 = uMitte + b / 2 + 0.04, q0 = yUnten - 0.04, q1 = yUnten + hh + 0.04; if (belegtF.some(q => r0 < q[1] && r1 > q[0] && q0 < q[3] && q1 > q[2])) return; belegtF.push([r0, r1, q0, q1]); }
 					const p = (u, y, tu, tv) => oeff.ecke(ox + rx * u + nx * vor, y0 + y, oz + rz * u + nz * vor, nx, 0, nz, tu, tv, tn);
 					// Reihenfolge so, dass die Vorderseite nach außen zeigt
 					oeff.viereck(p(u1, yUnten, tx + 0.002, ty - 0.496), p(u0, yUnten, tx + 0.248, ty - 0.496), p(u0, yUnten + hh, tx + 0.248, ty - 0.004), p(u1, yUnten + hh, tx + 0.002, ty - 0.004));
 					if (detN && !(zeile === 1 && sp === 1)) { // Fensterbank, Rahmen, Läden bzw. Türstufe und Gewände (nicht bei Garagen-/Scheunentoren)
 						const P = [ox + rx * uMitte, y0 + yUnten, oz + rz * uMitte];
-						if (zeile === 0) fensterTeile(detN, P, [rx, rz], [nx, nz], b, hh, farben, HS >= 2, HS >= 2);
+						if (zeile === 0) fensterTeile(detN, P, [rx, rz], [nx, nz], b, hh, farben, HS >= 2 || !!h.lad, HS >= 2 || !!h.lad); // Häuser mit h.lad (Steintorstraße): Rahmen und Läden schon ab Mittel
 						else tuerTeile(detN, P, [rx, rz], [nx, nz], b, hh, farben, HS >= 2);
 					}
 				};
@@ -1344,16 +1390,21 @@ export class Welt {
 					if (w === laengste) feld(breit / 2, 0, Math.min(halle ? 4.2 : 3.4, breit - 1), Math.min(halle ? 3.8 : 3.2, hoch - 0.3), 1, 1, scheune ? F(0x8a6a4a) : WEISS);
 					continue;
 				}
-				if ((!istFach || sockelFach) && breit > 1.2) { // dunkler Sockel (liegt im Putz-Gitter, damit er keinen eigenen Zeichenaufruf braucht); Fachwerk: Steinsockel
+				if ((!istFach || sockelFach) && !bruchHaus && breit > 1.2) { // dunkler Sockel (liegt im Putz-Gitter, damit er keinen eigenen Zeichenaufruf braucht); Fachwerk: Steinsockel
 					const sf = art === 'k' ? klinkerSockel : istFach ? F(0x8a8578) : sockelFarbe;
 					const p = (u, y) => putz.ecke(ox + rx * u + nx * 0.02, y0 + y, oz + rz * u + nz * 0.02, nx, 0, nz, u / 2, y / 2, sf);
-					putz.viereck(p(breit, -1.5), p(0, -1.5), p(0, 0.45), p(breit, 0.45));
-					if (detN) band(detN, [ox + rx * breit / 2, y0 + 0.45, oz + rz * breit / 2], [rx, rz], [nx, nz], breit, 0.045, 0.055, sf.clone().multiplyScalar(1.3)); // vorstehende Sockelkante
+					if (ZDEBUG) ZK.s = h.id + ' W' + wi + ' sockel';
+					// Z-Fighting (Auftrag 11): nur über der Wandfläche, die es wirklich gibt (zerschnittene/überdeckte Wandstücke trugen den Sockel sonst in voller Breite doppelt)
+					for (const [u0, u1] of (Z11 ? sockelSpannen() : [[0, breit]])) {
+						putz.viereck(p(u1, -1.5), p(u0, -1.5), p(u0, 0.45), p(u1, 0.45));
+						if (detN) band(detN, [ox + rx * (u0 + u1) / 2, y0 + 0.45, oz + rz * (u0 + u1) / 2], [rx, rz], [nx, nz], u1 - u0, 0.045, 0.055, sf.clone().multiplyScalar(1.3)); // vorstehende Sockelkante
+					}
 				}
+				if (ZDEBUG) ZK.s = h.id + ' W' + wi + ' gesims';
 				if (gesims && stock > 1 && !w.oe && breit > 5) { // Geschossgesims zwischen den Stockwerken (Putzhäuser, etwa jedes dritte)
 					for (let g2 = 1; g2 < stock; g2++) {
 						const yy = g2 * stockH; if (!aufWand(0.2, yy) || !aufWand(breit - 0.2, yy)) continue;
-						band(det, [ox + rx * breit / 2, y0 + yy - 0.08, oz + rz * breit / 2], [rx, rz], [nx, nz], breit, 0.16, 0.05, wandFarbe.clone().multiplyScalar(1.06));
+						for (const [u0, u1] of (Z11 ? spannen(w.u + yy) : [[0, breit]])) band(det, [ox + rx * (u0 + u1) / 2, y0 + yy - 0.08, oz + rz * (u0 + u1) / 2], [rx, rz], [nx, nz], u1 - u0, 0.16, 0.05, wandFarbe.clone().multiplyScalar(1.06));
 					}
 				}
 				if (w.oe) { // gemessene Fenster, Türen, Tore dieser Wand (aus eigenen Fahrtbildern, werkzeug/fahrvideo_seg.py): [Mitte, Unterkante, Breite, Höhe, Art 0/1/2]
@@ -1380,6 +1431,7 @@ export class Welt {
 					feld(mitte, s * stockH + (istFach ? stockH * 0.44 : 0.95), fb, fh, istFach ? 1 : 0, 0);
 				}
 			}
+			if (ZDEBUG) ZK.s = h.id + ' dach';
 			for (const fl of h.d) {
 				const eben = fl.n[1] > 0.985, flachD = eben && kies, zielD = flachD ? kies : dach, basis = zielD.n;
 				let farbe = flachD ? (h.c ? dachFarbe : F(0xe0ddd5)) : eben && !h.c ? F(0x8a8a8c) : dachFarbe; // Kiesdach ohne Luftbildfarbe: helles Grau
@@ -1390,9 +1442,10 @@ export class Welt {
 				}
 				for (let i = 0; i < fl.t.length; i += 3) zielD.dreieck(basis + fl.t[i], basis + fl.t[i + 1], basis + fl.t[i + 2]);
 			}
+			if (ZDEBUG) ZK.s = h.id + ' dachTeile';
 			if (det && h.d.length) { // Rinnen, Stirn- und Ortgangbretter, Firstkappen, Attika; Schornstein auf dem längsten First; Fallrohr
 				const r = dachTeile(det, h, this.h0, { farben, attika: !klein && !garage && h.a >= 90 });
-				if ((art === 'p' || art === 'f' || art === 'k') && h.a > 55 && zh() < 0.5 && r.firste.length) {
+				if ((art === 'p' || art === 'f' || art === 'k' || bruchHaus) && h.a > 55 && zh() < 0.5 && r.firste.length) {
 					const f1 = r.firste.reduce((a2, b2) => b2.l > a2.l ? b2 : a2);
 					if (f1.l > 2.4) schornstein(det, f1, 0.3 + zh() * 0.4, zh() < 0.6 ? F(wahlZ(zh, [0xa5553b, 0x9a4d38, 0xb0624a])) : F(0xe3ded2), F(0x8d8b86));
 				}
@@ -1406,12 +1459,12 @@ export class Welt {
 				const k = cx + ',' + cz; if (!this.zellen.has(k)) this.zellen.set(k, []); this.zellen.get(k).push(eintrag); this.akt.zellen.add(k);
 			}
 		}
-		this.ziel.add(putz.gitter(S.putz, true, true), fach.gitter(S.fach, true, true), klinker.gitter(S.klinker, true, true), bretter.gitter(S.bretter, true, true),
+		this.ziel.add(Object.assign(putz.gitter(S.putz, true, true), { name: 'hausPutz' }), fach.gitter(S.fach, true, true), klinker.gitter(S.klinker, true, true), bruch.gitter(S.bruch, true, true), bretter.gitter(S.bretter, true, true),
 			dach0.gitter(S.dach, true, true), schiefer.gitter(S.schiefer, true, true), oeff.gitter(S.oeff, true, false), stein.gitter(S.mauer, true, true));
 		if (det) { // Biber- und Kiesdächer (je ein eigener Zeichenaufruf) und die Feinteile (nur in der Nähe sichtbar, pflege())
 			const dm = det.gitter(S.putz, true, false), ab = this.abstand(this.akt, kam.x, kam.z);
-			dm.visible = dm.visible && ab < this.Q.hausWeit; this.akt.hausDetail = dm;
-			this.akt.hausDetailNah = [...zellenN.values()].map(c => { const m = c.s.gitter(S.putz, true, false); const o = { m, x: c.x, z: c.z, h: 62 }; m.visible = m.visible && this.hausNah(o, kam.x, kam.z); this.ziel.add(m); return o; });
+			dm.name = 'hausDetail'; dm.visible = dm.visible && ab < this.Q.hausWeit; this.akt.hausDetail = dm;
+			this.akt.hausDetailNah = [...zellenN.values()].map(c => { const m = c.s.gitter(S.putz, true, false); m.name = 'hausDetailNah'; const o = { m, x: c.x, z: c.z, h: 62 }; m.visible = m.visible && this.hausNah(o, kam.x, kam.z); this.ziel.add(m); return o; });
 			this.ziel.add(biber.gitter(S.biber, true, true), kies.gitter(S.flach, true, true), dm);
 		}
 	}
@@ -1570,7 +1623,7 @@ export class Welt {
 		};
 		let lauf = 0;
 		for (const w of d.wege) {
-			const eps = (lauf++ % 40) * 0.0006; // winzig unterschiedliche Höhe gegen Flimmern an Kreuzungen
+			const eps = Z11 ? (lauf++ % 7) * 0.004 : (lauf++ % 40) * 0.0006; // unterschiedliche Höhe gegen Flimmern an Kreuzungen: 4 mm Stufen (vorher 0,6 mm, in 30 m nicht mehr aufgelöst), höchstens 2,4 cm wie zuvor
 			const art = this.belag(w), s = G[art], b = w.b;
 			if (art === 'plattenweg') { // zwei Betonplatten-Spuren mit Gras in der Mitte und am Rand; kein Gehweg, kein Bordstein
 				const pkt = this.linie(w.p, 4), halb = PLATTENWEG.breit / 2; this.lege(pkt, PLATTENWEG.breit);

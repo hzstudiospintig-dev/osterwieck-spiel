@@ -20,6 +20,8 @@ import { Neu } from './spiele_neu.js';      // Lichtjagd, Lava-Parcours, Hoverba
 import { Raumspiele } from './spiele_raum.js'; // Kino-Quiz, Tresor knacken
 import { Bewohner } from './bewohner.js';   // Wissenschaftler und Roboter im Labor
 import { Dicht } from './dicht.js';         // 15.12.2026: dichter Wald, Luke nur von oben zu sehen
+import { Gewerbe } from './gewerbe.js';     // 15.12.2026: Gewerbeflächen mit Gabelstapler und Paletten auf der Karte
+import { Lager } from './lager.js';         // 15.12.2026: Paletten und Kisten mit Physik (Lager, Hallenecken)
 
 export const dreheY = (r, x, z) => [x * Math.cos(r) + z * Math.sin(r), -x * Math.sin(r) + z * Math.cos(r)]; // lokal → Welt (wie rotation.y)
 export const zurueckY = (r, x, z) => [x * Math.cos(r) - z * Math.sin(r), x * Math.sin(r) + z * Math.cos(r)]; // Welt → lokal
@@ -76,6 +78,8 @@ class Talwiese {
 		// 14.12.2026: Wettkämpfe, neue Spiele, Bewohner – ein Fehler dort darf die Talwiese nicht aufhalten
 		try { this.wettkampf = new Wettkampf(T); this.neu = new Neu(T); this.raumspiele = new Raumspiele(T); this.bewohner = new Bewohner(T); this.teile.push(this.wettkampf, this.neu, this.raumspiele, this.bewohner); }
 		catch (e) { console.warn('Talwiese-Ausbau nicht geladen:', e); }
+		try { this.lager = new Lager(this); this.teile.push(this.lager); } catch (e) { console.warn('Lager nicht geladen:', e); }
+		try { this.gewerbe = new Gewerbe(this); this.teile.push(this.gewerbe); } catch (e) { console.warn('Gewerbeflächen nicht geladen:', e); }
 		// Punktlichter: drei Stück, jedes Bild an die nächsten Lichtquellen gesetzt (feste Anzahl, sonst übersetzt three.js die Shader neu)
 		this.lampen = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffa040, 0, 20, 1.6); this.api.scene.add(l); return l; });
 		this.baueAnzeige();
@@ -83,6 +87,9 @@ class Talwiese {
 		this.eingaben();
 	}
 
+	// Steuerkreuz bzw. X gehören gerade einem Fahrzeug (Stapler-Gabel, Ball-Buggy) und lösen weder Fahrzeug-Menü noch Licht noch Sprung aus (main.js fragt hier)
+	kreuzFrei() { return !!this.spiele?.fuhrpark?.kreuzFrei?.(); }
+	xFrei() { return !!this.spiele?.fuhrpark?.xFrei?.(); }
 	// Das Boot, um das es gerade geht: meins, sonst eins auf Fahrt durch die Schleuse, sonst das erste
 	get boot() { const b = this.boote; return (this.modus?.art === 'boot' && this.modus.von) || b.find(x => x.fahrt) || b.find(x => x.ort === 'fahrt') || b[0]; }
 	// Liegeplätze für weitere Boote: neben dem ersten am Ufer (Bug im Wasser, Heck am Land, nicht an Bank oder Feuer)
@@ -167,6 +174,24 @@ class Talwiese {
 		const a = this.angebot(); if (!a) return false;
 		a.tue(); return true;
 	}
+	// Eingabe-Fokus (15.12.2026, Ole: „Solange man in diesem Spiel ist, wird die Standardsteuerung überbrückt“): Ein Minispiel mit eigenem Fenster
+	// (Tresor, Kater) ist exklusiv; dann gehören ihm alle Tasten und alle Controller-Eingaben (padSteuer), die Standardsteuerung
+	// (Fahrzeugmenü, Karte, Hupe, Laufen …) ist gesperrt. B / Esc schließt. Alle anderen Modi (Boot, Hoverbike …) sperren nur Steuerkreuz hoch/runter.
+	exklusiv() { const m = this.modus; return !!(m && (m.von.exklusiv?.(m) || m.art === 'kater')); }
+	padFokus(pad, dt, jetzt) {
+		const m = this.modus; if (!m) return false;
+		if (m.von.padSteuer) return !!m.von.padSteuer(m, pad, dt, jetzt);
+		if (m.art === 'kater') { // Kater-Minispiel (hoefe/kater.js): Steuerkreuz/Schultertasten wechseln den Handgriff, A = Jetzt!, B/Y/Menü = fertig
+			const k = m.von, K = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, MENUE: 9, HOCH: 12, RUNTER: 13, LINKS: 14, RECHTS: 15 };
+			if (pad.gedrueckt(K.LINKS) || pad.gedrueckt(K.LB) || pad.gedrueckt(K.HOCH)) k.waehle(k.akt - 1);
+			if (pad.gedrueckt(K.RECHTS) || pad.gedrueckt(K.RB) || pad.gedrueckt(K.X) || pad.gedrueckt(K.RUNTER)) k.waehle(k.akt + 1);
+			if (pad.gedrueckt(K.A)) k.jetzt();
+			if (pad.gedrueckt(K.B) || pad.gedrueckt(K.Y) || pad.gedrueckt(K.MENUE)) this.beende();
+			return true;
+		}
+		return false;
+	}
+	padSperrt() { return !!this.modus; } // Steuerkreuz hoch/runter (Licht, Fahrzeugmenü) gehört dem Modus
 	springe() { if (!this.modus) return false; this.modus.von.springe?.(this.modus); return true; }
 	// das nächste Angebot (Boot, Hängematte, Aufzug, Waffe, Hoverbike …) in Reichweite: { abstand, text, tue }
 	angebot() {

@@ -9,6 +9,7 @@
 // Nachts leuchten Schilder, Fensterbänder und die Unterseite des Tankdachs: Der Leuchtwert folgt den Laternen
 // (tageszeit.js stellt deren Glühen, hier wird es nur abgelesen).
 import * as THREE from 'three';
+import { entzerreFlaechen } from './welt_entzerren.js'; // Z-Fighting: Flächen in derselben Ebene staffeln (Auftrag 11)
 
 const GRAD = Math.PI / 180;
 
@@ -39,7 +40,7 @@ function imZeitraum(h, von, bis) {
 
 // Sammelt Flächen: Ort, Richtung, Bildstelle, Farbe und Leuchtfarbe (rgb + Anteil des Schildbilds) je Ecke.
 class Bauer {
-	constructor() { this.pos = []; this.norm = []; this.uv = []; this.farbe = []; this.glut = []; this.idx = []; this.n = 0; this.c = new THREE.Color(); }
+	constructor() { this.pos = []; this.norm = []; this.uv = []; this.farbe = []; this.glut = []; this.idx = []; this.n = 0; this.c = new THREE.Color(); this.fl = []; }  // fl: Flächen (Anfangsecke, Eckenzahl, Normale) für entzerreFlaechen()
 	// Viereck a-b-c-d (Ecken als [x, y, z]); die Richtung ergibt sich aus der Reihenfolge, „nach“ dreht sie bei Bedarf um.
 	viereck(a, b, c, d, farbe, { glut = null, uv = null, nach = null } = {}) {
 		const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
@@ -51,7 +52,7 @@ class Bauer {
 			this.pos.push(ecken[i][0], ecken[i][1], ecken[i][2]); this.norm.push(nx, ny, nz);
 			this.uv.push(bild ? bild[i][0] : 0.004, bild ? bild[i][1] : 0.996); this.farbe.push(f.r, f.g, f.b); this.glut.push(g[0], g[1], g[2], g[3] || 0);
 		}
-		this.idx.push(o, o + 1, o + 2, o, o + 2, o + 3); this.n += 4;
+		this.idx.push(o, o + 1, o + 2, o, o + 2, o + 3); this.n += 4; this.fl.push({ o, k: 4, n: [nx, ny, nz] });
 	}
 	dreieck(a, b, c, farbe, glut = null, nach = null, uv = null) {
 		const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
@@ -60,10 +61,11 @@ class Bauer {
 		if (nach && nx * nach[0] + ny * nach[1] + nz * nach[2] < 0) { ecken = [a, c, b]; if (uv) bild = [uv[0], uv[2], uv[1]]; nx = -nx; ny = -ny; nz = -nz; }
 		const f = this.c.set(farbe), g = glut || [0, 0, 0, 0], o = this.n;
 		for (let i = 0; i < 3; i++) { this.pos.push(...ecken[i]); this.norm.push(nx, ny, nz); this.uv.push(bild ? bild[i][0] : 0.004, bild ? bild[i][1] : 0.996); this.farbe.push(f.r, f.g, f.b); this.glut.push(g[0], g[1], g[2], g[3] || 0); }
-		this.idx.push(o, o + 1, o + 2); this.n += 3;
+		this.idx.push(o, o + 1, o + 2); this.n += 3; this.fl.push({ o, k: 3, n: [nx, ny, nz] });
 	}
 	gitter(stoff) {
 		if (!this.n) return null;
+		entzerreFlaechen(this.fl, this.pos); // Z-Fighting: Flächen in einer Ebene um 1,8 cm staffeln (welt_entzerren.js)
 		const g = new THREE.BufferGeometry();
 		g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
 		g.setAttribute('normal', new THREE.Float32BufferAttribute(this.norm, 3));
@@ -99,14 +101,18 @@ export class Sonderbauten {
 
 	baueStoffe() {
 		// Schilderbild: links oben ein weißes Feld für alle einfarbigen Flächen, darunter die Schilder
-		const B = 1024, BH = 2048, c = document.createElement('canvas'); c.width = B; c.height = BH;
+		// Größe und Maßstab des Schilderbilds: 1024 × 2048 bei doppelter Auflösung; reicht das nicht (viele Märkte, Banken …), 2048 × 2048 und
+		// bei Bedarf kleinerer Maßstab (15.12.2026, vorher „Schilderbild voll“)
+		const passt = (B, BH, m) => { let px = 24, py = 0, zeile = 0; const g = new Set(); for (const b of this.daten.bauten || []) for (const t of b.teile) { if (t.art !== 'schild' || !t.bild) continue; const s = JSON.stringify(t.bild); if (g.has(s)) continue; g.add(s); const w = Math.round(t.bild.b * m), h = Math.round(t.bild.h * m); if (px + w + 8 > B) { px = 0; py += zeile + 8; zeile = 0; } if (py + h > BH) return false; px += w + 8; zeile = Math.max(zeile, h); } return true; };
+		const wahl = [[1024, 2048, 2], [2048, 2048, 2], [2048, 2048, 1.5], [2048, 2048, 1.25], [2048, 2048, 1]].find(a => passt(...a)) || [2048, 2048, 1];
+		const B = wahl[0], BH = wahl[1], MASS = wahl[2], c = document.createElement('canvas'); c.width = B; c.height = BH;
 		const x = c.getContext('2d'); x.clearRect(0, 0, B, BH); x.fillStyle = '#fff'; x.fillRect(0, 0, 16, 16);
 		let px = 24, py = 0, zeile = 0;
 		for (const b of this.daten.bauten || []) for (const t of b.teile) {
 			if (t.art !== 'schild' || !t.bild) continue;
 			const s = JSON.stringify(t.bild);
 			if (this.stellen.has(s)) continue;
-			const w = t.bild.b * 2, h = t.bild.h * 2; // doppelte Auflösung, damit die Schrift von nah lesbar bleibt
+			const w = Math.round(t.bild.b * MASS), h = Math.round(t.bild.h * MASS); // doppelte Auflösung, damit die Schrift von nah lesbar bleibt
 			if (px + w + 8 > B) { px = 0; py += zeile + 8; zeile = 0; }
 			if (py + h > BH) { console.warn('Sonderbauten: Schilderbild voll'); continue; }
 			this.maleSchild(x, px, py, w, h, t.bild);

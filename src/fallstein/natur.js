@@ -50,6 +50,7 @@ export function pflanzenFormen() {
 	for (let k = 0; k < 5; k++) { const a = k / 5 * TAU, a2 = a + 0.75; blume.drei([0, 0.42, 0], mi, [Math.cos(a) * 0.075, 0.45, Math.sin(a) * 0.075], bl, [Math.cos(a2) * 0.075, 0.45, Math.sin(a2) * 0.075], bl); }
 	// Busch (Ginster/Schlehe), Stein, Birkenkrone
 	const busch = klumpen(1, 0.16, 3, (x, y) => C(0x4f6234).lerp(C(0x8a9a4e), THREE.MathUtils.clamp(0.5 + y * 0.5, 0, 1)), 0.8);
+	const buschNiedrig = klumpen(0, 0.16, 3, (x, y) => C(0x4f6234).lerp(C(0x8a9a4e), THREE.MathUtils.clamp(0.5 + y * 0.5, 0, 1)), 0.8); // 20 statt 80 Dreiecke (Handy-Stufen, dichtwald.js)
 	const stein = klumpen(1, 0.14, 9, (x, y) => C(0x77736b).lerp(C(0x9d998f), THREE.MathUtils.clamp(0.5 + y * 0.6, 0, 1)).lerp(C(0x66704a), y > 0.45 ? 0.5 : 0), 0.62);
 	const krone = klumpen(1, 0.22, 17, (x, y) => C(0x6f8440).lerp(C(0xb3b55e), THREE.MathUtils.clamp(0.45 + y * 0.5, 0, 1)), 1.15);
 	// Birkenstamm: weiß mit schwarzen Narben, leicht krumm (Höhe 1)
@@ -61,7 +62,7 @@ export function pflanzenFormen() {
 		for (let i = 0; i < 46; i++) { x.fillStyle = `rgba(25,22,20,${0.5 + z() * 0.5})`; const y = z() * h; x.fillRect(z() * b, y, 6 + z() * 22, 1.5 + z() * (y > h * 0.75 ? 9 : 3)); }
 		x.fillStyle = 'rgba(40,34,28,.55)'; x.fillRect(0, h * 0.9, b, h * 0.1);
 	}) });
-	return (formen = { gras, heide, farn, blume, busch, stein, krone, stamm, rinde, grasG: gras.geo(), heideG: heide.geo(), farnG: farn.geo(), blumeG: blume.geo() });
+	return (formen = { gras, heide, farn, blume, busch, buschNiedrig, stein, krone, stamm, rinde, grasG: gras.geo(), heideG: heide.geo(), farnG: farn.geo(), blumeG: blume.geo() });
 }
 
 // Birken: liste = [{ x, y, z, h (Höhe in m), r }]. Zwei Zeichenaufrufe (Stämme, Kronen).

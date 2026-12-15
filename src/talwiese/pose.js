@@ -31,14 +31,22 @@ export function rudern(f, phase, kraft) {
 	satz(G.ober, 0.15 + 0.35 * zug * kraft);
 	for (const a of G.arme) { satz(a.schulter, -1.35 - 0.25 * zug * kraft, 0, a.seite * 0.35); satz(a.ellbogen, -0.15 - 0.9 * (1 - zug) * 0.5 * kraft); }
 }
-// Waffe halten (beide Arme nach vorn), f = 0..1 angelegt
-export function waffe(f, an = 1) {
+// Waffe halten, an = 0..1 angelegt. stil: 'zwei' = beide Hände (Markierer, Schrotflinte), 'ein' = nur die rechte Hand (Pistole, Taschenlampe, Farbbeutel;
+// der linke Arm schwingt weiter wie beim Gehen, siehe figur.bewege)
+export function waffe(f, an = 1, stil = 'zwei') {
 	const G = f.gelenke; if (!G) return;
+	const l = (a, b) => a + (b - a) * an;
 	for (const a of G.arme) {
-		if (a.seite < 0) { satz(a.schulter, -1.45 * an, 0, 0.12 * an - 0.07); satz(a.ellbogen, -0.15 * an - 0.12); }
-		else { satz(a.schulter, -1.3 * an, 0, -0.55 * an + 0.07); satz(a.ellbogen, -0.55 * an - 0.12); }
+		if (a.seite < 0) {
+			if (stil === 'ein') { satz(a.schulter, -1.35 * an, 0, 0.08 * an - 0.07); satz(a.ellbogen, -0.2 * an - 0.12); }
+			// zwei Hände (Nachbesserung 15.12.2026): rechte Hand am Pistolengriff nah am Körper, Ellbogen gebeugt – so reicht die linke Hand bis zum Vorderschaft
+			else { satz(a.schulter, l(0, -0.469), 0, l(-0.07, 0.437)); satz(a.ellbogen, l(-0.12, -1.788)); }
+		} else if (stil !== 'ein') { satz(a.schulter, l(0, -1.326), 0, l(0.07, -0.419)); satz(a.ellbogen, l(-0.12, -0.38)); } // linke Hand greift den Vorderschaft
 	}
 }
+// Drehung der Waffe in der rechten Hand (Ellbogen-Raum): bei zwei Händen ist der Unterarm nach oben gebeugt, die Waffe wird in der Faust nach vorn gekippt
+// und zur linken Hand hin gedreht, damit der Lauf auf Vorderschaft und Ziel zeigt.
+export const waffeDrehung = stil => stil === 'zwei' ? [Math.PI / 2 + 0.69, 0.47, 0] : [Math.PI / 2, 0, 0];
 // rechte Hand der Figur (Punkt in der Hand), für Joint, Waffe: Gruppe, an die man etwas hängt
 export function rechteHand(f) { const a = f.gelenke?.arme.find(x => x.seite < 0); return a ? a.ellbogen : f.gruppe; }
 

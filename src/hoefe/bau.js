@@ -3,6 +3,7 @@
 // Je Oberfläche sammelt ein Sammler alle Flächen eines Hofs zu EINEM Gitter (ein Zeichenaufruf je Oberfläche).
 // Dazu: Wände mit Öffnungen (Tore, Rundbögen), Fenster und Türen als aufgesetzte Flächen, Satteldach-Häuser, Bodenflächen,
 // die sich dem Gelände anschmiegen, und ein Raster für Sperren (Wände, Mauern, Stämme), das welt.blockiert() befragt.
+import { entzerreGruppen } from '../welt_entzerren.js'; // Z-Fighting (Auftrag 11)
 import * as THREE from 'three';
 
 export const GRAD = Math.PI / 180;
@@ -227,7 +228,7 @@ export function stoffe(renderer, klein = false) {
 // ---------- Sammler: Flächen einer Oberfläche ----------
 const _c = new THREE.Color();
 export class Sammler {
-	constructor() { this.p = []; this.n = []; this.u = []; this.c = []; this.i = []; this.z = 0; }
+	constructor() { this.p = []; this.n = []; this.u = []; this.c = []; this.i = []; this.z = 0; this.fl = []; }  // fl: Flächen (Anfangsecke, 3, Normale) für entzerreFlaechen() (Z-Fighting, Auftrag 11)
 	// Dreieck a-b-c mit Bildstellen; nach = Richtung, in die die Fläche zeigen soll (dreht bei Bedarf die Reihenfolge)
 	drei(a, b, c, ua, ub, uc, farbe, nach = null) {
 		const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
@@ -236,7 +237,7 @@ export class Sammler {
 		const f = farbe.isColor ? farbe : _c.set(farbe), o = this.z;
 		this.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); this.n.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
 		this.u.push(ua[0], ua[1], ub[0], ub[1], uc[0], uc[1]); this.c.push(f.r, f.g, f.b, f.r, f.g, f.b, f.r, f.g, f.b);
-		this.i.push(o, o + 1, o + 2); this.z += 3;
+		this.i.push(o, o + 1, o + 2); this.z += 3; this.fl.push({ o, k: 3, n: [nx, ny, nz] });
 	}
 	vier(a, b, c, d, ua, ub, uc, ud, farbe, nach = null) { this.drei(a, b, c, ua, ub, uc, farbe, nach); this.drei(a, c, d, ua, uc, ud, farbe, nach); }
 	// Ecke mit eigener Farbe und Richtung (für Bodenflächen und Pflanzen)
@@ -293,13 +294,20 @@ export class Wand {
 		this.ex = (bx - ax) / this.l; this.ez = (bz - az) / this.l;
 		let nx = this.ez, nz = -this.ex; if (nach && nx * nach[0] + nz * nach[1] < 0) { nx = -nx; nz = -nz; }
 		this.nx = nx; this.nz = nz; this.N = [nx, 0, nz];
+		// wie viele Wände liegen schon in derselben Ebene (z. B. Windfang- und Hauswand)? → basis() schiebt diese Wand entsprechend nach vorn
+		const eb = this.B.ebenen || (this.B.ebenen = new Map()), key = Math.round(Math.atan2(nz, nx) * 200) + '|' + Math.round((nx * ax + nz * az) * 50);
+		this.k0 = eb.get(key) || 0; eb.set(key, this.k0 + 1);
 	}
 	P(u, y, ab = 0) { return [this.ax + this.ex * u + this.nx * ab, this.y0 + y, this.az + this.ez * u + this.nz * ab]; }
 	uv(mat, u, y) { const m = MASS[mat] || MASS.farbe; return [u / m[0], y / m[1]]; }
+	// Z-Fighting-Schutz (15.12.2026): Flächen in der Wandebene (ab = 0), die sich überlappen (Steinsockel über der Backsteinwand, Giebel über Wand …), lagen genau
+	// in derselben Ebene und flackerten. Jede weitere Fläche auf der Wandebene rückt um 4 mm weiter nach außen (bis 12 mm, bleibt unter den Aufbauten mit ab ≥ 0,02: Reihenfolge Wand → Sockel → Fenster bleibt); die Reihenfolge des Aufrufs = Reihenfolge von hinten nach vorn.
+	basis(ab) { if (ab !== 0) return ab; const k = this.nBasis = (this.nBasis || 0) + 1; return Math.min(k - 1 + (this.k0 || 0), 3) * 0.004; }
 	// Rechteck in Wandmaß
-	recht(mat, u0, u1, y0, y1, farbe, ab = 0) { this.B.s(mat).vier(this.P(u0, y0, ab), this.P(u1, y0, ab), this.P(u1, y1, ab), this.P(u0, y1, ab), this.uv(mat, u0, y0), this.uv(mat, u1, y0), this.uv(mat, u1, y1), this.uv(mat, u0, y1), farbe, this.N); }
+	recht(mat, u0, u1, y0, y1, farbe, ab = 0) { ab = this.basis(ab); this.B.s(mat).vier(this.P(u0, y0, ab), this.P(u1, y0, ab), this.P(u1, y1, ab), this.P(u0, y1, ab), this.uv(mat, u0, y0), this.uv(mat, u1, y0), this.uv(mat, u1, y1), this.uv(mat, u0, y1), farbe, this.N); }
 	// beliebige Form (Umriss [[u, y], …]) mit Löchern (Tore, Bögen), in Dreiecke geteilt
 	form(mat, umriss, loecher, farbe, ab = 0) {
+		ab = this.basis(ab);
 		const V = p => new THREE.Vector2(p[0], p[1]), k = umriss.map(V), L = (loecher || []).map(l => l.map(V));
 		if (THREE.ShapeUtils.isClockWise(k)) k.reverse(); for (const l of L) if (!THREE.ShapeUtils.isClockWise(l)) l.reverse();
 		const alle = k.concat(...L), S = this.B.s(mat);
@@ -356,13 +364,16 @@ export class Bau {
 	wand(mat, ax, az, bx, bz, y0, y1, farbe, nach) { const w = new Wand(this, ax, az, bx, bz, y0, nach); w.recht(mat, 0, w.l, 0, y1 - y0, farbe); return w; }
 	// Kasten: Mitte (x, z), Unterkante y0, Länge l längs der Drehrichtung, Breite b, Höhe h
 	kasten(mat, x, z, y0, l, b, h, dreh, farbe, o = {}) {
+		// Z-Fighting-Schutz (15.12.2026): Quader, die Seitenflächen oder Oberkanten teilen (Treppenstufen, Pfeiler an Mauern), bekommen je einen eigenen Einzug von 0 bis 4,2 mm,
+		// damit ihre Flächen nie exakt in einer Ebene liegen (die Unterkante bleibt, die Kollision rechnet mit dem Original).
+		const kk = this.nKasten = (this.nKasten || 0) + 1, ins = ((kk * 5) % 7) * 0.0007, ls = l, bs = b; l -= ins * 2; b -= ins * 2; h -= ins;
 		const a = dreh * GRAD, lx = Math.cos(a) * l / 2, lz = -Math.sin(a) * l / 2, qx = Math.sin(a) * b / 2, qz = Math.cos(a) * b / 2, m = MASS[mat] || MASS.farbe, S = this.s(mat);
 		const e = [[x - lx - qx, z - lz - qz], [x + lx - qx, z + lz - qz], [x + lx + qx, z + lz + qz], [x - lx + qx, z - lz + qz]], len = [l, b, l, b];
 		for (let i = 0; i < 4; i++) { const p = e[i], q = e[(i + 1) % 4]; S.vier([p[0], y0, p[1]], [q[0], y0, q[1]], [q[0], y0 + h, q[1]], [p[0], y0 + h, p[1]], [0, y0 / m[1]], [len[i] / m[0], y0 / m[1]], [len[i] / m[0], (y0 + h) / m[1]], [0, (y0 + h) / m[1]], farbe, [(p[0] + q[0]) / 2 - x, 0, (p[1] + q[1]) / 2 - z]); }
 		const fo = o.oben || farbe, mo = o.matOben ? this.s(o.matOben) : S, mm = MASS[o.matOben || mat] || MASS.farbe;
 		if (o.deckel !== 0) mo.vier([e[0][0], y0 + h, e[0][1]], [e[1][0], y0 + h, e[1][1]], [e[2][0], y0 + h, e[2][1]], [e[3][0], y0 + h, e[3][1]], [0, 0], [l / mm[0], 0], [l / mm[0], b / mm[1]], [0, b / mm[1]], fo, [0, 1, 0]);
 		if (o.unten) S.vier([e[0][0], y0, e[0][1]], [e[1][0], y0, e[1][1]], [e[2][0], y0, e[2][1]], [e[3][0], y0, e[3][1]], [0, 0], [l / m[0], 0], [l / m[0], b / m[1]], [0, b / m[1]], o.unten === 1 ? farbe : o.unten, [0, -1, 0]);
-		if (o.sperre) this.sperren.kasten(x, z, l / 2, b / 2, dreh, o.sperre === 1 ? { haus: true, oben: y0 + h + 0.3 } : o.sperre);
+		if (o.sperre) this.sperren.kasten(x, z, ls / 2, bs / 2, dreh, o.sperre === 1 ? { haus: true, oben: y0 + h + 0.3 } : o.sperre);
 		return e;
 	}
 	// Balken zwischen zwei Raumpunkten (Strebe, Geländer, Sparren): Querschnitt b × h
@@ -423,6 +434,7 @@ export class Bau {
 	// fertige Gitter (eins je Oberfläche) in eine Gruppe; schatten = werfen Häuser/Mauern Schatten?
 	gruppe(stoffe, name, schatten = true) {
 		const g = new THREE.Group(); g.name = name;
+		entzerreGruppen(Object.values(this.S).map(S => ({ fl: S.fl, pos: S.p }))); // Z-Fighting (Auftrag 11): Flächen aller Oberflächen, die in einer Ebene liegen, um 1,8 cm staffeln
 		for (const mat in this.S) { const S = this.S[mat]; if (!S.z) continue; const m = new THREE.Mesh(S.geo(), stoffe[mat] || stoffe.farbe); m.name = name + '-' + mat; m.receiveShadow = true; m.castShadow = schatten && !BILDER[mat]?.boden && mat !== 'glas' && mat !== 'licht'; g.add(m); }
 		for (const o of this.dazu) g.add(o);
 		this.S = {}; this.dazu = [];

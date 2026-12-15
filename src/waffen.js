@@ -6,6 +6,7 @@
 // Mehrspieler über den Talwiese-Stand (tw): wa = Waffe in der Hand, ws = letzte Schüsse [nr, x, y, z, vx, vy, vz, art], wt = letzte Treffer [nr, Kennung].
 import * as THREE from 'three';
 import * as P from './talwiese/pose.js';
+import { Fernglas, baueFernglasModell, fernPose, FERN_ART } from './fernglas.js'; // Fernglas (Art 6), Auftrag 17
 
 const V3 = THREE.Vector3;
 // art: 0 Hände (weggesteckt) · 1 Pistole · 2 Markierer (Dauerfeuer) · 3 Schrotflinte (6 Kugeln) · 4 Farbbeutel (Wurf, großer Klecks) · 5 Taschenlampe
@@ -16,12 +17,27 @@ export const WAFFEN = [
 	{ name: 'Farb-Schrotflinte', zeichen: '💥', takt: 0.85, tempo: 36, streu: 0.055, kugeln: 6, klecks: 0.38 },
 	{ name: 'Farbbeutel', zeichen: '🎨', takt: 0.95, tempo: 17, streu: 0, kugeln: 1, wurf: true, klecks: 1.6, flaeche: 2.2 },
 	{ name: 'Taschenlampe', zeichen: '🔦', lampe: true }, // 12.12.2026 (Ole): fürs Dunkle, Wald bei Nacht; Feuer-Taste schaltet an/aus
+	{ name: 'Fernglas', zeichen: '🔭', fernglas: true }, // 15.12.2026 (Auftrag 17): anlegen = zoomen, siehe fernglas.js
 ];
 // Taschenlampe: Stärke (Candela), Reichweite (m), halber Öffnungswinkel (Bogenmaß). Ein einziges echtes Licht, nur für mich;
 // bei Mitspielern leuchten nur Glas und ein schwacher Lichtkegel (kostet nichts).
 export const LAMPE = { staerke: 520, weit: 55, winkel: 0.36 };
 const FARBEN = [0xff2d6f, 0x2dd4ff, 0xa6ff2d, 0xffb52d, 0xb36bff, 0xff6b2d];
 export function farbeVon(id) { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return FARBEN[h % FARBEN.length]; }
+// Paintball-Teams (15.12.2026, Ole: „gibt es Teams und Farben?“): Ohne Team zählt die Farbe je Spieler wie bisher; mit Team färbt sich alles in der Teamfarbe
+// (Markierer/Pistole, Kugeln, Treffer-Flecken, Armbinde am linken Arm). K wechselt das Team (Handy: Knopf „Team“), in der Paintball-Arena stehen dazu vier Farb-Gestelle.
+export const TEAMS = [{ name: 'Ohne Team', farbe: 0 }, { name: 'Rot', farbe: 0xff3030 }, { name: 'Blau', farbe: 0x2f7bff }, { name: 'Grün', farbe: 0x35d65a }, { name: 'Gelb', farbe: 0xffd21a }];
+let meinTeamFarbe = 0;   // Farbe meiner Waffe (für Modelle, die später gebaut werden, z. B. die Ego-Hände)
+const teamGueltig = t => Number.isInteger(t) && t > 0 && t < TEAMS.length ? t : 0;
+export const teamFarbe = t => TEAMS[teamGueltig(t)].farbe;
+// Armbinde: ein Ring in Teamfarbe um den linken Oberarm (f = Figur, t = Team, 0 = keine)
+export function armbinde(f, t) {
+	const arm = f?.gelenke?.arme?.find(a => a.seite > 0); if (!arm) return;
+	arm.schulter.children.filter(o => o.name === 'armbinde').forEach(o => o.removeFromParent());
+	if (!teamGueltig(t)) return;
+	const m = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.066, 0.075, 14, 1, true), new THREE.MeshStandardMaterial({ color: teamFarbe(t), emissive: teamFarbe(t), emissiveIntensity: 0.45, roughness: 0.6, side: THREE.DoubleSide }));
+	m.name = 'armbinde'; m.position.y = -0.1; arm.schulter.add(m);
+}
 const r2 = v => Math.round(v * 100) / 100;
 const MAX_KLECKSE = 300;
 
@@ -35,13 +51,20 @@ function klecksTextur() {
 }
 
 // Modelle (Lauf zeigt nach +z, Griff unten): Pistole, Markierer mit Kugelbehälter, Schrotflinte mit Pumpe, Farbbeutel
-function baueModell(art) {
+export function baueWaffenModell(art, farbe) { return baueModell(art, farbe); } // farbe: Teamfarbe (ohne Angabe: meine)
+// Griffart je Waffe: ein = eine Hand (Pistole, Taschenlampe, Farbbeutel), zwei = beide Hände (Markierer, Schrotflinte)
+export const haltungVon = art => art === 2 || art === 3 ? 'zwei' : art === FERN_ART ? 'fern' : art ? 'ein' : 'frei';
+// Haltung der Figur setzen (Fernglas: Hände vor den Augen, an = 0 … 1 angelegt; sonst P.waffe)
+const posiere = (f, art, an = 1, modell = null) => { if (art === FERN_ART) fernPose(f, an, modell); else P.waffe(f, 1, haltungVon(art)); };
+function baueModell(art, farbe) {
+	if (art === FERN_ART) return baueFernglasModell();
+	const tf = farbe === undefined ? meinTeamFarbe : farbe; // Teamfarbe (0 = Standardfarben)
 	const g = new THREE.Group(), m = (geo, farbe, x, y, z, rx = 0) => { const o = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: farbe, roughness: 0.45, metalness: farbe === 0x2a2d31 ? 0.5 : 0.1 })); o.position.set(x, y, z); o.rotation.x = rx; o.castShadow = true; g.add(o); return o; };
 	const B = (a, b, c) => new THREE.BoxGeometry(a, b, c), Z = (r, l) => new THREE.CylinderGeometry(r, r, l, 10);
-	if (art === 1) { m(B(0.04, 0.06, 0.2), 0x2a2d31, 0, 0, 0.06); m(Z(0.014, 0.12), 0x2a2d31, 0, 0.012, 0.2, Math.PI / 2); m(B(0.035, 0.1, 0.05), 0xff7a1a, 0, -0.07, -0.01); }
-	else if (art === 2) { m(B(0.05, 0.08, 0.2), 0x2a6bff, 0, -0.01, 0.03); m(Z(0.02, 0.34), 0x2a2d31, 0, 0, 0.27, Math.PI / 2); m(new THREE.SphereGeometry(0.06, 12, 8), 0xffffff, 0, 0.08, 0.02).material.transparent = true; m(B(0.03, 0.1, 0.04), 0x2a2d31, 0, -0.08, 0); m(B(0.04, 0.05, 0.16), 0x2a2d31, 0, -0.01, -0.13); }
-	else if (art === 3) { m(B(0.05, 0.07, 0.26), 0x3d2a1e, 0, 0, -0.05); m(Z(0.022, 0.5), 0x2a2d31, 0, 0.015, 0.3, Math.PI / 2); m(Z(0.03, 0.14), 0xffd21a, 0, -0.025, 0.28, Math.PI / 2); m(B(0.03, 0.09, 0.04), 0x2a2d31, 0, -0.07, 0.0); }
-	else if (art === 4) { const k = m(new THREE.SphereGeometry(0.075, 12, 9), 0xff2d6f, 0, 0, 0.05); k.scale.set(1, 0.85, 1.1); m(Z(0.02, 0.05), 0xffffff, 0, 0.07, 0.05); }
+	if (art === 1) { m(B(0.04, 0.06, 0.2), 0x2a2d31, 0, 0, 0.06); m(Z(0.014, 0.12), 0x2a2d31, 0, 0.012, 0.2, Math.PI / 2); m(B(0.035, 0.1, 0.05), tf || 0xff7a1a, 0, -0.07, -0.01); }
+	else if (art === 2) { m(B(0.05, 0.08, 0.2), tf || 0x2a6bff, 0, -0.01, 0.03); m(Z(0.02, 0.34), 0x2a2d31, 0, 0, 0.27, Math.PI / 2); m(new THREE.SphereGeometry(0.06, 12, 8), 0xffffff, 0, 0.08, 0.02).material.transparent = true; m(B(0.03, 0.1, 0.04), 0x2a2d31, 0, -0.08, 0); m(B(0.04, 0.05, 0.16), 0x2a2d31, 0, -0.01, -0.13); }
+	else if (art === 3) { m(B(0.05, 0.07, 0.26), 0x3d2a1e, 0, 0, -0.05); m(Z(0.022, 0.5), 0x2a2d31, 0, 0.015, 0.3, Math.PI / 2); m(Z(0.03, 0.14), tf || 0xffd21a, 0, -0.025, 0.28, Math.PI / 2); m(B(0.03, 0.09, 0.04), 0x2a2d31, 0, -0.07, 0.0); }
+	else if (art === 4) { const k = m(new THREE.SphereGeometry(0.075, 12, 9), tf || 0xff2d6f, 0, 0, 0.05); k.scale.set(1, 0.85, 1.1); m(Z(0.02, 0.05), 0xffffff, 0, 0.07, 0.05); }
 	else if (art === 5) { // Taschenlampe: schwarzer Griff, dickerer Kopf, Glas vorn (glüht, wenn an), Lichtkegel als Hülle
 		m(Z(0.019, 0.17), 0x2a2d31, 0, 0, 0.03, Math.PI / 2);
 		m(new THREE.CylinderGeometry(0.032, 0.021, 0.07, 12), 0x2a2d31, 0, 0, 0.145, Math.PI / 2);
@@ -64,12 +87,15 @@ export class Waffen {
 		this.kleckse = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ map: klecksTextur(), transparent: true, alphaTest: 0.3, roughness: 0.35, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, depthWrite: false }), MAX_KLECKSE);
 		this.kleckse.count = 0; this.kleckse.frustumCulled = false; api.scene.add(this.kleckse); this.klecksNr = 0;
 		this.nr = 0; this.meineWs = []; this.meineWt = []; this.gesehenWs = new Map(); this.gesehenWt = new Map();
+		this.team = teamGueltig(+(localStorage.getItem('osterwieck-pb-team') || 0)); meinTeamFarbe = teamFarbe(this.team);
 		this.treffer = 0; this.getroffen = 0; this.takt = 0; this.feuer = false; this.warFeuer = false;
 		this.modell = null; this.fremdeModelle = new Map(); // Figur → { art, g }
 		this.ray = new THREE.Raycaster();
 		// Taschenlampe: von Anfang an in der Szene (Stärke 0 = aus), damit beim Einschalten nichts neu übersetzt werden muss
 		this.lampeAn = true; this.licht = new THREE.SpotLight(0xfff2d6, 0, LAMPE.weit, LAMPE.winkel, 0.55, 1.4); this.licht.castShadow = false;
 		api.scene.add(this.licht, this.licht.target);
+		this.fern = new Fernglas({ camera: api.camera, canvas: api.renderer.domElement, welt: api.welt, ich: api.ich, pad: api.pad, touch: api.touch, kurzTipp: api.kurzTipp,
+			darf: () => this.darfRad() && !this.radOffen, art: () => this.art, stufe: () => api.stufe?.() || 'hoch', weit: () => api.weit?.() || 800, wetter: () => api.wetter?.() });
 		this.baueAnzeige(); this.eingaben();
 	}
 
@@ -90,6 +116,7 @@ export class Waffen {
 		this.rot = d('position:fixed;inset:0;pointer-events:none;z-index:29;opacity:0;background:radial-gradient(ellipse at center, rgba(255,0,80,0) 40%, rgba(255,0,80,.55) 100%)'); this.rotT = 0;
 		// Handy: „Waffe“ (halten = Rad) und „Feuer“
 		this.knoepfe = d('position:fixed;right:18px;bottom:300px;display:none;flex-direction:column;gap:10px;z-index:31');
+		this.knoepfe.className = 'waffenKnoepfe'; // Handy quer: Knöpfe unten neben die rechten Daumenknöpfe (stil.css), sonst liegen sie auf den Menüknöpfen
 		const knopf = (text, an, aus) => {
 			const e = document.createElement('button'); e.textContent = text;
 			e.style.cssText = 'width:64px;height:64px;border-radius:50%;border:2px solid rgba(255,255,255,.7);background:rgba(20,30,40,.55);color:#fff;font:700 12px system-ui;touch-action:none';
@@ -100,7 +127,8 @@ export class Waffen {
 			this.knoepfe.appendChild(e); return e;
 		};
 		this.knopfWaffe = knopf('Waffe', () => this.oeffneRad('touch'), () => this.schliesseRad(true));
-		this.knopfFeuer = knopf('Feuer', () => { this.feuerTouch = true; }, () => { this.feuerTouch = false; });
+		this.knopfFeuer = knopf('Feuer', () => { if (this.art === FERN_ART) this.fern.umschalten(); else this.feuerTouch = true; }, () => { this.feuerTouch = false; }); // Fernglas: antippen = anlegen / absetzen
+		this.knopfTeam = knopf('Team', () => this.naechstesTeam());
 	}
 	winkel(i) { return i / WAFFEN.length * Math.PI * 2; } // 0 = oben, im Uhrzeigersinn
 
@@ -109,6 +137,7 @@ export class Waffen {
 		addEventListener('keydown', e => {
 			if (e.target instanceof HTMLInputElement || e.repeat) return;
 			if (e.code === 'KeyQ' && this.darfRad()) { this.oeffneRad('maus'); }
+			if (e.code === 'KeyK' && this.darfRad() && !this.radOffen) this.naechstesTeam();
 		});
 		addEventListener('keyup', e => { if (e.code === 'KeyQ' && this.radOffen && this.radQuelle === 'maus') this.schliesseRad(true); });
 		addEventListener('blur', () => { if (this.radOffen) this.schliesseRad(false); this.feuer = false; });
@@ -138,14 +167,23 @@ export class Waffen {
 		const ich = this.api.ich, f = ich.figur;
 		if (this.modell) { this.modell.removeFromParent(); this.modell = null; }
 		this.art = art; this.figurVon = f;
-		if (art && f) { this.modell = baueModell(art); P.rechteHand(f).add(this.modell); this.modell.position.set(0, -0.31, 0.02); this.modell.rotation.set(-Math.PI / 2, 0, 0); }
+		if (art && f) { this.modell = baueModell(art, teamFarbe(this.team)); P.rechteHand(f).add(this.modell); this.modell.position.set(0, -0.31, 0.02); this.modell.rotation.set(...P.waffeDrehung(haltungVon(art))); }
 		if (!art && f) P.waffe(f, 0);
+		if (f) armbinde(f, art ? this.team : 0);
 		if (WAFFEN[art]?.lampe) this.lampeAn = true;
 		const taste = this.api.touch?.aktiv ? 'Feuer-Knopf' : this.api.pad?.aktiv ? 'RT' : 'Linksklick';
 		this.api.kurzTipp(!art ? 'Waffe weggesteckt' : WAFFEN[art].lampe ? 'Taschenlampe · ' + taste + ': an/aus' : WAFFEN[art].name + ' · ' + taste + ' schießt · Q: Rad', 2000);
 	}
+	// Team wechseln (K, Knopf „Team“, Farb-Gestelle in der Arena): 0 = ohne Team, 1 Rot, 2 Blau, 3 Grün, 4 Gelb
+	setzeTeam(t, still = false) {
+		t = teamGueltig(t); this.team = t; meinTeamFarbe = teamFarbe(t); localStorage.setItem('osterwieck-pb-team', String(t));
+		const a = this.art; this.art = 0; if (this.modell) { this.modell.removeFromParent(); this.modell = null; } if (a) this.waehle(a); // Modell in neuer Farbe
+		armbinde(this.api.ich.figur, a ? t : 0);
+		if (!still) this.api.kurzTipp('Paintball-Team: ' + TEAMS[t].name + (t ? ' · K wechselt' : ' · Farbe je Spieler'), 2000);
+	}
+	naechstesTeam() { this.setzeTeam((this.team + 1) % TEAMS.length); }
 	// neue Figur (Look geändert): Modell neu anhängen
-	figurNeu() { const a = this.art; this.art = 0; if (this.modell) { this.modell.removeFromParent(); this.modell = null; } if (a) this.waehle(a); }
+	figurNeu() { const a = this.art; this.art = 0; if (this.modell) { this.modell.removeFromParent(); this.modell = null; } if (a) this.waehle(a); armbinde(this.api.ich.figur, a ? this.team : 0); }
 
 	// ---------- Schießen ----------
 	schiesse() {
@@ -159,7 +197,7 @@ export class Waffen {
 			dir.x += (Math.random() - 0.5) * w.streu * 2; dir.y += (Math.random() - 0.5) * w.streu * 2; dir.z += (Math.random() - 0.5) * w.streu * 2; dir.normalize();
 			const vel = dir.multiplyScalar(w.tempo); vel.y += 0.5 * 9.81 * (start.distanceTo(ziel) / w.tempo) * (w.wurf ? 1.15 : 1); // Bogen ausgleichen
 			if (k === 0) { this.meineWs.push([nr, r2(start.x), r2(start.y), r2(start.z), r2(vel.x), r2(vel.y), r2(vel.z), this.art]); if (this.meineWs.length > 6) this.meineWs.shift(); }
-			this.kugel(start, vel, farbeVon(ich.id), ich.id, true, this.art, k);
+			this.kugel(start, vel, this.team ? teamFarbe(this.team) : farbeVon(ich.id), ich.id, true, this.art, k);
 		}
 		a.ton?.plopp?.(w.wurf ? 0.4 : 0.9);
 	}
@@ -251,7 +289,9 @@ export class Waffen {
 	// ---------- Mehrspieler ----------
 	stand(s) {
 		if (this.art) s.wa = this.art;
+		if (this.team && this.art) s.wf = this.team;
 		if (WAFFEN[this.art]?.lampe && this.lampeAn) s.wl = 1;
+		if (this.art === FERN_ART && this.fern.an) s.wf = 1; // Fernglas angelegt: Mitspieler sehen die Hände vor den Augen
 		if (this.meineWs.length) s.ws = this.meineWs;
 		if (this.meineWt.length) s.wt = this.meineWt;
 	}
@@ -265,7 +305,7 @@ export class Waffen {
 				const alt = this.gesehenWs.get(s.id);
 				for (const e of tw.ws) if (Array.isArray(e) && e.length === 8 && e.every(Number.isFinite) && e[0] > alt) {
 					const w = WAFFEN[e[7]] || WAFFEN[1];
-					for (let k = 0; k < w.kugeln; k++) { const v = new V3(e[4], e[5], e[6]); if (k) v.add(new V3((Math.random() - 0.5), (Math.random() - 0.5), (Math.random() - 0.5)).multiplyScalar(w.streu * 2 * w.tempo)); this.kugel(new V3(e[1], e[2], e[3]), v, farbeVon(s.id), s.id, false, e[7], k); }
+					for (let k = 0; k < w.kugeln; k++) { const v = new V3(e[4], e[5], e[6]); if (k) v.add(new V3((Math.random() - 0.5), (Math.random() - 0.5), (Math.random() - 0.5)).multiplyScalar(w.streu * 2 * w.tempo)); this.kugel(new V3(e[1], e[2], e[3]), v, teamGueltig(tw.wf) ? teamFarbe(tw.wf) : farbeVon(s.id), s.id, false, e[7], k); }
 					a.ton?.plopp?.(Math.max(0, 1 - kam.distanceTo(s.pos) / 40));
 				}
 				this.gesehenWs.set(s.id, Math.max(this.gesehenWs.get(s.id), max(tw.ws)));
@@ -279,12 +319,13 @@ export class Waffen {
 			const f = s.figur; if (!f) continue;
 			const soll = s.da && s.imAuto < 0 && Number.isInteger(tw.wa) && tw.wa > 0 && tw.wa < WAFFEN.length ? tw.wa : 0;
 			const ist = this.fremdeModelle.get(f);
-			if ((ist?.art || 0) !== soll) {
+			const wf = soll ? teamGueltig(tw.wf) : 0;
+			if ((ist?.art || 0) !== soll || (ist && ist.wf !== wf)) {
 				if (ist) ist.g.removeFromParent();
-				if (soll) { const g = baueModell(soll); P.rechteHand(f).add(g); g.position.set(0, -0.31, 0.02); g.rotation.set(-Math.PI / 2, 0, 0); this.fremdeModelle.set(f, { art: soll, g }); }
-				else { this.fremdeModelle.delete(f); P.waffe(f, 0); }
+				if (soll) { const g = baueModell(soll, teamFarbe(wf)); P.rechteHand(f).add(g); g.position.set(0, -0.31, 0.02); g.rotation.set(...P.waffeDrehung(haltungVon(soll))); this.fremdeModelle.set(f, { art: soll, g, wf }); armbinde(f, wf); }
+				else { this.fremdeModelle.delete(f); P.waffe(f, 0); armbinde(f, 0); }
 			}
-			if (soll && !(tw.hm !== undefined || tw.bo || tw.bm || tw.hb)) P.waffe(f, 1);
+			if (soll && !(tw.hm !== undefined || tw.bo || tw.bm || tw.hb)) { if (soll === FERN_ART) { f._fernW = (f._fernW || 0) + ((tw.wf === 1 ? 1 : 0) - (f._fernW || 0)) * Math.min(1, dt * 8); posiere(f, soll, f._fernW, this.fremdeModelle.get(f)?.g); } else P.waffe(f, 1, haltungVon(soll)); }
 			if (soll === 5) { const g = this.fremdeModelle.get(f)?.g; if (g) this.lampeZeigen(g, tw.wl === 1); }
 		}
 	}
@@ -324,7 +365,7 @@ export class Waffen {
 		// Controller: Steuerkreuz links halten = Rad, rechter Stick wählt
 		if (pad?.aktiv) {
 			const halt = pad.haelt?.(14);
-			if (halt && !this.radOffen && darf) this.oeffneRad('pad');
+			if (halt && !this.radOffen && darf && pad.haltZeit(14) > 180) this.oeffneRad('pad'); // erst nach kurzem Halten (ein Tippen zoomt die Kamera, siehe main.js)
 			if (this.radOffen && this.radQuelle === 'pad') { if (Math.hypot(pad.rx, pad.ry) > 0.5) this.radVek.set(pad.rx * 100, pad.ry * 100); if (!halt) this.schliesseRad(true); }
 		}
 		if (this.radOffen) {
@@ -340,20 +381,22 @@ export class Waffen {
 		if (this.art && ich.figur && ich.figur !== this.figurVon) this.figurNeu(); // Figur wurde ersetzt (neuer Look)
 		const lampe = !!WAFFEN[this.art]?.lampe;
 		if (bereit) {
-			P.waffe(ich.figur, 1);
-			const w = WAFFEN[this.art], feuer = this.feuer || this.feuerTouch || (pad?.aktiv && pad.rt > 0.6);
+			posiere(ich.figur, this.art, this.art === FERN_ART ? this.fern.w : 1, this.modell);
+			const w = WAFFEN[this.art], feuer = this.feuer || this.feuerTouch || (pad?.aktiv && pad.rt > 0.6 && this.art !== FERN_ART);
 			this.takt -= dt;
-			if (lampe) { if (feuer && !this.warFeuer) { this.lampeAn = !this.lampeAn; a.ton?.klick?.(); } } // Lampe: Feuer-Taste schaltet
+			if (this.art === FERN_ART) { if (this.feuer && !this.warFeuer) this.fern.umschalten(); } // Fernglas: Linksklick legt an und ab (Handy-Knopf: siehe knopfFeuer)
+			else if (lampe) { if (feuer && !this.warFeuer) { this.lampeAn = !this.lampeAn; a.ton?.klick?.(); } } // Lampe: Feuer-Taste schaltet
 			else if (feuer && this.takt <= 0 && (w.auto || !this.warFeuer)) { this.takt = w.takt; this.schiesse(); }
 			this.warFeuer = feuer;
 		} else this.warFeuer = false;
 		this.pflegeLampe(lampe && this.modell?.visible && this.lampeAn);
-		this.kreuz.style.display = bereit && !lampe ? 'block' : 'none';
-		const zt = bereit && !lampe ? `${WAFFEN[this.art].name} · Treffer ${this.treffer} · Getroffen ${this.getroffen}` : '';
+		this.kreuz.style.display = bereit && !lampe && this.art !== FERN_ART ? 'block' : 'none';
+		const zt = bereit && !lampe && this.art !== FERN_ART ? `${WAFFEN[this.art].name} · Treffer ${this.treffer} · Getroffen ${this.getroffen}` : '';
 		if (zt) { this.zaehler.style.display = 'block'; if (this.zaehler.textContent !== zt) this.zaehler.textContent = zt; } else this.zaehler.style.display = 'none';
 		const handy = !!a.touch?.aktiv && a.zustand() === 'spiel' && ich.imAuto < 0 && a.frei();
-		this.knoepfe.style.display = handy ? 'flex' : 'none'; this.knopfFeuer.style.display = this.art ? 'block' : 'none';
-		const kt = lampe ? 'An/Aus' : 'Feuer'; if (this.knopfFeuer.textContent !== kt) this.knopfFeuer.textContent = kt;
+		this.knoepfe.style.display = handy ? 'flex' : 'none'; this.knopfFeuer.style.display = this.art ? 'block' : 'none'; this.knopfTeam.style.display = this.art >= 1 && this.art <= 4 ? 'block' : 'none';
+		const kt = this.art === FERN_ART ? (this.fern.an ? 'Absetzen' : 'Fernglas') : lampe ? 'An/Aus' : 'Feuer'; if (this.knopfFeuer.textContent !== kt) this.knopfFeuer.textContent = kt;
+		this.fern.update(dt, this.art === FERN_ART && bereit);
 		this.fremde(dt);
 		if (this.kugeln.length) this.bewegeKugeln(dt);
 		if (this.rotT > 0) { this.rotT -= dt; this.rot.style.opacity = String(Math.max(0, this.rotT / 0.6)); } else if (this.rot.style.opacity !== '0') this.rot.style.opacity = '0';

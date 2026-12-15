@@ -6,7 +6,7 @@ const RADIUS = 56;      // so weit lässt sich der Knauf auslenken (Pixel)
 const TOTZONE = 0.18;   // kleine Auslenkungen zählen nicht, damit die Figur nicht von allein losläuft
 
 export function starteTouch({ einAus, zumStart, platzWechsel, fahrzeuge, karte, menue }) {
-	const t = { aktiv: false, x: 0, y: 0, rennen: false, bremse: false, hand: false, hoch: false, runter: false, hupe: false, finger: null };
+	const t = { aktiv: false, x: 0, y: 0, rennen: false, bremse: false, hand: false, hoch: false, runter: false, hupe: false, rueck: false, finger: null };
 	t.hupen = ms => { t.hupe = true; setTimeout(() => { t.hupe = false; }, ms); }; // Menü-Eintrag „Hupe“: kurz hupen
 	const basis = el('knueppel'), knauf = el('knauf');
 	let mitteX = 0, mitteY = 0;
@@ -61,6 +61,7 @@ export function starteTouch({ einAus, zumStart, platzWechsel, fahrzeuge, karte, 
 	knopf('tFz', fahrzeuge);                                                                              // Fahrzeug-Menü auf/zu
 	const halte = (id, name) => knopf(id, b => { t[name] = true; b.classList.add('an'); }, b => { t[name] = false; b.classList.remove('an'); });
 	halte('tBremse', 'bremse'); halte('tHand', 'hand'); // Auto: Fußbremse (alle Räder) und Handbremse (Hinterräder, zum Driften)
+	halte('tRueck', 'rueck'); // Rückblick: halten = 180° nach hinten schauen
 	halte('tHoch', 'hoch'); halte('tRunter', 'runter'); // Hubschrauber: halten = steigen / sinken
 
 	// Welche Knöpfe gerade passen: zu Fuß „Sprint“, am Steuer „Bremse“ und „Handbremse“, im Heli „Steigen/Sinken“,
@@ -75,6 +76,7 @@ export function starteTouch({ einAus, zumStart, platzWechsel, fahrzeuge, karte, 
 		el('tHoch').hidden = !(drin && lenkt && (heli || moto)); el('tRunter').hidden = !(drin && lenkt && heli);
 		el('tHoch').textContent = moto ? 'Wheelie' : flug ? 'Schub +' : 'Steigen'; // Motorrad: halten = Vorderrad hochziehen · Flugzeug: Schub mehr/weniger (Knüppel: vor = Nase runter, zurück = Nase hoch, links/rechts = Rollen)
 		el('tRunter').textContent = flug ? 'Schub −' : 'Sinken';
+		el('tRueck').hidden = !(drin && !heli && !flug); if (el('tRueck').hidden) { t.rueck = false; el('tRueck').classList.remove('an'); }
 		el('tFahrer').hidden = !(drin && !lenkt && fahrerFrei);
 		el('tFahrer').textContent = heli ? 'Pilot' : 'Fahrer';
 		if (!(drin && lenkt && (heli || moto))) { t.hoch = t.runter = false; el('tHoch').classList.remove('an'); el('tRunter').classList.remove('an'); }
