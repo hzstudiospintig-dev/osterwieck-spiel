@@ -79,6 +79,9 @@ function kzBild(text) {
 	x.strokeStyle = '#111'; x.lineWidth = 3; x.strokeRect(1.5, 1.5, 253, 53);
 	x.fillStyle = '#111'; x.font = '700 38px "Segoe UI", system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
 	x.fillText(text, 140, 30, 220);
+	// EU-Feld: Sternenkranz und „D“ (15.12.2026)
+	x.fillStyle = '#ffd42a'; for (let i = 0; i < 12; i++) { const w = i / 12 * 6.2832; x.fillRect(12 + Math.cos(w) * 7 - 1, 16 + Math.sin(w) * 7 - 1, 2.2, 2.2); }
+	x.fillStyle = '#fff'; x.font = '700 15px "Segoe UI", system-ui, sans-serif'; x.fillText('D', 12, 43);
 	const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
 	return t;
 }

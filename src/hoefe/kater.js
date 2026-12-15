@@ -150,6 +150,7 @@ class KaterTon {
 		o.connect(f); f.connect(g); g.connect(z); o.start(t); lf.start(t); o.stop(t + 0.36); lf.stop(t + 0.36); o.onended = () => { try { g.disconnect(); f.disconnect(); lg.disconnect(); } catch { /* egal */ } };
 	}
 	// Fressen: kurzes Knuspern (ein Bissen)
+	dose(laut = 1) { if (!this.bereit() || laut < 0.02) return; const c = TON.ctx, z = ausgang('effekt'); if (!z) return; const t = c.currentTime + 0.01; for (let k = 0; k < 4; k++) for (let i = 0; i < 6; i++) stoss(c, z, t + k * 0.17 + i * 0.012 + Math.random() * 0.02, { f: 2400 + Math.random() * 3000, q: 2.2, d: 0.03, a: (0.09 - i * 0.01) * laut }); }
 	knusper(laut = 1) { if (!this.bereit() || laut < 0.02) return; const c = TON.ctx, z = ausgang('effekt'); if (!z) return; const t = c.currentTime + 0.01; stoss(c, z, t, { f: 2600 + Math.random() * 1800, q: 2.5, d: 0.05, a: 0.16 * laut }); stoss(c, z, t + 0.06 + Math.random() * 0.05, { f: 1500 + Math.random() * 900, q: 1.5, d: 0.07, a: 0.1 * laut, art: 'rosa' }); }
 	napf(laut = 1) { if (!this.bereit()) return; const c = TON.ctx, z = ausgang('effekt'), t = c.currentTime + 0.01; bumms(c, z, t, { f0: 900, f1: 600, d: 0.08, a: 0.09 * laut }); for (let i = 0; i < 7; i++) stoss(c, z, t + 0.1 + i * 0.035, { f: 3200 + Math.random() * 2000, q: 3, d: 0.025, a: 0.07 * laut }); }
 	strich(laut = 1) { if (!this.bereit()) return; stoss(TON.ctx, ausgang('effekt'), TON.ctx.currentTime + 0.01, { f: 2200, q: 0.6, d: 0.22, a: 0.035 * laut, art: 'rosa' }); }
@@ -229,6 +230,13 @@ export class Kater {
 		const auto = this.autoBei(s.x, s.z, 1.6); if (auto && Math.abs(auto.tempo || 0) > 0.8 && s.zu !== 'trab' && !this.sprung) { this.geheZu(this.sichererKnoten(), 'trab'); this.melde('m2'); }
 		// Handgriffe der Spieler
 		for (const p of sp) { const st = p.ich ? this.meinGriff : this.T.twVon(this.api.andere.get(p.id))?.ka; if (!Array.isArray(st)) continue; const alt = this.gastNr.get(p.id) || 0; if (st[1] !== alt) { /* jede neue Nummer zählt (auch wenn ein Mitspieler neu geladen hat und wieder bei 1 anfängt) */ this.gastNr.set(p.id, st[1]); if (alt || p.ich || st[1] < 3) this.griff(st[0], st[2] | 0, p); } }
+		// Gerufen (Futterdose geschüttelt, Ole 15.12.): bis zu 25 s zum Rufer laufen und ihm im Trab folgen
+		if (this.ruf) { const r = this.ruf, q = sp.find(e => e.id === r.id); r.t -= dt; r.neu -= dt;
+			if (this.miauIn > 0 && (this.miauIn -= dt) <= 0) this.melde('m1');
+			if (!q || r.t <= 0) this.ruf = null;
+			else if (r.neu <= 0 && !(this.fressen > 0) && !this.sprung && !s.napf && Math.hypot(q.x - s.x, q.z - s.z) > 2.2) { r.neu = 2.5; this.zeitZu = 0; this.kommZu(q, false, true); } }
+		// Napf steht, aber er frisst nicht (Weg unterbrochen): wieder hin – oder der Napf kommt direkt vor ihn
+		if (s.napf && !(this.fressen > 0) && !this.frei && !this.sprung && !this.weg.length) this.zumNapf();
 		const bei = sp.filter(p => (p.ich ? this.imModus : this.T.twVon(this.api.andere.get(p.id))?.km) && Math.hypot(p.x - s.x, p.z - s.z) < 6);
 		this.beiSpieler = bei.length ? 20 : Math.max(0, this.beiSpieler - dt);
 		// Bewegung
@@ -266,7 +274,7 @@ export class Kater {
 	}
 	ankunft() { const s = this.s; if (this.plan) { s.zu = this.plan.haltung; if (this.plan.w !== undefined) s.w = this.plan.w; this.plan.dann?.(); this.plan = null; } else s.zu = 'sitz'; }
 	// zum Spieler kommen: erst übers Wegenetz in seine Nähe, das letzte Stück frei – langsam, miauend
-	kommZu(p, miau) {
+	kommZu(p, miau, schnell = false) {
 		const s = this.s, zielK = naechsterKnoten(p.x, p.z), start = s.h > 0.05 ? this.knoten : naechsterKnoten(s.x, s.z), weg = kuerzester(start, zielK) || []; let lang = wegLaenge(s.x, s.z, [start, ...weg]);
 		// Zu weit weg, um in der Zeit anzukommen (Ole: spätestens 30 s)? Dann kommt er „von irgendwo her“: Er startet von einer näheren Stelle des Wegs,
 		// die keiner der Spieler einsehen kann (mindestens 20 m entfernt) – aber nur, wenn ihn dabei niemand verschwinden sieht.
@@ -274,13 +282,13 @@ export class Kater {
 			const alle = this.spieler(), fern = (x, z, m) => alle.every(q => Math.hypot(q.x - x, q.z - z) > m);
 			if (fern(s.x, s.z, 28)) { const kette = [start, ...weg]; for (let i = 1; i < kette.length; i++) { const k = kette[i]; if (KN[k][2]) continue; const rest = wegLaenge(KN[k][0], KN[k][1], kette.slice(i + 1)); if (rest <= 42 && fern(KN[k][0], KN[k][1], 20)) { s.x = KN[k][0]; s.z = KN[k][1]; s.h = 0; this.knoten = k; this.sprung = null; lang = rest; break; } } }
 		}
-		const tempo = lang > 14 ? 'trab' : 'geh'; if (miau) this.melde(lang > 12 ? 'm1' : 'm0');
+		const tempo = schnell || lang > 14 ? 'trab' : 'geh'; if (miau) this.melde(lang > 12 ? 'm1' : 'm0');
 		this.plan = { haltung: 'sitz', dann: () => {
 			// letztes Stück: bis 1,1 m vor den Spieler, wenn der gerade Weg dorthin frei ist
 			const q = this.spieler().find(e => e.id === p.id) || p, d = Math.hypot(q.x - s.x, q.z - s.z); if (d < 1.3) { s.w = Math.atan2(q.x - s.x, q.z - s.z); this.melde('g'); return; }
 			const zx = q.x - (q.x - s.x) / d * 1.05, zz = q.z - (q.z - s.z) / d * 1.05; let ok = d < 9;
 			for (let t = 0; ok && t <= 1; t += 0.05) if (!this.erlaubt(s.x + (zx - s.x) * t, s.z + (zz - s.z) * t)) ok = false;
-			if (ok) this.frei = { x: zx, z: zz, tempo: 0.7, dann: () => { s.zu = 'schmus'; this.zeitZu = 2.2; this.melde('g'); s.w = Math.atan2(q.x - s.x, q.z - s.z); } }; else { s.w = Math.atan2(q.x - s.x, q.z - s.z); this.melde('m0'); }
+			if (ok) this.frei = { x: zx, z: zz, tempo: schnell ? 1.8 : 0.7, dann: () => { s.zu = 'schmus'; this.zeitZu = 2.2; this.melde('g'); s.w = Math.atan2(q.x - s.x, q.z - s.z); } }; else { s.w = Math.atan2(q.x - s.x, q.z - s.z); this.melde('m0'); }
 		} };
 		this.geheZu(zielK, tempo);
 	}
@@ -297,14 +305,14 @@ export class Kater {
 	pruefeGlueck() { const s = this.s; if (s.b.every(v => v >= 80) && !this.gefeiert) { this.gefeiert = true; s.runden++; this.melde('G'); } if (s.b.some(v => v < 60)) this.gefeiert = false; }
 	// Handgriff eines Spielers auswerten: art f/s/k/p, guete 0 = daneben, 1 = gut, 2 = genau richtig
 	griff(art, guete, p) {
-		const s = this.s; if (this.sprung || Math.hypot(p.x - s.x, p.z - s.z) > 4.5) return; s.w = Math.atan2(p.x - s.x, p.z - s.z); this.weg = []; this.frei = null; this.plan = null;
+		const s = this.s;
+		if (art === 'r') { this.ruf = { id: p.id, t: 25, neu: 0 }; this.melde('d'); this.miauIn = 1.3; if (!(this.fressen > 0)) { this.weg = []; this.frei = null; this.plan = null; this.zeitZu = 0; } return; }
+		if (this.sprung || Math.hypot(p.x - s.x, p.z - s.z) > 4.5) return; s.w = Math.atan2(p.x - s.x, p.z - s.z); this.weg = []; this.frei = null; this.plan = null;
 		if (s.h > 0.05 && art !== 's' && art !== 'k') { const k = NACHBAR[this.knoten][0]; this.huepfe(KN[k][0], KN[k][1], 0, 0.45, 0.15); this.knoten = k; this.nachSprung = 'sitz'; return; }
 		if (art === 'f') {
 			if (s.b[0] > 94) { this.melde('satt'); s.zu = 'sitz'; return; }
 			const d = Math.hypot(p.x - s.x, p.z - s.z) || 1; let nx = p.x - (p.x - s.x) / d * 0.75, nz = p.z - (p.z - s.z) / d * 0.75; if (!this.erlaubt(nx, nz)) { nx = s.x + (p.x - s.x) / d * 0.3; nz = s.z + (p.z - s.z) / d * 0.3; }
-			s.napf = [nx, nz]; this.melde('n'); const zx = nx - (nx - s.x) / (Math.hypot(nx - s.x, nz - s.z) || 1) * 0.3, zz = nz - (nz - s.z) / (Math.hypot(nx - s.x, nz - s.z) || 1) * 0.3;
-			let ok = true; for (let t = 0; t <= 1; t += 0.1) if (!this.erlaubt(s.x + (zx - s.x) * t, s.z + (zz - s.z) * t)) ok = false;
-			const iss = () => { s.w = Math.atan2(nx - s.x, nz - s.z); this.fressen = 4.2; }; if (ok && Math.hypot(zx - s.x, zz - s.z) > 0.15) this.frei = { x: zx, z: zz, tempo: 0.9, dann: iss }; else iss();
+			s.napf = [nx, nz]; this.melde('n'); this.zumNapf();
 		} else if (art === 's') { s.b[1] = Math.min(100, s.b[1] + [3, 10, 18][guete]); if (guete === 2 && s.h < 0.05) { s.zu = 'roll'; this.zeitZu = 3.2; } else { s.zu = guete ? 'schmus' : 'sitz'; this.zeitZu = 1.6; } this.melde(guete ? 'S' + guete : 'm2'); }
 		else if (art === 'k') { s.b[2] = Math.min(100, s.b[2] + [2, 9, 17][guete]); s.zu = guete ? 'buckel' : 'sitz'; this.zeitZu = 1.8; this.melde(guete ? 'K' + guete : 'm2'); }
 		else if (art === 'p') { s.b[3] = Math.min(100, s.b[3] + [3, 9, 18][guete]); s.b[0] = Math.max(0, s.b[0] - 1); const d = Math.hypot(p.x - s.x, p.z - s.z) || 1, weit = Math.min(0.5, Math.max(0, d - 0.9)), zx = s.x + (p.x - s.x) / d * weit, zz = s.z + (p.z - s.z) / d * weit; if (this.erlaubt(zx, zz)) { this.huepfe(zx, zz, 0, 0.42, guete ? 0.28 : 0.12); this.nachSprung = 'sitz'; } this.melde('P' + guete); }
@@ -316,7 +324,7 @@ export class Kater {
 		const a = this.api, s = this.s;
 		if (a.allein()) st.kt = [Math.round(s.x * 100), Math.round(s.z * 100), Math.round(s.w * 100), ZUSTAND.indexOf(s.zu), Math.round(s.h * 100), s.b.map(v => Math.round(v)), s.napf ? s.napf.map(v => Math.round(v * 100)) : 0, s.ev[0], s.ev[1], s.runden];
 		if (this.imModus) st.km = 1;
-		if (this.meinGriff && this.imModus) st.ka = this.meinGriff;
+		if (this.meinGriff && (this.imModus || this.rufBis > performance.now())) st.ka = this.meinGriff;
 	}
 	// Stand des Gastgebers übernehmen (bei Mitspielern)
 	lies() {
@@ -325,8 +333,23 @@ export class Kater {
 	}
 
 	// ---------- Minispiel (Steuerung über die Talwiese: E / Y / Handy-Knopf) ----------
+	// Zum Napf laufen und mit dem Kopf über dem Napf fressen (15.12.: fraß vorher manchmal daneben). Ist der Weg nicht frei, steht der Napf direkt vor ihm.
+	zumNapf() {
+		const s = this.s, KOPF = 0.27; let [nx, nz] = s.napf, d = Math.hypot(nx - s.x, nz - s.z);
+		let zx = d > 1e-3 ? nx - (nx - s.x) / d * KOPF : s.x, zz = d > 1e-3 ? nz - (nz - s.z) / d * KOPF : s.z, ok = this.erlaubt(zx, zz);
+		for (let t = 0; ok && t <= 1; t += 0.1) if (!this.erlaubt(s.x + (zx - s.x) * t, s.z + (zz - s.z) * t)) ok = false;
+		if (!ok || d < KOPF + 0.05) { nx = s.x + Math.sin(s.w) * KOPF; nz = s.z + Math.cos(s.w) * KOPF; s.napf = [nx, nz]; zx = s.x; zz = s.z; }
+		const iss = () => { s.w = Math.atan2(nx - s.x, nz - s.z); this.fressen = 4.2; s.zu = 'friss'; };
+		if (Math.hypot(zx - s.x, zz - s.z) > 0.08) this.frei = { x: zx, z: zz, tempo: 0.9, dann: iss }; else iss();
+	}
+	// „Fiete rufen“: Futterdose schütteln (geht auf dem ganzen Hof; der Gastgeber wertet den Ruf aus)
+	rufe() {
+		const jetzt = performance.now(); if (this.rufSperre > jetzt) return; this.rufSperre = jetzt + 3000; this.rufBis = jetzt + 4000;
+		this.aktNr++; this.meinGriff = ['r', this.aktNr, 0]; this.api.kurzTipp('Du schüttelst die Futterdose: „Fieeete!“ – er kommt angelaufen.', 2400);
+	}
 	angebot(p) {
-		if (!this.modell || this.imModus) return null; const k = this.welt(this.sicht.x, this.sicht.z, this.sicht.h), d = Math.hypot(p.x - k.x, p.z - k.z); if (d > 2.4 || Math.abs(p.y - k.y) > 2.2) return null;
+		if (!this.modell || this.imModus) return null; const k = this.welt(this.sicht.x, this.sicht.z, this.sicht.h), d = Math.hypot(p.x - k.x, p.z - k.z);
+		if (d > 2.4 || Math.abs(p.y - k.y) > 2.2) { if (d > 80 || !this.spieler().some(e => e.ich)) return null; return { abstand: 8, text: 'Fiete rufen (Futterdose schütteln)', tue: () => this.rufe() }; } // weiter weg auf dem Hof: rufen
 		return { abstand: Math.max(0.1, d - 0.4), text: 'Kater: füttern, streicheln, kämmen, spielen', tue: () => this.starte() };
 	}
 	starte() { this.imModus = true; this.akt = 0; this.zeiger = 0.1; this.T.setzeModus({ art: 'kater', von: this }); this.api.kurzTipp('Der Kater schaut dich an.', 1800); if (!this.meinGriff) this.meinGriff = ['', 0, 0]; }
@@ -402,7 +425,7 @@ export class Kater {
 	spielerNah(ort) { const p = this.api.ich.pos; return Math.hypot(p.x - ort.x, p.z - ort.z) < 9; }
 	zeige(art, nah, ort) {
 		const T = this.ton;
-		if (art === 'm0') T.miau(nah, 0); else if (art === 'm1') T.miau(nah, 1); else if (art === 'm2') T.miau(nah, 2); else if (art === 'g') T.gurr(nah); else if (art === 'n') T.napf(nah); else if (art === 's') T.gurr(nah * 0.7);
+		if (art === 'm0') T.miau(nah, 0); else if (art === 'm1') T.miau(nah, 1); else if (art === 'm2') T.miau(nah, 2); else if (art === 'g') T.gurr(nah); else if (art === 'n') T.napf(nah); else if (art === 'd') T.dose(Math.max(nah, 0.35)); else if (art === 's') T.gurr(nah * 0.7);
 		else if (art === 'satt') { T.miau(nah * 0.6, 0); if (this.imModus) this.api.kurzTipp('Der Kater ist satt.', 1500); }
 		else if (art[0] === 'S') { T.strich(nah); this.streue(ort, art[1] === '2' ? 3 : 1, false); } else if (art[0] === 'K') { T.strich(nah * 1.4); this.streue(ort, art[1] === '2' ? 4 : 2, true); }
 		else if (art[0] === 'P') { T.hui(nah); if (art[1] !== '0') T.gurr(nah * 0.8); } else if (art === 'G') { T.glueck(nah); this.streue(ort, 8, false); if (Math.hypot(this.api.ich.pos.x - ort.x, this.api.ich.pos.z - ort.z) < 12) this.api.kurzTipp('Der Kater ist rundum glücklich!', 3200); }

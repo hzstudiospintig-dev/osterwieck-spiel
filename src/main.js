@@ -25,6 +25,7 @@ import { pflegeTon } from './ton.js'; // Ton
 import { starteEinstellungen, ladeWerte } from './einstellungen.js'; // Einstellungen: Qualität, Sichtweite, Schatten, Bewuchs, Bildrate, Hilfe, Ton, Kamera
 import { Waffen } from './waffen.js'; // Waffenrad (Q halten) und Paintball überall (12.12.2026)
 import { Wild } from './wild.js'; // Rehe und Füchse, selten und scheu (12.12.2026)
+import { Fallschirm } from './fallschirm.js'; // Fallschirmsprung aus Hubschrauber/Flugzeug (15.12.2026)
 import { starteFallstein } from './fallstein/fallstein.js'; // Fallstein: Dreieckshütte am Kleinen Fallstein mit geheimer Insel „Wolke 7“ (hängt sich an die Talwiese)
 import { starteHoefe } from './hoefe/hoefe.js'; // Höfe (14.12.2026): Hof Rimbeck und Hof Badersleben neu, Weihnachtsbaumplantage, Kater mit Minispiel (hängt sich an die Talwiese)
 import { starteMaulwurf } from './maulwurf/maulwurf.js'; // Maulwurfsalarm (14.12.2026): Verräter-Spiel im Mehrspieler, eigene Halle tief unter der Talwiese (hängt sich an die Talwiese)
@@ -145,6 +146,7 @@ let wackel = 0;                     // Kamerawackeln nach einem Zusammenstoß (M
 // bank = Sitzen auf einer Bank (null = nicht), siehe „Hinsetzen“
 const ich = { id: 'gastgeber', name: 'Spieler', look: null, figur: null, pos: new V3(), blick: 0, tempo: 0, vy: 0, imAuto: -1, sitz: -1, start: new V3(), amBoden: true, bank: null };
 let hoefe = null; // Höfe (src/hoefe/): Hof Rimbeck, Hof Badersleben, Kater
+let fallschirm = null; // Fallschirmsprung (src/fallschirm.js)
 let fallstein = null; // Fallstein (src/fallstein/): Dreieckshütte, geheime Insel
 let maulwurf = null; // Maulwurfsalarm (src/maulwurf/): Verräter-Spiel in Stollen 7
 let talwiese = null, waffen = null, wild = null;                // Talwiese am Teich (src/talwiese/): übernimmt Boot, Hängematte, Waffen, Hoverbike, Fahrten
@@ -611,6 +613,7 @@ async function starteWelt() {
 				hangar: { arten: [HELI_ART, HELI2_ART], stelle: (art, ort) => allein() && autos.filter(a => a.gespawnt).length < SPAWN.gesamt ? spawne(art, 'hangar', ort) : null } }); // Hangar unter der Talwiese: der Gastgeber stellt dort Hubschrauber bereit (talwiese/luke.js)
 			if (talwiese && sitzplaetze) { const weltSitze = sitzplaetze; sitzplaetze = (x, z, r) => { const a = weltSitze(x, z, r), b = talwiese.sitze(x, z, r); return b.length ? [...a, ...b].sort((p, q) => p.abstand - q.abstand) : a; }; }
 		} catch (e) { console.warn('Talwiese nicht geladen:', e); talwiese = null; }
+		try { fallschirm = new Fallschirm({ scene, ich, kam, grund, steuer, kurzTipp, andere, talwiese, landen: v => { if (v > 9) { stolper = { t: STOLPER_ZEIT, vx: Math.sin(ich.blick) * Math.min(8, v * 0.3), vz: Math.cos(ich.blick) * Math.min(8, v * 0.3) }; rumms(Math.min(1, v / 30)); } } }); talwiese?.teile.push(fallschirm); } catch (e) { console.warn('Fallschirm nicht geladen:', e); fallschirm = null; }
 		try { fallstein = starteFallstein(talwiese); wetter?.meldeDrinnen(() => fallstein?.drinnen?.()); } catch (e) { console.warn('Fallstein nicht geladen:', e); fallstein = null; } // Fallstein: nutzt Steuerung und Anzeige der Talwiese; unter Hütten- und Segeldach kein Regen
 		try { hoefe = starteHoefe(talwiese); } catch (e) { console.warn('Höfe nicht geladen:', e); hoefe = null; } // Höfe: Rimbeck, Badersleben, Kater (nutzt Steuerung, Hinweise und Netzfeld der Talwiese)
 		try { maulwurf = starteMaulwurf(talwiese); wetter?.meldeDrinnen(() => maulwurf?.drinnen?.()); } catch (e) { console.warn('Maulwurfsalarm nicht geladen:', e); maulwurf = null; } // Maulwurfsalarm: nutzt Steuerung, Überblendung und Netzfeld der Talwiese
@@ -729,6 +732,7 @@ function setzeMichAb() {
 function setzeAuf(p) {
 	if (talwiese?.lenkt()) talwiese.beende(true); // Talwiese: aus Boot/Hängematte usw. heraus
 	klettert = null; stolper = null; // kein Weiterklettern nach dem Versetzen
+	fallschirm?.abbrechen(); // Fallschirmsprung endet beim Versetzen
 	ich.bank = null; // wer saß, steht sofort
 	const g = grund.boden(p.x, p.z, 0, 3000);
 	ich.pos.set(p.x, g ? g.y : p.y, p.z); ich.vy = 0;
@@ -805,6 +809,7 @@ function bremseAnFiguren(a, jetzt) {
 
 // Springen (Leertaste, am Controller A tippen oder X): rund 0,7 m hoch, nur vom Boden aus.
 function springe() {
+	if (fallschirm?.aktiv) { fallschirm.oeffne(); return; } // im Freifall: Schirm öffnen
 	if (talwiese?.springe()) return; // Talwiese: Hoverbike hüpft, sonst nichts
 	if (ich.bank) { if (zustand === 'spiel') steheAuf(); return; }
 	if (zustand === 'spiel' && ich.imAuto < 0 && ich.amBoden && !klettert && !stolper && starteKlettern()) return; // Klettern
@@ -971,10 +976,21 @@ function einAus() {
 		else { netz.sende({ t: 'ein', i: a.id }); einstiegWunsch = a.id; einstiegZeit = performance.now(); } // der Gastgeber vergibt den Platz
 	} else {
 		const a = fz(ich.imAuto); if (!a) return;
-		if (a.istHeli && !a.amBoden) { kurzTipp('Erst landen, dann aussteigen.'); return; }
+		if (a.istHeli && !a.amBoden) { if (fallschirm?.kannSpringen(a)) { springeAb(a); return; } kurzTipp('Erst landen, dann aussteigen (ab 30 m über Grund: E = Fallschirmsprung).'); return; }
 		if ((a.fahrt ?? Math.abs(a.tempo)) > 3) { kurzTipp('Erst anhalten, dann aussteigen.'); return; }
 		steigeAus();
 	}
+}
+
+// Fallschirmsprung: aus dem fliegenden Hubschrauber/Flugzeug hinaus (ohne Pilot sinkt der Hubschrauber von selbst zu Boden)
+function springeAb(a) {
+	const sitz = ich.sitz;
+	ich.imAuto = -1; ich.sitz = -1;
+	if (sitz === 0) a.hupt = false;
+	if (a.plaetze[sitz] === ich.id) a.plaetze[sitz] = null;
+	if (!allein()) netz.sende(sitz === 0 ? { t: 'aus', i: a.id, au: a.lage() } : { t: 'aus', i: a.id });
+	el('tacho').hidden = true;
+	fallschirm.starte(a);
 }
 
 // Taste F / Knopf „Fahrer“: als Mitfahrer auf den freien Fahrersitz rutschen.
@@ -1759,7 +1775,8 @@ function bild(jetzt) {
 			}
 			ich.pos.copy(a.pos); ich.tempo = 0;
 			if (stolper) { stolper = null; ich.figur.gruppe.rotation.x = 0; }
-		} else if (talwiese?.lenkt()) talwiese.steuere(dt, jetzt); // Talwiese: Boot, Hängematte, Waffe, Hoverbike, Aufzug
+		} else if (fallschirm?.aktiv) fallschirm.steuere(dt); // Fallschirmsprung: Freifall / Schirm statt Laufen
+		else if (talwiese?.lenkt()) talwiese.steuere(dt, jetzt); // Talwiese: Boot, Hängematte, Waffe, Hoverbike, Aufzug
 		else if (ich.bank) sitze(dt);
 		else { pruefeAnfahren(jetzt); laufe(dt); }
 		halteImFeld();
@@ -1808,6 +1825,6 @@ function bild(jetzt) {
 requestAnimationFrame(bild);
 
 // Zum Prüfen in der Browser-Konsole: window.spiel
-window.spiel = { karte, schnell, pad, touch, renderer, Moto, ramm, tuning, oeffneTuning, aufTuning, get garage() { return garage; }, get stolper() { return stolper; }, ich, autos, fz, SPAWN, auswahl, holeFahrzeug, andere, netz, kam, tasten, touch, pad, steuer, get spuren() { return spuren; }, camera, scene, platzWechsel, setzeFahrzeugLicht, get platz() { return platz; }, get stufe() { return STUFEN[stufe].name; }, get welt() { return welt; }, get tageszeit() { return tageszeit; }, get zustand() { return zustand; }, get sitzplaetze() { return sitzplaetze; }, SITZ,get fps() { return fps; }, get talwiese() { return talwiese; }, get fallstein() { return fallstein; }, get hoefe() { return hoefe; }, get wild() { return wild; }, get waffen() { return waffen; }, get rechenMs() { return rechenMs; }, get wetter() { return wetter; },einAus, geheNach, grund };
+window.spiel = { karte, schnell, pad, touch, renderer, Moto, ramm, tuning, oeffneTuning, aufTuning, get garage() { return garage; }, get stolper() { return stolper; }, ich, autos, fz, SPAWN, auswahl, holeFahrzeug, andere, netz, kam, tasten, touch, pad, steuer, get spuren() { return spuren; }, camera, scene, platzWechsel, setzeFahrzeugLicht, get platz() { return platz; }, get stufe() { return STUFEN[stufe].name; }, get welt() { return welt; }, get tageszeit() { return tageszeit; }, get zustand() { return zustand; }, get sitzplaetze() { return sitzplaetze; }, SITZ,get fps() { return fps; }, get talwiese() { return talwiese; }, get fallstein() { return fallstein; }, get fallschirm() { return fallschirm; }, get hoefe() { return hoefe; }, get wild() { return wild; }, get waffen() { return waffen; }, get rechenMs() { return rechenMs; }, get wetter() { return wetter; },einAus, geheNach, grund };
 
 Object.defineProperty(window.spiel, "rennen", { get: () => rennen }); // Rennen: zum Prüfen in der Konsole

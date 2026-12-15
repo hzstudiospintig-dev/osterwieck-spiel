@@ -16,6 +16,7 @@ import { baueInsel, inselBoden, begehbar, ORTE } from './insel.js';
 import { Freunde } from './freunde.js';
 import { Spiele } from './spiele.js';
 import { Klang } from './ton.js';
+import { baueDichtwald } from '../dichtwald.js';
 
 const V3 = THREE.Vector3;
 // Lage aus OpenStreetMap (Gebäude ~o1161747427, amenity=shelter): Mitte des Grundrisses, offene Seite entlang der kurzen Kante Richtung Rimbeck
@@ -125,6 +126,9 @@ class Fallstein {
 		const frei = (x, z) => { const [lx, lz] = this.huetteLokal(x, z); if (Math.abs(lx) < 3.3 && lz > -3.3 && lz < 7) return false; for (const [dx, dz] of [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]]) { const b = w.boden.call(w, x + dx, z + dz).b; if (b !== BEL.WIESE && b !== BEL.SCHOTTER && b !== BEL.KEIN) return false; } return true; };
 		const N = baueHuettenNatur({ mitte: HUETTE_ORT, hoehe, frei, stufe: this.stufe() }); g.add(N.gruppe);
 		for (const [x, z] of N.birken) this.sperren.push({ x, z, r: 0.16, obj: { baum: true } });
+		// 15.12.2026 (Auftrag 9): ringsum dichter Wald mit Büschen, Farn und Gras (die Hütte bleibt in ihrer Lichtung)
+		const D = baueDichtwald({ welt: w, mitte: HUETTE_ORT, radius: 44, rMin: 11, stufe: this.stufe(), saat: 1265, frei: (x, z) => Math.hypot(x - HUETTE_ORT.x, z - HUETTE_ORT.z) > 11 && frei(x, z) });
+		if (D) { g.add(D.gruppe); for (const b of D.baeume) this.sperren.push({ x: b.x, z: b.z, r: b.r, obj: { baum: true } }); this.dicht = D; }
 		this.unten = { gruppe: g, y, gefaelle, eingang: (() => { const [ox, oz] = dreheY(DREH, 0, HUETTE.tief / 2 + 1.6); return new V3(HUETTE_ORT.x + ox, y, HUETTE_ORT.z + oz); })() };
 		this.C.y = y + HOCH;
 	}

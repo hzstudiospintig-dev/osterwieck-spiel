@@ -448,6 +448,16 @@ function berechne(M, grob = false) {
 			zielS.platt(a, b, sp1, sp0, [1, 0.3, 0], true); zielS.platt(sp0, sp1, sp(sp1), sp(sp0), [0, 1, 0]);
 			zielS.platt(a, sp0, sp(sp0), sp(a), [0, 0.5, 1]); zielS.platt(b, sp1, sp(sp1), sp(b), [0, 0.2, -1]);
 		},
+		// Stoffverdeck (Cabrio, 15.12.2026): matter anthrazitfarbener Stoff über dem Dach von s0 bis s1, zwischen den Spriegeln leicht
+		// durchhängend (Falten quer), dunkler Keder an der Dachkante, Quernähte über den Spriegeln
+		verdeck(s0, s1, farbe = 0x4b4c50) {
+			const stoff = sam.trim.farbe(farbe), naht = sam.trim.farbe(0x141516), n = Math.max(8, Math.round((s1 - s0) / 0.05)), BUEGEL = (s1 - s0) / 4, P = [];
+			const hebe = s => { const q = ((s - s0) % BUEGEL) / BUEGEL; return 0.016 - 0.012 * Math.sin(Math.PI * q); };
+			const quer = s => ring(s).slice(8).map(([x, y], j) => [x + (j === 0 ? 0.004 : 0), y + hebe(s) * (j === 0 ? 0.5 : 1), Z(s)]);
+			for (let i = 0; i <= n; i++) P.push(quer(s0 + (s1 - s0) * i / n));
+			for (let i = 0; i < n; i++) for (let j = 0; j < 4; j++) (j === 0 ? naht : stoff).platt(P[i][j], P[i + 1][j], P[i + 1][j + 1], P[i][j + 1], [0, 1, 0], true);
+			for (let b = 1; b < 4; b++) { const s = s0 + b * BUEGEL, a = quer(s), c = quer(s + 0.014); for (let j = 1; j < 4; j++) { const up = p => [p[0], p[1] + 0.003, p[2]]; naht.platt(up(a[j]), up(c[j]), up(c[j + 1]), up(a[j + 1]), [0, 1, 0], true); } }
+		},
 		// Dachkantenspoiler: verlängert das Dach ab s0 um laenge nach hinten
 		spoiler(s0, laenge, senkung = 0.02, farbeUnten = FARBE.glanz) {
 			const r = ring(s0), z0 = Z(s0), z1 = Z(s0 + laenge);

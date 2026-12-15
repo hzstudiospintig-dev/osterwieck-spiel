@@ -96,6 +96,7 @@ const CABRIO = {
 		for (const x of [-.07, .07]) { k.kreis('chrom', F.chrom, { x, y: .3, r: .042 }, { hinten: true, versatz: .014 }); k.kreis('trim', 0x050505, { x, y: .3, r: .03 }, { hinten: true, versatz: .017 }); }
 		plakette(k, .82, true, .04);
 		k.strich('trim', 0x4a4d52, [[-.5, .68], [0, .675], [.5, .68]], .008, { typ: 'x', hinten: true, mitte: true });
+		k.verdeck(1.57, 3.03); // Stoffdach (Ole 15.12.: als Stoffdach erkennbar)
 		// Seite: eine Tür je Seite, Griff, Verdeck-Naht
 		fuge(k, [[1.18, .93], [1.17, .6], [1.19, .2]]); fuge(k, [[2.34, .955], [2.35, .55], [2.34, .2]]);
 		griff(k, 2.15, .9, 'chrom', F.chrom);
@@ -103,22 +104,22 @@ const CABRIO = {
 	},
 };
 
-// Die drei Wagen: form = Karosserie, Lack, Fantasie-Kennzeichen, Stellplatz in den Metern des Hofs (x, z) und Fahrtrichtung w (Bogenmaß, 0 = nach Süden).
+// Die drei Wagen: form = Karosserie, Lack, Kennzeichen (echte, von Ole bestätigt 15.12.2026), Stellplatz in den Metern des Hofs (x, z) und Fahrtrichtung w (Bogenmaß, 0 = nach Süden).
 // antrieb/fahr/technik wie im FUHRPARK (autos.js): Fahrwerte nach dem echten Vorbild, Datenblatt aus dem Gedächtnis (nicht nachgeschlagen).
 // ort (Stellplatz in Spielmetern) trägt der Hof Badersleben beim Spielstart ein (Badersleben.autoOrt), weil nur er seine Lage kennt.
 export const HOF_ART0 = 20;
 export const HOFAUTOS = [
 	// weißer Kompakter, längs vor dem Nordflügel. Vorbild: Kompaktwagen der 8. Generation in Sportausstattung, 1,5-l-Turbo-Mildhybrid mit Doppelkupplung
-	{ modell: 'hofkompakt', typ: 'kompakt', name: 'Bode 8 Sport weiß', form: () => ({ ...MODELLE.golf8, name: 'hofkompakt', marke: null }), farbe: 0xf0f1f1, metallic: false, kz: 'HZ BL 801', x: 18.06, z: -67.17, w: 1.218,
+	{ modell: 'hofkompakt', typ: 'kompakt', name: 'Bode 8 Sport weiß', form: () => ({ ...MODELLE.golf8, name: 'hofkompakt', marke: null }), farbe: 0xf0f1f1, metallic: false, kz: 'HZ L 211', x: 18.06, z: -67.17, w: 1.218,
 		antrieb: 'front', fahr: { traege: 0.95 }, plaetze: 5,
 		technik: { motor: '1,5 l Turbo Mildhybrid, 110 kW (150 PS), Frontantrieb, 7-Gang DKG', kw: 110, kg: 1380, vmax: 224, null100: 8.5, cwA: 0.61 } },
 	// weißer Van in der Remise, Nase zum Hof. Vorbild: neuester Kompakt-Van in Sportausstattung: schwerer, hoher Aufbau, träger, weniger Seitenhalt
-	{ modell: 'hofvan', typ: 'van', name: 'Holtemme Family Sport weiß', form: () => VAN, farbe: 0xeeefee, metallic: false, kz: 'HZ BL 802', x: 18.9, z: -48.4, w: Math.PI,
+	{ modell: 'hofvan', typ: 'van', name: 'Holtemme Family Sport weiß', form: () => VAN, farbe: 0xeeefee, metallic: false, kz: 'HZ LE 71', x: 18.9, z: -48.4, w: Math.PI,
 		antrieb: 'front', fahr: { traege: 1.28, griffV: 0.96, griffH: 1.06, daempf: 1.3 }, plaetze: 5,
 		technik: { motor: '1,5 l Turbo, 110 kW (150 PS), Frontantrieb, 7-Gang DKG', kw: 110, kg: 1535, vmax: 209, null100: 8.9, cwA: 0.74 } },
 	// schwarzes Cabrio unter dem Vordach der Scheune. Vorbild: kleines britisches Sport-Cabrio in der schärfsten Version: Frontantrieb mit viel Biss
 	// (mehr Halt und Zugkraft vorn, schiebt unter Gas weniger über die Vorderräder, dreht leicht ein), kurz und leicht, vier Plätze
-	{ modell: 'hofcabrio', typ: 'cabrio', name: 'Ilse S Cabrio schwarz', form: () => CABRIO, farbe: 0x0c0d0f, metallic: true, kz: 'HZ BL 803', x: 23.06, z: -56.68, w: 2.796,
+	{ modell: 'hofcabrio', typ: 'cabrio', name: 'Ilse S Cabrio schwarz', form: () => CABRIO, farbe: 0x0c0d0f, metallic: true, kz: 'WR E 211', x: 23.06, z: -56.68, w: 2.796,
 		antrieb: 'front', fahr: { zug: 7.6, griffV: 1.13, griffH: 1.13, rutschV: 0.2, traege: 0.86, daempf: 1.1, driftlust: 0.6, lenkRate: 10 }, plaetze: 4,
 		technik: { motor: '2,0 l Turbo, 170 kW (231 PS), Frontantrieb, 8-Gang Sportautomatik', kw: 170, kg: 1395, vmax: 241, null100: 6.5, cwA: 0.72 } },
 ];

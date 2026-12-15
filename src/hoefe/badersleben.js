@@ -160,7 +160,7 @@ export class Badersleben extends Hof {
 		B.zyl('bruch', ...hofw.xz(6.6, 0), 0, 1.05, 1.05, 0.17, 14, '#d9d6cc', { oben: '#e2dfd4' });
 		B.kasten('farbe', ...hofw.xz(7.75, 0.1), 2.15, 0.16, 0.16, 0.3, 90, '#1c1c1c'); B.kasten('licht', ...hofw.xz(7.75, 0.12), 2.18, 0.1, 0.1, 0.2, 90, '#fff1cf');
 		B.balken('farbe', hofw.P(4.55, 0.5, 0.12), hofw.P(4.55, STEIN_T, 0.12), 0.09, 0.09, '#8a8e90'); B.balken('farbe', hofw.P(4.55, STEIN_T, 0.12), hofw.P(3.3, STEIN_T + 0.5, 0.35), 0.09, 0.09, '#8a8e90');
-		{ const [fx, fz] = hofw.xz(4.6, 0.75); B.zyl('holz', fx, fz, 0, 0.5, 0.56, 0.5, 12, '#5a4636', { oben: '#2c3a3a', sperre: { zaun: true, top: 0.5, oben: 0.5 } }); for (const y of [0.1, 0.38]) B.zyl('farbe', fx, fz, y, 0.575, 0.575, 0.04, 12, '#3a3a3a', { deckel: 0 }); }
+		{ const [fx, fz] = hofw.xz(4.6, 0.68); B.zyl('holz', fx, fz, 0, 0.42, 0.5, 1.1, 14, '#5a4636', { oben: '#2c3a3a', sperre: { zaun: true, top: 1.1, oben: 1.1 } }); for (const y of [0.12, 0.52, 0.95]) B.zyl('farbe', fx, fz, y, 0.44 + y * 0.065, 0.445 + y * 0.065, 0.05, 14, '#3a3a3a', { deckel: 0 }); } // Regentonne in echter Größe (~500 l, 15.12.)
 		// Durchfahrt innen: Backstein über Natursteinsockel, Balkendecke
 		for (const [z, nz] of [[TOR.z0, 1], [TOR.z1, -1]]) { const w = new Wand(B, X0, z, X1, z, 0, [0, nz]); w.recht('backstein', 0, b, 0.9, 3.4, '#f4e4dc'); w.recht('stein', 0, b, -1.2, 0.9, '#ffffff'); }
 		B.flaeche('holz', [X0, 3.4, TOR.z0], [X1, 3.4, TOR.z0], [X1, 3.4, TOR.z1], [X0, 3.4, TOR.z1], '#6a5644', [0, -1, 0]);
@@ -212,16 +212,32 @@ export class Badersleben extends Hof {
 		nh.recht('fachwerk', 0, nh.l, 2.9, NTR, '#ffffff', 0.02); nh.recht('stein', 0, nh.l, -2.0, 0.55, '#ffffff', 0.02);
 		for (const u of [4.2, 9.4, 14.6]) nh.tuer(u, 1.05, 2.05, { mat: 'holz', farbe: '#5d4a3a', rahmen: '#3a2c22', fasche: { mat: 'backstein', b: 0.16, farbe: '#f0d0c0' }, griff: '#2b2b2b' });
 		for (const u of [6.8, 12.0, 16.8]) nh.fenster(u, 1.35, 0.7, 0.8, { rahmen: '#f1efe8', spr: [1, 1], bogen: 0.12, fasche: { mat: 'backstein', b: 0.12, farbe: '#f0d0c0' } });
-		for (const u of [5.5, 10.7, 15.9]) nh.fenster(u, 3.55, 0.8, 0.95, { rahmen: '#e9e2c0', spr: [1, 1], bank: 0 });
+		// 15.12.2026 (Ole): „nach rechts oben geht eine Holztreppe“ bis zum ersten oberen Fenster, das man vom Hof aus sieht; dort ist eine Holztür statt des Fensters
+		const westVorn = Math.hypot(nh.xz(0)[0] - A[0], nh.xz(0)[1] - A[1]) < Math.hypot(nh.xz(nh.l)[0] - A[0], nh.xz(nh.l)[1] - A[1]), uT = 10.7, sg = westVorn ? -1 : 1;   // Tür statt des mittleren oberen Fensters; Treppe beginnt zum Eckbau hin unten und steigt nach rechts (Osten)
+		for (const u of [5.5, 10.7, 15.9]) if (u !== uT) nh.fenster(u, 3.55, 0.8, 0.95, { rahmen: '#e9e2c0', spr: [1, 1], bank: 0 });
+		nh.tuer(uT, 0.95, 1.95, { y: 2.95, mat: 'holz', farbe: '#6a5240', rahmen: '#3a2c22', griff: '#2b2b2b' });
+		{ const HOL = '#7a5f48', DUNK = '#4f3d2e', OBEN = 2.93, LAUF = 4.6, PL = 1.3, u1 = uT + sg * PL / 2, u0 = u1 + sg * LAUF, n = 15;   // Treppe läuft von u0 (Boden, zum Eckbau hin) bis u1 (Podest)
+			for (let k = 0; k < n; k++) { const t = (k + 0.5) / n, u = u0 + (u1 - u0) * t; B.kasten('holz', ...nh.xz(u, 0.62), OBEN * (k + 1) / n - 0.05, 0.3, 1.0, 0.05, nh.dreh(), HOL); }
+			B.kasten('holz', ...nh.xz(uT, 0.62), OBEN - 0.06, PL + 0.1, 1.0, 0.06, nh.dreh(), HOL);                                    // Podest vor der Tür
+			for (const ab of [0.1, 1.12]) B.balken('holz', nh.P(u0, 0, ab), nh.P(u1, OBEN, ab), 0.06, 0.24, DUNK);                     // Wangen
+			for (const [u, y] of [[u0, 0], [u0 + (u1 - u0) * 0.5, OBEN * 0.5], [u1, OBEN], [uT - sg * PL / 2, OBEN]]) B.balken('holz', nh.P(u, y - (y ? 0.2 : 0), 1.12), nh.P(u, y + 1.0, 1.12), 0.07, 0.07, DUNK); // Pfosten
+			for (const [u, y] of [[u0 + (u1 - u0) * 0.5, 0], [u1, 0], [uT - sg * PL / 2, 0]]) B.balken('holz', nh.P(u, y, 0.62), nh.P(u, OBEN - 0.08, 0.62), 0.09, 0.09, DUNK); // Stützen unter Lauf und Podest
+			B.balken('holz', nh.P(u0, 1.0, 1.12), nh.P(u1, OBEN + 1.0, 1.12), 0.05, 0.07, HOL); B.balken('holz', nh.P(u1, OBEN + 1.0, 1.12), nh.P(uT - sg * PL / 2, OBEN + 1.0, 1.12), 0.05, 0.07, HOL); // Handlauf
+			const [mx, mz] = nh.xz((u0 + uT - sg * PL / 2) / 2, 0.62); B.sperren.kasten(mx, mz, (LAUF + PL) / 2, 0.55, nh.dreh(), { haus: true, oben: 4 }); }
 		B.kasten('licht', ...nh.xz(8.1, 0.12), 2.3, 0.14, 0.14, 0.22, -20.2, '#fff1cf');
-		B.flaeche('schiefer', nh.P(1.5, 2.95, 0.02), nh.P(18.4, 2.95, 0.02), nh.P(18.4, 2.62, 1.25), nh.P(1.5, 2.62, 1.25), '#c9c9c9', [N[0] * 0.3, 1, N[1] * 0.3]); for (const u of [2, 6.1, 10.2, 14.3, 18.2]) B.balken('holz', nh.P(u, 1.9, 0.05), nh.P(u, 2.6, 1.15), 0.08, 0.08, '#4a3a2c');
+		{ const ta = Math.min(uT + sg * 5.25, uT - sg * 0.65) - 0.15, tb = Math.max(uT + sg * 5.25, uT - sg * 0.65) + 0.15; // Schieferdach über den Stalltüren: an der Holztreppe ausgespart
+			for (const [a0, a1] of [[1.5, ta], [tb, 18.4]]) if (a1 - a0 > 0.3) B.flaeche('schiefer', nh.P(a0, 2.95, 0.02), nh.P(a1, 2.95, 0.02), nh.P(a1, 2.62, 1.25), nh.P(a0, 2.62, 1.25), '#c9c9c9', [N[0] * 0.3, 1, N[1] * 0.3]);
+			for (const u of [2, 6.1, 10.2, 14.3, 18.2]) if (u < ta || u > tb) B.balken('holz', nh.P(u, 1.9, 0.05), nh.P(u, 2.6, 1.15), 0.08, 0.08, '#4a3a2c'); }
 		ng.recht('fachwerk', ng.l - 12.5, ng.l, 3.0, NTR, '#ffffff', 0.02);
 		for (const u of [ng.l - 2.2, ng.l - 5.0, ng.l - 7.8, ng.l - 10.6]) ng.form('backstein', [[u - 0.7, 0.5], [u + 0.7, 0.5], ...bogen(u - 0.7, u + 0.7, 1.6, 0.7)], null, '#ffffff', 0.02);
 		for (const u of [3.5, 8.5, 12.5]) ng.fenster(u, 3.4, 0.55, 0.6, { rahmen: '#6a4a3a', spr: [0, 0], fasche: { mat: 'backstein', b: 0.1 }, bank: 0 }); ng.tuer(10.2, 1.3, 1.9, { mat: 'holz', farbe: '#6a5646', rahmen: '#3a2c22' });
 		// Eckbau zwischen Natursteinhaus und Nordflügel (an der Gassenecke)
 		{ const p = [[5.0, -70.3], [8.9, -70.3], nord(0, 7), A, [5.6, -72.35]], ring = p.flat(), cx = p.reduce((q, e) => q + e[0] / p.length, 0), cz = p.reduce((q, e) => q + e[1] / p.length, 0);
-			for (let i = 1; i < p.length; i++) { const a = p[i], bq = p[(i + 1) % p.length]; B.wand('stein', a[0], a[1], bq[0], bq[1], -2.0, 6.3, '#ffffff', [(a[0] + bq[0]) / 2 - cx, (a[1] + bq[1]) / 2 - cz]); }
-			const V = p.map(q => new THREE.Vector2(q[0], q[1])); for (const d of THREE.ShapeUtils.triangulateShape(V, [])) B.s('ziegel').drei(...d.map(k => [V[k].x, 6.3 + (V[k].y + 79) * 0.12, V[k].y]), [0, 0], [1, 0], [1, 1], '#f4dccf', [0, 1, 0]); B.sperren.vieleck(ring, { haus: true, oben: 8 }); }
+			// 15.12.2026 (Ole): kein eigener Steinturm, sondern dasselbe Haus wie links und rechts: unten Naturstein, darüber Fachwerk mit Backstein, Ziegeldach
+			for (let i = 1; i < p.length; i++) { const a = p[i], bq = p[(i + 1) % p.length], nach = [(a[0] + bq[0]) / 2 - cx, (a[1] + bq[1]) / 2 - cz]; B.wand('stein', a[0], a[1], bq[0], bq[1], -2.0, 3.3, '#ffffff', nach); const w = B.wand('fachwerk', a[0], a[1], bq[0], bq[1], 3.3, 6.3, '#ffffff', nach); w.recht('farbe', 0, w.l, -0.08, 0.1, '#2b221b', 0.03); if (i === 1) w.fenster(w.l / 2, 0.45, 0.8, 1.15, { rahmen: '#e6dc9c', spr: [1, 2], rb: 0.1 }); }
+			const V = p.map(q => new THREE.Vector2(q[0], q[1])), F = 3.2; // Walmdach: alle Kanten auf Traufhöhe, Spitze über der Mitte
+			for (let i = 0; i < p.length; i++) { const a = p[i], bq = p[(i + 1) % p.length], nx = (a[0] + bq[0]) / 2 - cx, nz = (a[1] + bq[1]) / 2 - cz, l = Math.hypot(nx, nz) || 1; B.s('ziegel').drei([a[0] + nx / l * 0.3, 6.2, a[1] + nz / l * 0.3], [bq[0] + nx / l * 0.3, 6.2, bq[1] + nz / l * 0.3], [cx, 6.3 + F, cz], [0, 0], [1, 0], [0.5, 1], '#f4dccf', [nx / l, 1.2, nz / l]); }
+			B.sperren.vieleck(ring, { haus: true, oben: 10 }); }
 
 		// Ostflügel: lange Fachwerk-Scheune. Hofseite von Süden nach Norden: Tür, Garagentor, großes Holz-Schiebetor, Fachwerk, HOHER DURCHGANG
 		const [ex, ez] = ost(OL / 2, OB / 2), OTR = 5.3, dH = 4.2, hofU = u => OL - u;   // Hofwand läuft im Wandmaß von Norden nach Süden
@@ -229,7 +245,7 @@ export class Badersleben extends Hof {
 			loecher: { s0: [[[hofU(DU1), -0.4], [hofU(DU0), -0.4], [hofU(DU0), dH], [hofU(DU1), dH]]], s1: [[[DU0, -0.2], [DU1, -0.2], [DU1, dH], [DU0, dH]]] },
 			dach: { farbe: '#ecd2c4', ue: 0.3, ug: 0.25, unter: '#5a4a3c', kante: '#4a3a30' }, sperre: [[-OL / 2, DU0 - OL / 2, -OB / 2, OB / 2], [DU1 - OL / 2, OL / 2, -OB / 2, OB / 2]] });
 		const oh = Oh.W.s0, og = Oh.W.s1;
-		oh.recht('stein', 0, oh.l, -0.9, 0.5, '#ffffff', 0.02);
+		oh.recht('stein', 0, hofU(DU1), -0.9, 0.5, '#ffffff', 0.02); oh.recht('stein', hofU(DU0), oh.l, -0.9, 0.5, '#ffffff', 0.02); // Sockel: am Durchgang unterbrochen (15.12.: lag als flacher Mauerrest quer davor)
 		oh.tor(hofU(12.4), hofU(7.6), 0.05, 3.75, { farbe: '#7a6654', rahmen: '#3f3027', fluegel: 2 }); oh.recht('farbe', hofU(14.9), hofU(7.4), 3.8, 3.9, '#2b2b2b', 0.09);          // Schiebetor mit Laufschiene
 		oh.recht('farbe', hofU(6.35), hofU(3.15), 0, 2.5, '#3f3027', 0.04); oh.recht('farbe', hofU(6.25), hofU(3.25), 0, 2.4, '#8a7868', 0.055); for (let k = 1; k < 6; k++) oh.recht('farbe', hofU(6.25), hofU(3.25), k * 0.4 - 0.012, k * 0.4 + 0.012, '#5d4f44', 0.062);   // Garagentor
 		oh.tuer(hofU(1.7), 1.0, 2.05, { mat: 'holz', farbe: '#4a3a2c', rahmen: '#2b221b', griff: '#2b2b2b' });

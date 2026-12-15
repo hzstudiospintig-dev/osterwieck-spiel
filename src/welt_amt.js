@@ -864,14 +864,20 @@ export class Welt {
 		});
 		// Feldweg: zwei Fahrspuren aus Erde, dazwischen und am Rand Gras (quer über die Wegbreite gemalt)
 		T.feldweg = mal(128, 256, (x, w, h) => {
+			// 15.12. (Ole: immer noch harte grüne Kanten): Streifen breiter (je Seite 0,9 m über den Weg hinaus), Spuren bei 0,34/0,66,
+			// Rand nicht mehr sattgrün, sondern erdig-gedeckt, und die Kante je Zeile ausgefranst über ein Fünftel der Breite ausgeblendet
 			const z = zufall('f');
-			x.fillStyle = '#6f7d45'; x.fillRect(0, 0, w, h);
-			for (const mitte of [0.27, 0.73]) { const g = x.createLinearGradient((mitte - 0.2) * w, 0, (mitte + 0.2) * w, 0); g.addColorStop(0, 'rgba(140,118,88,0)'); g.addColorStop(0.3, 'rgba(146,124,94,1)'); g.addColorStop(0.7, 'rgba(146,124,94,1)'); g.addColorStop(1, 'rgba(140,118,88,0)'); x.fillStyle = g; x.fillRect((mitte - 0.2) * w, 0, 0.4 * w, h); }
-			for (let i = 0; i < 900; i++) { const u = z(), spur = Math.min(Math.abs(u - 0.27), Math.abs(u - 0.73)) < 0.13; x.fillStyle = spur ? `rgba(${90 + z() * 80},${80 + z() * 60},${60 + z() * 40},0.7)` : `rgba(${70 + z() * 50},${105 + z() * 60},${45 + z() * 30},0.8)`; x.fillRect(u * w, z() * h, 1.5, spur ? 1.5 : 3); }
+			x.fillStyle = '#66703f'; x.fillRect(0, 0, w, h);
+			for (const mitte of [0.34, 0.66]) { const g = x.createLinearGradient((mitte - 0.17) * w, 0, (mitte + 0.17) * w, 0); g.addColorStop(0, 'rgba(140,118,88,0)'); g.addColorStop(0.3, 'rgba(146,124,94,1)'); g.addColorStop(0.7, 'rgba(146,124,94,1)'); g.addColorStop(1, 'rgba(140,118,88,0)'); x.fillStyle = g; x.fillRect((mitte - 0.17) * w, 0, 0.34 * w, h); }
+			for (let i = 0; i < 900; i++) { const u = z(), spur = Math.min(Math.abs(u - 0.34), Math.abs(u - 0.66)) < 0.11; x.fillStyle = spur ? `rgba(${90 + z() * 80},${80 + z() * 60},${60 + z() * 40},0.7)` : `rgba(${70 + z() * 50},${100 + z() * 50},${45 + z() * 30},0.8)`; x.fillRect(u * w, z() * h, 1.5, spur ? 1.5 : 3); }
+			for (let i = 0; i < 260; i++) { const u = z() < 0.5 ? z() * 0.2 : 1 - z() * 0.2; x.fillStyle = `rgba(${80 + z() * 40},${70 + z() * 30},${52 + z() * 20},0.55)`; x.beginPath(); x.ellipse(u * w, z() * h, 1 + z() * 3, 1 + z() * 5, z() * 3, 0, 7); x.fill(); } // Erde und Laub am Rand
 			koerne(x, w, h, 20);
-			// 14.12. (Ole: Feldwege wirken aufgeklebt): Ränder quer zur Fahrt weich ausblenden, damit der Weg ins Gelände übergeht
-			const a = x.createLinearGradient(0, 0, w, 0); a.addColorStop(0, 'rgba(0,0,0,0)'); a.addColorStop(0.15, 'rgba(0,0,0,1)'); a.addColorStop(0.85, 'rgba(0,0,0,1)'); a.addColorStop(1, 'rgba(0,0,0,0)');
-			x.globalCompositeOperation = 'destination-in'; x.fillStyle = a; x.fillRect(0, 0, w, h); x.globalCompositeOperation = 'source-over';
+			const bild = x.getImageData(0, 0, w, h), d = bild.data, glatt = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
+			for (let j = 0; j < h; j++) {
+				const fl = 0.06 * Math.sin(j * 0.21 + Math.sin(j * 0.05) * 3), fr = 0.06 * Math.sin(j * 0.17 + 2 + Math.sin(j * 0.043) * 3);
+				for (let i = 0; i < w; i++) { const u = i / (w - 1), a = glatt(u / (0.24 + fl)) * glatt((1 - u) / (0.24 + fr)) * (0.85 + 0.15 * z()); d[(j * w + i) * 4 + 3] *= a; }
+			}
+			x.putImageData(bild, 0, 0);
 		});
 		// Wegsaum (14.12.): Streifen neben Feld- und Schotterwegen, innen deckend, nach außen durchsichtig, mit Flecken aus Erde und Krümeln
 		T.saum = mal(64, 128, (x, w, h) => {
@@ -1611,9 +1617,9 @@ export class Welt {
 			}
 			const pkt = this.linie(w.p, 4); this.lege(pkt, b);
 			if (w.k !== 'steps') this.fgSpur(pkt, b / 2, 0, -b / 2, 0, this.belagCode(w, art), null);
-			if (art === 'feldweg') this.streifen(s, pkt, b / 2 + 0.25, -0.01 + eps, -b / 2 - 0.25, -0.01 + eps, w.k === 'path' ? F(0xcfc3a8) : weiss, 3, w.k === 'path' ? [0.2, 0.34] : [0, 1]);
+			if (art === 'feldweg') { const ue = w.k === 'path' ? 0.25 : 0.9; this.streifen(s, pkt, b / 2 + ue, -0.01 + eps, -b / 2 - ue, -0.01 + eps, w.k === 'path' ? F(0xcfc3a8) : weiss, 3, w.k === 'path' ? [0.27, 0.41] : [0, 1]); } // 15.12.: breiter, weicher Rand
 			if ((art === 'feldweg' || art === 'schotter') && w.k !== 'steps') { // Wegsaum: weicher Übergang ins Gelände (14.12.)
-				const r0 = b / 2 + (art === 'feldweg' ? 0.05 : -0.15), r1 = r0 + (art === 'feldweg' ? 0.9 : 1.1), fs = art === 'feldweg' ? SAUM_ERDE : SAUM_SCHOTTER;
+				const r0 = b / 2 + (art === 'feldweg' ? 0.45 : -0.15), r1 = r0 + (art === 'feldweg' ? 0.9 : 1.1), fs = art === 'feldweg' ? SAUM_ERDE : SAUM_SCHOTTER;
 				this.streifen(G.saum, pkt, r0, -0.015 + eps, r1, -0.02 + eps, fs, 3, [0, 1]);
 				this.streifen(G.saum, pkt, -r0, -0.015 + eps, -r1, -0.02 + eps, fs, 3, [0, 1]);
 			}

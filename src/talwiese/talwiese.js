@@ -19,6 +19,7 @@ import { Wettkampf } from './wettkampf.js'; // Runden, Ranglisten, Sieger für a
 import { Neu } from './spiele_neu.js';      // Lichtjagd, Lava-Parcours, Hoverball, Kartrennen, Paintball-Runde, Anschluss Sektor B
 import { Raumspiele } from './spiele_raum.js'; // Kino-Quiz, Tresor knacken
 import { Bewohner } from './bewohner.js';   // Wissenschaftler und Roboter im Labor
+import { Dicht } from './dicht.js';         // 15.12.2026: dichter Wald, Luke nur von oben zu sehen
 
 export const dreheY = (r, x, z) => [x * Math.cos(r) + z * Math.sin(r), -x * Math.sin(r) + z * Math.cos(r)]; // lokal → Welt (wie rotation.y)
 export const zurueckY = (r, x, z) => [x * Math.cos(r) - z * Math.sin(r), x * Math.sin(r) + z * Math.cos(r)]; // Welt → lokal
@@ -70,7 +71,8 @@ class Talwiese {
 		await this.unterwelt.baue();
 		this.spiele = new Spiele(T);
 		this.luke = new Luke(T);
-		this.teile = [this.natur, this.sitzecke, ...this.boote, this.wald, this.unterwelt, this.spiele, this.luke];
+		this.dicht = new Dicht(T, this.api.welt.boden.bind(this.api.welt)); // vor welteinbau: die echte Bodenart der Welt
+		this.teile = [this.natur, this.sitzecke, ...this.boote, this.wald, this.unterwelt, this.spiele, this.luke, this.dicht];
 		// 14.12.2026: Wettkämpfe, neue Spiele, Bewohner – ein Fehler dort darf die Talwiese nicht aufhalten
 		try { this.wettkampf = new Wettkampf(T); this.neu = new Neu(T); this.raumspiele = new Raumspiele(T); this.bewohner = new Bewohner(T); this.teile.push(this.wettkampf, this.neu, this.raumspiele, this.bewohner); }
 		catch (e) { console.warn('Talwiese-Ausbau nicht geladen:', e); }
