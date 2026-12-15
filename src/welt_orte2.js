@@ -28,4 +28,14 @@ export class SonderbautenOrte extends Sonderbauten {
 		}
 		this.baueStoffe();
 	}
+
+	// Die Sonderbauten der Altstadt haben die Kachel schon bereinigt und d.sonderDazu gesetzt; damit auch die Freiflächen der Orte
+	// (b.frei: z. B. Durchfahrt Sudentor, Gefallenendenkmal) Luftbild-Autos, Bäume und Büsche herausnehmen, läuft das Sieben hier noch einmal.
+	bereinige(t, d) {
+		if (!this.daten) return;
+		const schon = d.sonderDazu;
+		d.sonderDazu = false;
+		super.bereinige(t, d);
+		d.sonderDazu = schon || d.sonderDazu;
+	}
 }
