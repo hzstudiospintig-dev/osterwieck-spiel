@@ -47,7 +47,7 @@ export class Ortsschilder {
 		});
 		const f = felder - 1, x0 = (f % SPALTEN) * W, y0 = Math.floor(f / SPALTEN) * H; g.fillStyle = '#6d7278'; g.fillRect(x0, y0, W, H);
 		const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = klein ? 2 : 8; tex.userData.geteilt = true;
-		this.mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0.05 }); this.mat.userData.geteilt = true;
+		this.mat = new THREE.MeshStandardMaterial({ map: tex, color: 0xcfcfcf, roughness: 0.8, metalness: 0 }); // etwas gedämpft: nachts im Scheinwerfer sonst überstrahlt this.mat.userData.geteilt = true;
 		this.zeilen = zeilen; this.felder = felder;
 		return this.mat;
 	}

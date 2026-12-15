@@ -116,7 +116,7 @@ export class Autobahn {
 		// Ausfahrts- und Einfahrtszonen an der Hauptfahrbahn: dort keine Außenleitplanke, Randlinie gestrichelt
 		for (const r of this.bahnen) {
 			if (r.art !== 'l') continue;
-			for (const [pt, vor, nach] of [[0, 14, 10], [r.n - 1, 10, 14]]) {
+			for (const [pt, vor, nach] of [[0, 14, 22], [r.n - 1, 22, 14]]) {
 				const x = r.x[pt], z = r.z[pt];
 				for (const h of this.bahnen) {
 					if (h.art !== 'a') continue;
