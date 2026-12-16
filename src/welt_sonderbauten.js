@@ -464,7 +464,7 @@ export class Sonderbauten {
 				// Stellplatzlinien: n Plätze nebeneinander längs der Drehrichtung, Tiefe quer dazu (doppelt = beidseitig einer Mittellinie)
 				const a = (teil.dreh || 0) * GRAD, lx = Math.cos(a), lz = -Math.sin(a), qx = Math.sin(a), qz = Math.cos(a), br = teil.breite || 2.6, tief = teil.tiefe || 5, st = 0.07;
 				const strich = (x0, z0, x1, z1) => {
-					const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz) || 1, nx = dz / l * st, nz = -dx / l * st, h = (x, z) => Math.max(w.hoehe(x, z), w.boden ? w.boden(x, z).y : -Infinity) + 0.1; // auf Fahrbahn: deren Höhe (16.12.)
+					const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz) || 1, nx = dz / l * st, nz = -dx / l * st, h = (x, z) => (w.boden ? w.boden(x, z).y : w.hoehe(x, z) - 0.08) + 0.025; // 16.12.: auf der sichtbaren Oberfläche (Fahrbahn bzw. Gelände 8 cm unter den Höhenwerten); vorher 18 cm darüber → schwebende Balken (Lubos)
 					flach.viereck([x0 - nx, h(x0, z0), z0 - nz], [x0 + nx, h(x0, z0), z0 + nz], [x1 + nx, h(x1, z1), z1 + nz], [x1 - nx, h(x1, z1), z1 - nz], f, { nach: [0, 1, 0] });
 				};
 				const v0 = teil.doppelt ? -tief : 0;

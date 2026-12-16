@@ -65,6 +65,12 @@ const G = {
 	tafel: new THREE.BoxGeometry(0.62, 0.9, 0.04), bein: new THREE.BoxGeometry(0.04, 0.9, 0.04), lampe: new THREE.BoxGeometry(0.09, 0.09, 0.09),
 };
 
+// Belebung nicht in Sonderbauten stellen (Carports, Läden, Höfe haben Teile ohne Kollision; 16.12.: Mülltonne steckte in der Carport-Leiste Schulzentor)
+function nahSonderbau(welt, x, z) {
+	const K = welt.K || 250, key = Math.floor(x / K) + ',' + Math.floor(z / K);
+	for (const S of [welt.sonder, welt.sonder2]) for (const b of S?.jeKachel?.get(key) || []) if (Math.hypot(x - b.x, z - b.z) < (b.r || 14)) return true;
+	return false;
+}
 export class Leben {
 	constructor({ scene, camera, renderer, welt, ich, stufe, wetter, tageszeit }) {
 		this.scene = scene; this.camera = camera; this.renderer = renderer; this.welt = welt; this.ich = ich; this.stufe = stufe; this.wetter = wetter; this.tz = tageszeit;
@@ -275,7 +281,7 @@ export class Leben {
 				if (aus1 && !aus2) s = 1; else if (aus2 && !aus1) s = -1; else continue;
 				const abst = this.strasseNah(t, mx + nx * s * 0.6, mz + nz * s * 0.6); if (abst < 0.8 || abst > 8) continue; // nur zur Straße hin, nicht auf der Fahrbahn
 				const yaw = Math.atan2(nx * s, nz * s), gy = welt.hoehe(mx, mz), z0 = rz(wi, 3);
-				const frei = (u, aus) => { const qx = ox + rx * u + nx * s * aus, qz = oz + rr * u + nz * s * aus; return welt.blockiert(qx, qz, 0.25) ? null : [qx, qz]; };
+				const frei = (u, aus) => { const qx = ox + rx * u + nx * s * aus, qz = oz + rr * u + nz * s * aus; return welt.blockiert(qx, qz, 0.25) || nahSonderbau(welt, qx, qz) ? null : [qx, qz]; };
 				if (z0 < 0.22) { // Mülltonne(n) an der Hausecke
 					const u = rz(wi, 1) < 0.5 ? 0.6 : breite - 0.6, q = frei(u, 0.55);
 					if (q) { const y = welt.hoehe(q[0], q[1]); const farbe = [0x34523c, 0x3a3a3e, 0xb8a020, 0x2f4f7a][(rz(wi, 2) * 4) | 0]; S.dazu(G.tonne, q[0], y + 0.5, q[1], yaw, farbe); S.dazu(G.deckel, q[0], y + 1.03, q[1], yaw, 0x25252a); n++;
