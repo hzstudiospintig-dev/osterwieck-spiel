@@ -68,7 +68,10 @@ const alsHoch = n => n === 'ultra' ? 'hoch' : n; // Tageszeit, Himmel und Klarla
 const wunschStufe = STUFEN.findIndex(s => s.name === PARAM.get('q')); // ?q=niedrig legt die Stufe fest
 // Einstellungen: gespeicherte Qualität (Menü) gilt, solange die Adresse kein ?q= setzt; „auto“ = Startstufe und Herunterregeln wie bisher
 const gespeichertQ = STUFEN.findIndex(s => s.name === ladeWerte().qualitaet);
-let stufe = wunschStufe >= 0 ? wunschStufe : gespeichertQ >= 0 ? gespeichertQ : (HANDY ? 2 : 3);
+// 16.12.2026: iPhone/iPad (Chrome iOS stürzt bei Spielstart ab, Tab-Speicher knapp: „mittel“ ≈ 2× Speicher/Dreiecke von „niedrig“) → Standard und gespeicherte Stufe höchstens „niedrig“; mit ?q=mittel erzwingbar
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const STD_STUFE = IOS ? 1 : HANDY ? 2 : 3;
+let stufe = wunschStufe >= 0 ? wunschStufe : gespeichertQ >= 0 ? (IOS ? Math.min(gespeichertQ, 1) : gespeichertQ) : STD_STUFE;
 // Einstellungen: Stufe plus Sichtweite aus dem Menü (Schatten regelt `schattenAnwenden`, weil die Welt „fein“ an die Schattenauflösung koppelt)
 const SICHT = { kurz: 0.7, normal: 1, weit: 1.35, sehr: 1.7 };
 const qEff = () => ({ ...STUFEN[stufe], weit: Math.min(Math.round(STUFEN[stufe].weit * (SICHT[einst.werte.sichtweite] || 1)), STUFEN[stufe].name === 'ultra' ? 2600 : 1900) }); // Obergrenze schützt den Speicher
@@ -88,7 +91,7 @@ const einst = starteEinstellungen({
 	aendere(key, wert) {
 		if (key === 'qualitaet') {
 			if (wunschStufe >= 0) return;
-			if (wert === 'auto') { stufe = HANDY ? 2 : 3; regelt = true; } else { stufe = STUFEN.findIndex(s => s.name === wert); regelt = false; }
+			if (wert === 'auto') { stufe = STD_STUFE; regelt = true; } else { stufe = STUFEN.findIndex(s => s.name === wert); regelt = false; }
 			vorher = null; schwach = 0; spielSeit = performance.now(); setzeStufe();
 		} else if (key === 'sichtweite') setzeStufe();
 		else if (key === 'schatten') schattenAnwenden();
