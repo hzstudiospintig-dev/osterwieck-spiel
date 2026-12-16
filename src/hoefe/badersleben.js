@@ -33,7 +33,10 @@ const mauerX = z => z < -57.6 ? 44.6 + 4.2 * (-57.6 - z) / 8.0 : 43.9 + 0.7 * (-
 const TR = { x0: 43.9, x1: 46.7, z0: -58.4, z1: -57.0 };                                            // Steintreppe in der Mauer (steigt nach Osten)
 const WF = { x0: 8.9, x1: 14.8, z0: -56.0, z1: -51.5, y: 1.2 };                                     // Windfang (Hochparterre)
 const ST = { x0: 9.05, x1: 10.45, z0: -58.3, z1: -56.0 };                                           // Außentreppe zum Windfang (steigt nach Süden)
-const TOR = { z0: -62.4, z1: -59.0 };                                                               // Rundbogen-Durchfahrt zur Richthofstraße
+const TOR = { z0: -62.4, z1: -59.0 };
+const TOR_RAMPE = 0.82;                                                                             // Hofpflaster liegt 0,82 m über dem Gehweg vor dem Tor (gemessen 16.12.)
+// Westkante des Hofbodens = Straßenwand der Westflügel (x 1,0), nur im Tor bis an den Gehweg; die Flurgrenze (x 0,1) lag 0,9 m vor der Wand → Pflasterstreifen hing außen an der Fassade (Ole 16.12.)
+export const westX = z => z > TOR.z0 && z < TOR.z1 ? 0.3 : Math.max(1.0, 0.1 + 2.1 * (z + 69.7) / 25.3);                                                               // Rundbogen-Durchfahrt zur Richthofstraße
 const ZAUN_X = 92.6;                                                                                // Zaun zwischen Nutzgarten und Hühnergarten
 // Höhe des oberen Gartens (an das Geländemodell der Kachel angepasst: steigt nach Osten und leicht nach Süden)
 const oben = (x, z) => Math.max(2.0, 2.165 + 0.0323 * (Math.min(x, 90) - 46) + 0.0213 * Math.max(0, x - 90) + 0.035 * (z + 58));
@@ -59,7 +62,7 @@ export function niveau(x, z) {
 		return 0.8;
 	}
 	if (x > ST.x0 && x < ST.x1 && z > ST.z0 && z < ST.z1) return WF.y * clamp((z - ST.z0 + 0.15) / (ST.z1 - ST.z0), 0, 1);
-	if (z > TOR.z0 && z < TOR.z1 && x < 6) return -0.2 * (6 - x) / 5;                                 // leichte Rampe zur Straße
+	if (z > TOR.z0 - 0.06 && z < TOR.z1 + 0.06 && x < 8.9) return -TOR_RAMPE * clamp((8.9 - x) / 7.9, 0, 1);        // Rampe durch die Durchfahrt bis auf Gehweghöhe (16.12.: vorher 0,6 m Stufe an der Einfahrt)
 	if (z > -44.4 && x < 18.6) return 1.3;                                                            // Vorgarten am Südgiebel (liegt höher)
 	// Streifen hinter dem Nordflügel an der Gasse: Die Steintorstraße liegt dort knapp 1 m tiefer als der Hof
 	if ((x - A[0]) * N[0] + (z - A[1]) * N[1] < 0) return -0.9 + 0.9 * clamp((x - 22) / 8, 0, 1) + 0.5 * clamp((x - 30) / 11, 0, 1);
@@ -82,7 +85,7 @@ export class Badersleben extends Hof {
 	imFlur(lx, lz) { const b = this.flurBox; return lx >= b[0] && lx <= b[2] && lz >= b[1] && lz <= b[3] && imVieleck(lx, lz, FLUR); }
 	// ---------- Welt: Boden, Sperren ----------
 	boden(x, z) {
-		if (!this.gueltig || !this.inBox(x, z)) return null; const lx = x - this.o[0], lz = z - this.o[1]; if (!this.imFlur(lx, lz)) return null;
+		if (!this.gueltig || !this.inBox(x, z)) return null; const lx = x - this.o[0], lz = z - this.o[1]; if (!this.imFlur(lx, lz) || lx < westX(lz)) return null;
 		return { y: this.basis + laufNiveau(lx, lz) + 0.02, b: this.belag(lx, lz) };
 	}
 	belag(lx, lz) { if (lx >= mauerX(lz) || lx > ostwandX(lz) + 3) return this.beet && imVieleck(lx, lz, this.beet) ? BEL.ACKER : BEL.WIESE; return BEL.KOPF; }
@@ -93,11 +96,12 @@ export class Badersleben extends Hof {
 	formeGelaende(t) {
 		if (!this.gueltig || !t.h) return; const w = this.welt, K = w.K, sch = w.index.schritt, n = w.nH, roh = t.h.slice();
 		for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) {
-			const x = t.i * K + a * sch, z = t.j * K + b * sch; if (!this.inBox(x, z)) continue; const lx = x - this.o[0], lz = z - this.o[1]; if (!this.imFlur(lx, lz)) continue;
+			const x = t.i * K + a * sch, z = t.j * K + b * sch; if (!this.inBox(x, z)) continue; const lx = x - this.o[0], lz = z - this.o[1]; if (!this.imFlur(lx, lz) || lx < westX(lz) - 0.6) continue;
 			// Nachbarpunkte im Raster: auf dem Grundstück zählt die Hofebene, außerhalb die Höhe der Welt (so bleibt die Straße vor der Mauer, wie sie ist,
 			// und das Gelände steigt nicht schon vor der Hauswand an; das tiefer liegende Stück unter dem Haus sieht niemand)
 			let tief = niveau(lx, lz);
 			for (const da of [-1, 0, 1]) for (const db of [-1, 0, 1]) { const na = a + da, nb = b + db; if ((!da && !db) || na < 0 || nb < 0 || na >= n || nb >= n) continue; const qx = lx + da * sch, qz = lz + db * sch; tief = Math.min(tief, this.imFlur(qx, qz) ? niveau(qx, qz) : roh[nb * n + na] / 100 - this.basis + 0.03); }
+			if (lz > TOR.z0 - 2.6 && lz < TOR.z1 + 2.6 && lx < 9.5) tief = Math.min(tief, niveau(lx, (TOR.z0 + TOR.z1) / 2)) - 0.25; // Durchfahrt: Gelände unter die Rampe (sonst wölbt es sich an den Torwänden hoch)
 			t.h[b * n + a] = Math.round((this.basis + tief - 0.03) * 100);
 		}
 	}
@@ -121,8 +125,10 @@ export class Badersleben extends Hof {
 	baueBoden() {
 		const B = this.B, nv = niveau;
 		// Hof samt Durchfahrten und dem Streifen hinter dem Nordflügel (alles westlich der Ostwand): Bruchsteinpflaster
-		const hof = [[0.1, -69.7], [2.2, -44.4], [2.9, -44.4], [15.7, -38.9], [18.5, -44.5], [29.7, -43.3], [29.9, -43.8], ost(DU0 - 0.35, OB), ost(DU0 - 0.35, OB + 0.02), ost(DU1 + 0.35, OB + 0.02), ost(DU1 + 0.35, OB), [39.2, -69.6], [41.5, -72.9], [22.3, -86.3], [16.2, -81.6], [13.4, -79.1], [5.2, -72]];
+		const hof = [[1.0, -70.3], [8.9, -70.3], [8.9, -58.6], [1.0, -58.6], [2.2, -44.4], [2.9, -44.4], [15.7, -38.9], [18.5, -44.5], [29.7, -43.3], [29.9, -43.8], ost(DU0 - 0.35, OB), ost(DU0 - 0.35, OB + 0.02), ost(DU1 + 0.35, OB + 0.02), ost(DU1 + 0.35, OB), [39.2, -69.6], [41.5, -72.9], [22.3, -86.3], [16.2, -81.6], [13.4, -79.1], [5.2, -72]];
 		B.boden('bruch', hof, nv, '#ffffff', { fleck: '#a9c088', fleckMass: 4.5, teil: 2.4 });
+		// Durchfahrt als eigene Fläche, fein geteilt: Rampe vom Gehweg (x 0,3) hinauf zum Hof (x 8,9); unter dem Natursteinhaus liegt kein Pflaster (16.12.)
+		B.boden('bruch', [[westX(-60), TOR.z0 - 0.05], [8.95, TOR.z0 - 0.05], [8.95, TOR.z1 + 0.05], [westX(-60), TOR.z1 + 0.05]], nv, '#ffffff', { fleck: '#a9c088', fleckMass: 4.5, teil: 0.6 });
 		// abgesenkter Vorplatz am Durchgang (Pflaster) mit vier Stufen hinauf zum Rasen
 		const vp = this.vorplatz = [ost(DU0 - 0.35, OB), ost(DU1 + 0.35, OB), ost(DU1 + 0.35, OB + 4.3), ost(DU0 - 0.35, OB + 4.3)];
 		B.boden('bruch', [ost(DU0 - 0.35, OB), ost(DU1 + 0.35, OB), ost(DU1 + 0.35, OB + 3.0), ost(DU0 - 0.35, OB + 3.0)], nv, '#e9e6dc', { teil: 1.5 });

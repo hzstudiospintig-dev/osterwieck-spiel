@@ -209,9 +209,9 @@ function naechsteKamStufe() {
 	kam.zoom = s[1]; kurzTipp('Kamera: ' + s[0], 1500);
 }
 const tasten = new Set();
-// Rückblick (Ole 15.12.): im Auto/Motorrad L3 (Controller), B (Tastatur) oder Knopf „Blick zurück“ halten = 180° nach hinten schauen, loslassen = wieder nach vorn
+// Rückblick (Ole 15.12., Tasten 16.12.): im Auto/Motorrad R3 (Controller), B (Tastatur) oder Knopf „Blick zurück“ halten = 180° nach hinten schauen, loslassen = wieder nach vorn
 let rueckW = 0;
-const rueckblick = () => ich.imAuto >= 0 && !!(fz(ich.imAuto) && !fz(ich.imAuto).istHeli && !fz(ich.imAuto).istFlugzeug) && !auswahl.offen && !karte.offen && !schnell.offen && !einst.offen && (tasten.has('KeyB') || pad.haelt(KNOPF.L3) || touch.rueck);
+const rueckblick = () => ich.imAuto >= 0 && !!(fz(ich.imAuto) && !fz(ich.imAuto).istHeli && !fz(ich.imAuto).istFlugzeug) && !auswahl.offen && !karte.offen && !schnell.offen && !einst.offen && (tasten.has('KeyB') || pad.haelt(KNOPF.R3) || touch.rueck);
 
 // ---------- Eingabe ----------
 addEventListener('keydown', e => {
@@ -268,7 +268,7 @@ const schnell = starteBedienung({ geraet, eintraege: () => {
 		{ text: () => rennen?.laeuft ? 'Rennen abbrechen' : 'Rennen starten', tasten: { pc: 'G', pad: 'X (im Sportwagen)' },
 			grund: () => rennen && (rennen.laeuft || rennen.menueOffen || rennen.nahAmStart()) ? '' : 'nur am Startbogen', beiGrund: () => rennen?.umschalte(), tue: () => rennen?.umschalte() },
 		{ text: () => 'Licht ' + (fahrzeugLichtAn() ? 'aus' : 'an'), tasten: { pc: 'L', pad: 'Steuerkreuz hoch' }, tue: () => setzeFahrzeugLicht(!fahrzeugLichtAn()) },
-		{ text: () => 'Hupe', tasten: { pc: 'H', pad: 'R3' }, grund: () => fahrer ? '' : 'nur am Steuer', beiGrund: () => kurzTipp('Hupe geht nur am Steuer.'), tue: () => touch.hupen(900) },
+		{ text: () => 'Hupe', tasten: { pc: 'H', pad: 'L3' }, grund: () => fahrer ? '' : 'nur am Steuer', beiGrund: () => kurzTipp('Hupe geht nur am Steuer.'), tue: () => touch.hupen(900) },
 		{ text: () => 'Kamera-Stufe', tasten: { pc: 'C', pad: 'Ansicht' }, tue: () => naechsteKamStufe() },
 		{ text: () => drin ? 'Aussteigen' : ich.bank ? 'Aufstehen' : 'Einsteigen / Hinsetzen', tasten: { pc: 'E', pad: 'Y' }, tue: () => einAus() },
 		{ text: () => 'Auf den Fahrersitz wechseln', tasten: { pc: 'F', pad: 'X' }, grund: () => drin && ich.sitz > 0 ? '' : 'nur als Mitfahrer', beiGrund: () => kurzTipp('Nur als Mitfahrer möglich.'), tue: () => platzWechsel() },
@@ -353,7 +353,7 @@ const steuer = () => (auswahl.offen || karte.offen || schnell.offen || einst.off
 	brems: Math.min(1, taste('KeyS') + Math.max(0, touch.y) * 1.25 + pad.lt),
 	stopp: touch.bremse,                // Touch-Knopf „Bremse“: nur bremsen, nicht rückwärts
 	handbremse: !!taste('Space') || touch.hand || pad.haelt(KNOPF.A) || pad.haelt(KNOPF.RB),
-	hupe: !!taste('KeyH') || pad.haelt(KNOPF.R3) || touch.hupe, // Controller: Hupe auf R3 (L3 = Rückblick im Fahrzeug)
+	hupe: !!taste('KeyH') || pad.haelt(KNOPF.L3) && ich.imAuto >= 0 || touch.hupe, // Controller: Hupe auf L3 im Fahrzeug (R3 = Rückblick), Ole 16.12.
 	hoch: begrenze(taste('Space') - taste('ShiftLeft', 'ShiftRight') + (touch.hoch ? 1 : 0) - (touch.runter ? 1 : 0) + pad.rt - pad.lt), // Hubschrauber · Flugzeug: Schub mehr/weniger
 	gier: begrenze(taste('KeyZ') - taste('KeyX') + (pad.haelt(KNOPF.LB) ? 1 : 0) - (pad.haelt(KNOPF.RB) ? 1 : 0)), // Flugzeug: Seitenruder (Z/X bzw. Y/X auf deutscher Tastatur, Schultertasten)
 });
