@@ -19,6 +19,7 @@ import { Sonderbauten } from './welt_sonderbauten.js';
 import { Details } from './welt_details.js';
 import { SonderbautenOrte } from './welt_orte2.js'; // Schilder und Bauten in Dardesheim/Badersleben (eigene Datei daten/stadt/sonderbauten_orte.json)
 import { Windpark } from './welt_windpark.js'; // Windpark Dardesheim: drehende Rotoren, rote Nachtlichter (14.12.2026)
+import { Bruecken } from './welt_bruecken.js'; // Überführungen über Bodenstraßen (K 1334 über B 79 Dardesheim …), eigenes Deck (16.12.2026)
 import { Autobahn } from './welt_autobahn.js'; // Autobahn A36 mit Rampen, Brücken, Leitplanken, Wegweisern (G4, 15.12.2026)
 import { Ortsschilder } from './welt_ortsschilder.js'; // Ortsschilder an allen Ortseingängen/-ausgängen im ganzen Gebiet (G3, 15.12.2026)
 import { sperrt } from './talwiese/sperre.js'; // Talwiese/Fallstein: dort fallen Bäume/Büsche der Welt weg
@@ -272,6 +273,12 @@ export class Welt {
 			this.boden = (x, z, y, weit) => A.boden(x, z, y) || boden0(x, z, y, weit);
 			this.blockiert = (x, z, r = 0.35, y) => A.blockiert(x, z, r, y) || block0(x, z, r);
 		}
+		this.bruecken = new Bruecken(this); await this.bruecken.lade(); // Überführungen: welt_bruecken.js, wie die Autobahn zuerst gefragt
+		if (this.bruecken.bereit) {
+			const boden1 = this.boden.bind(this), block1 = this.blockiert.bind(this), Br = this.bruecken;
+			this.boden = (x, z, y, weit) => Br.boden(x, z, y) || boden1(x, z, y, weit);
+			this.blockiert = (x, z, r = 0.35, y) => Br.blockiert(x, z, r, y) || block1(x, z, r, y);
+		}
 		await this.ladeBaeume();
 		// weite Fläche außen herum, damit der Rand nicht ins Leere fällt
 		const aussen = new THREE.Mesh(new THREE.PlaneGeometry(30000, 30000), new THREE.MeshStandardMaterial({ color: 0x747a55, roughness: 1 }));
@@ -518,6 +525,7 @@ export class Welt {
 			if (d.gras) { const b = atob(d.gras), g = new Uint8Array(b.length); for (let n = 0; n < b.length; n++) g[n] = b.charCodeAt(n); t.gras = g; t.grasV = d.grasVersatz || [0, 0]; }
 			if (d.fest) { const b = atob(d.fest), g = new Uint8Array(b.length); for (let n = 0; n < b.length; n++) g[n] = b.charCodeAt(n); t.fest = g; } // Bit je 2-m-Feld: befestigte Fläche ohne Weg (Parkplatz, Hof)
 			this.felder?.lies(t, d);
+			this.bruecken?.kachelDaten(t, d); // Überführungen: Boden-Wege der Brücke heraus (welt_bruecken.js)
 			this.autobahn?.kachelDaten(t, d); // Autobahn: Überführungen, Objekte auf der Fahrbahn weg, Gelände angleichen (welt_autobahn.js)
 			this.details?.pools?.graben(t); // Freibäder: Becken ins Gelände graben, Plattenfläche ebnen (welt_pools.js, 15.12.2026)
 			t.zustand = 'daten'; this.bauSchlange.push(t);
@@ -567,6 +575,7 @@ export class Welt {
 				this.sonder?.baueKachel(t);
 				this.sonder2?.baueKachel(t);
 				this.autobahn?.baueKachel(t);
+				this.bruecken?.baueKachel(t);
 				this.ortsschilder?.baueKachel(t);
 				this.details?.baueKachel(t);
 				this.windpark?.baueKachel(t);

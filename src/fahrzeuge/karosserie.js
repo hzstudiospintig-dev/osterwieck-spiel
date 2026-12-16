@@ -524,7 +524,7 @@ function berechne(M, grob = false) {
 	// Lenkrad (Fahrer sitzt links): Lage wie im feinen Innenraum (innenraum.js), damit die Hände der Figur in beiden Ansichten passen.
 	// s/y = Mitte des Kranzes, neig = Neigung der Lenkradebene (rad, oben vom Fahrer weg), r = Radius bis Kranzmitte
 	const sitzHuefte = M.sitzY ?? 0.5, yHaube = fO(M.frontscheibe[0]);
-	const lenkrad = { x: 0.37, s: M.sitzVorn - 0.4, y: THREE.MathUtils.clamp(sitzHuefte + 0.4, yHaube - 0.15, yHaube - 0.11), neig: 0.4, r: 0.18 };
+	const lenkrad = { x: 0.37, s: M.sitzVorn - 0.4, y: THREE.MathUtils.clamp(sitzHuefte + 0.4, yHaube - 0.17, yHaube - 0.13) - (sitzHuefte < 0.3 ? 0.05 : 0), neig: 0.4, r: 0.18 }; // 16.12.: 2 cm tiefer (Sport-/Driftwagen mit tiefem Sitz 7 cm), sonst verdeckte der Kranz die Uhren
 	// Augenhöhe für die Ego-Sicht: so hoch über dem Fuß der Frontscheibe, dass man über Lenkrad und Armaturenbrett die Motorhaube sieht, aber mit Kopffreiheit unter dem Dach
 	const augeY = Math.min(M.H - 0.15, Math.max(yHaube + 0.2, sitzHuefte + 0.6));
 	{

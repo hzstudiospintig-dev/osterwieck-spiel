@@ -256,11 +256,27 @@ export class Sonderbauten {
 	// Beim Bau einer Kachel: alle Sonderbauten, deren Ankerpunkt in ihr liegt.
 	baueKachel(t) {
 		const liste = this.jeKachel.get(t.i + ',' + t.j);
-		if (!liste || !this.S) return;
-		for (const b of liste) this.baue(t, b);
+		if (!liste && !this.offen?.length || !this.S) return;
+		for (const b of liste || []) this.baue(t, b);
+		// Bodenflächen, die auf noch nicht gebaute Nachbarkacheln reichen, warten auf deren Fahrbahnhöhen (16.12.2026)
+		if (this.offen?.length) this.offen = this.offen.filter(o => {
+			if (o.t.weg) return false;
+			if (!this.flaecheBereit(o.teil)) return true;
+			this.baue(o.t, { ...o.b, teile: [o.teil] }, true); return false;
+		});
+	}
+	// Stehen alle Kacheln unter einer Bodenfläche (teil.p) schon mit Wegen (Untergrund-Raster fgY)? Sonst kennt welt.boden() dort die Fahrbahn nicht.
+	flaecheBereit(teil) {
+		const w = this.welt, K = w.K, p = teil.p; if (!w.kacheln) return true;
+		let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+		for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 1]); z1 = Math.max(z1, p[i + 1]); }
+		for (let i = Math.floor(x0 / K); i <= Math.floor(x1 / K); i++) for (let j = Math.floor(z0 / K); j <= Math.floor(z1 / K); j++) {
+			const k = w.kacheln.get((i + 512) * 1024 + (j + 512)); if (!k || !k.fgY) return false;
+		}
+		return true;
 	}
 
-	baue(t, b) {
+	baue(t, b, nachgeholt = false) {
 		const w = this.welt, fest = new Bauer(), flach = new Bauer(), schein = new Bauer(), gemustert = { kopf: new Bauer(), platten: new Bauer(), hofplatten: new Bauer() };
 		const grund = b.g != null ? b.g - w.h0 : w.hoehe(b.x, b.z) + (b.hoch || 0);
 		const fuss = (teil, x, z) => (teil.gel ? w.hoehe(x, z) : grund) + (teil.y || 0);
@@ -286,6 +302,7 @@ export class Sonderbauten {
 			return e.flat();
 		};
 		for (const teil of b.teile) {
+			if (!nachgeholt && teil.art === 'platz' && !this.flaecheBereit(teil)) { (this.offen ||= []).push({ t, b, teil }); continue; }
 			const f = teil.f || '#cccccc', g = glut(teil.g);
 			if (teil.art === 'kasten') {
 				// tag = 1: leuchtet auch tags leicht (Hallenlicht, Innenwände der Tuning-Halle; Farbe = Leuchtfarbe g bzw. gu), sonst nur nachts
@@ -431,7 +448,7 @@ export class Sonderbauten {
 					for (const d of dreiecke) {
 						let lang = 0, wo = 0;
 						for (let k = 0; k < 3; k++) { const l = Math.hypot(d[k][0] - d[(k + 1) % 3][0], d[k][1] - d[(k + 1) % 3][1]); if (l > lang) { lang = l; wo = k; } }
-						if (lang <= 5) { neu.push(d); continue; }
+						if (lang <= 2) { neu.push(d); continue; } // 16.12.: 2 m statt 5 m, damit die Fläche der Straßenwölbung folgt
 						const p = d[wo], q = d[(wo + 1) % 3], r = d[(wo + 2) % 3], m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
 						neu.push([p, m, r], [m, q, r]); geteilt = true;
 					}
@@ -439,12 +456,15 @@ export class Sonderbauten {
 				}
 				const hoch = teil.y ?? 0.06, ziel = gemustert[teil.muster] || flach, mass = this.musterMass[teil.muster] || 1; // muster: kopf | platten
 				const md = (teil.mdreh || 0) * GRAD, mc = Math.cos(md), ms = Math.sin(md); // Muster längs der Drehrichtung ausrichten
-				for (const d of dreiecke) ziel.dreieck(...d.map(p => [p[0], w.hoehe(p[0], p[1]) + hoch, p[1]]), f, null, [0, 1, 0], d.map(p => [(p[0] * mc - p[1] * ms) / mass, (p[0] * ms + p[1] * mc) / mass]));
+				// Höhe = sichtbare Oberfläche: auf Fahrbahn/Gehweg deren Höhe (welt.boden, Untergrund-Raster), sonst Gelände. Vorher nur Gelände:
+				// auf geneigten Straßen tauchte die Fläche schräg durch das Pflaster (Ole 16.12., Steintorstraße Badersleben).
+				const oben = (x, z) => Math.max(w.hoehe(x, z), w.boden ? w.boden(x, z).y : -Infinity);
+				for (const d of dreiecke) ziel.dreieck(...d.map(p => [p[0], oben(p[0], p[1]) + hoch, p[1]]), f, null, [0, 1, 0], d.map(p => [(p[0] * mc - p[1] * ms) / mass, (p[0] * ms + p[1] * mc) / mass]));
 			} else if (teil.art === 'parkreihe') {
 				// Stellplatzlinien: n Plätze nebeneinander längs der Drehrichtung, Tiefe quer dazu (doppelt = beidseitig einer Mittellinie)
 				const a = (teil.dreh || 0) * GRAD, lx = Math.cos(a), lz = -Math.sin(a), qx = Math.sin(a), qz = Math.cos(a), br = teil.breite || 2.6, tief = teil.tiefe || 5, st = 0.07;
 				const strich = (x0, z0, x1, z1) => {
-					const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz) || 1, nx = dz / l * st, nz = -dx / l * st, h = (x, z) => w.hoehe(x, z) + 0.1;
+					const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz) || 1, nx = dz / l * st, nz = -dx / l * st, h = (x, z) => Math.max(w.hoehe(x, z), w.boden ? w.boden(x, z).y : -Infinity) + 0.1; // auf Fahrbahn: deren Höhe (16.12.)
 					flach.viereck([x0 - nx, h(x0, z0), z0 - nz], [x0 + nx, h(x0, z0), z0 + nz], [x1 + nx, h(x1, z1), z1 + nz], [x1 - nx, h(x1, z1), z1 - nz], f, { nach: [0, 1, 0] });
 				};
 				const v0 = teil.doppelt ? -tief : 0;

@@ -164,10 +164,10 @@ function berechne(M, F) {
 			const runter = x => Math.abs(x - fx) > b * 0.9 ? 0.028 : 0; // die Hutze läuft seitlich rund aus
 			S.farbe(farbe).platt(P(x0, a[1] - runter(x0), a[0]), P(x1, a[1] - runter(x1), a[0]), P(x1, c[1] - runter(x1), c[0]), P(x0, c[1] - runter(x0), c[0]), [0, 1, -0.4]);
 		}
-		S.farbe(C.blende).platt(P(fx - b * 0.95, v3[1], v3[0]), P(fx + b * 0.95, v3[1], v3[0]), P(fx + b * 0.95, yT - 0.03, sD - 0.03), P(fx - b * 0.95, yT - 0.03, sD - 0.03), [0, -1, -0.3]);
+		S.farbe(C.blende).platt(P(fx - b * 0.95, v3[1], v3[0]), P(fx + b * 0.95, v3[1], v3[0]), P(fx + b * 0.95, yT - 0.01, sD - 0.012), P(fx - b * 0.95, yT - 0.01, sD - 0.012), [0, -1, -0.3]); // 16.12.: kurze Lippe, verdeckte sonst die obere Hälfte der Uhren
 	}
 	// Anzeigen-Rahmen, Luftdüsen, Bildschirm, Zierleiste, Klimabedienung, Handschuhfach
-	const yG = yT - 0.118;                                    // Mitte der Instrumente
+	const yG = yT - 0.103;                                    // Mitte der Instrumente (16.12.: 1,5 cm höher, über der Lenkradnabe)
 	schild(C.blende, fx - 0.17, fx + 0.17, yG - 0.07, yG + 0.068, 0.002);
 	for (const xm of [fx + 0.27, -fx - 0.27]) { schild(C.blende, xm - 0.06, xm + 0.06, yT - 0.115, yT - 0.06); for (let i = 0; i < 3; i++) schild(0x26282b, xm - 0.054, xm + 0.054, yT - 0.106 + i * 0.016, yT - 0.1 + i * 0.016, 0.006); }
 	schild(C.blende, -0.135, 0.135, yT - 0.165, yT - 0.045); schild(C.anzeige, -0.122, 0.122, yT - 0.155, yT - 0.055, 0.006);
@@ -259,13 +259,15 @@ function berechne(M, F) {
 		speiche([0.045, 0.125, 0.018], [0, -0.116, -0.02]);
 		for (const v of [-1, 1]) speiche([0.05, 0.022, 0.006], [v * 0.105, -0.004, -0.008], -v * 0.06, 0x3a3c41); // Tastenfelder
 		speiche([0.03, 0.006, 0.02], [0, -0.165, -0.012], 0, C.zier);   // Zierspange unten
-		speiche([0.16, 0.115, 0.05], [0, -0.008, -0.03], 0, 0x202124);   // Prallplatte
+		speiche([0.15, 0.092, 0.05], [0, -0.022, -0.03], 0, 0x202124);   // Prallplatte (16.12.: flacher und tiefer, Instrumente frei)
 		if (!(M.marke && zeichneEmblem(M.marke, [0, -0.004, -0.004], [0, 0, 1], { chrom: L, trim: L }, 0.4))) {
 			const ringE = new THREE.TorusGeometry(0.02, 0.003, 4, 16); ringE.translate(0, -0.004, -0.003); L.farbe(C.chrom).geo(ringE);
 		}
 	}
 	// Instrumentenbild: Ebene auf der Vorderseite des Armaturenbretts, zum Fahrer geneigt
-	const neigG = Math.atan2(0.055, 0.145), sG = sVorn(yG, 0.006);
+	// 16.12.: vor die vorderste Stelle des Bretts im ganzen Höhenbereich der Scheibe (vorher steckte die obere Hälfte hinter der Brettkante)
+	let sMaxG = -Infinity; for (let k = 0; k <= 8; k++) sMaxG = Math.max(sMaxG, sVorn(yG - 0.064 + k * 0.016, 0));
+	const neigG = Math.atan2(0.055, 0.145), sG = sMaxG + 0.008;
 	const basisG = new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, Math.cos(neigG), Math.sin(neigG)), new THREE.Vector3(0, Math.sin(neigG), -Math.cos(neigG))).setPosition(fx, yG, Z(sG));
 	const bildGeo = new THREE.PlaneGeometry(0.3, 0.3 * 216 / 512);
 	return { fest: S.fertig(), dreiecke: S.dreiecke + L.dreiecke + 6, lenkrad: L.fertig(), basis, basisG, bildGeo, yBoden, hy };
