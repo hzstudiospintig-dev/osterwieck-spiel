@@ -1551,7 +1551,7 @@ function egoKamera(a, dt) {
 		if (egoHaende && !klettert && !fallschirm?.aktiv) { // Hände im Bild + Wippen im Takt der Schritte
 			egoHaende.binde(f);
 			const art = waffen && waffen.art && waffen.darfRad() ? waffen.art : 0, w = egoHaende.wippen(dt, { tempo: ich.tempo, amBoden: ich.amBoden, phase: f.schrittPhase(), stufe: einst.werte.wippen });
-			egoHaende.pflege(dt, { tempo: ich.tempo, phase: f.schrittPhase(), art, kamAspekt: camera.aspect });
+			egoHaende.pflege(dt, { tempo: ich.tempo, phase: f.schrittPhase(), art, kamAspekt: camera.aspect, blick: 0.3 - kam.neig });
 			egoHaende.sichtbar = !(waffen?.fern?.w > 0.25); // Fernglas angelegt: die Linsen füllen das Bild
 			egoAuge.y += w.y; egoAuge.x += -Math.cos(kam.gier) * w.x; egoAuge.z += Math.sin(kam.gier) * w.x; roll = w.roll;
 		}

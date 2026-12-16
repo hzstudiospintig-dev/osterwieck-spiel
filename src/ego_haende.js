@@ -115,7 +115,7 @@ export class EgoHaende {
 		this.hemi = new THREE.HemisphereLight(0xffffff, 0x777777, 1.6); this.szene.add(this.hemi);
 		this.sun = new THREE.DirectionalLight(0xffffff, 1.6); this.szene.add(this.sun, this.sun.target);
 		this.figur = null; this.arme = []; this.waffe = null; this.waffeArt = 0; this.sichtbar = false;
-		this.bob = { w: 0, y: 0, x: 0, roll: 0, sprung: 0 }; this.lauf = 0; this.atem = 0; this.stilW = { ein: 0, zwei: 0, fern: 0 };
+		this.heb = [0, 0]; this.bob = { w: 0, y: 0, x: 0, roll: 0, sprung: 0 }; this.lauf = 0; this.atem = 0; this.stilW = { ein: 0, zwei: 0, fern: 0 };
 		this._r = new THREE.Vector3();
 	}
 
@@ -179,8 +179,17 @@ export class EgoHaende {
 		// seitlicher Abstand der Schultern: bei schmalem Hochkant-Bild enger, sonst die Hände links und rechts außerhalb des Sichtfelds
 		const asp = ctx.kamAspekt || 1.78, halbH = Math.atan(Math.tan(30 * PI / 180) * asp), xs = Math.min(0.2, 0.46 * Math.tan(halbH) * 0.85);
 		const L = THREE.MathUtils.lerp, wE = this.stilW.ein, wZ = this.stilW.zwei, wF = Math.max(0, 1 - wE - wZ);
-		for (const a of this.arme) {
+		// 16.12.2026 (Auftrag 18): Ruhehaltung unten/seitlich außerhalb des Bildes. Sichtbarkeit `heb` 0 … 1 je Arm:
+		// Waffe/Lampe in der Hand = voll im Bild; sonst beim Blick nach unten voll, beim Laufen schwingen die Hände nur leicht von unten herein (bei Blick nach oben nur kurz).
+		const blick = ctx.blick || 0, runter = THREE.MathUtils.clamp((-blick - 0.12) / 0.45, 0, 1), rauf = THREE.MathUtils.clamp(blick / 0.5, 0, 1);
+		const griff = Math.max(wE, wZ);
+		for (const [i, a] of this.arme.entries()) {
 			const s = a.seite, rechts = s < 0, p = phase + (s > 0 ? PI : 0), K = rechts ? 'r' : 'l';
+			const pulsZ = Math.max(0, -Math.sin(p)) ** 1.5; // Arm schwingt nach vorn
+			const gehZiel = this.lauf * kraft * (0.2 + 0.8 * pulsZ) * (1 - 0.65 * rauf);
+			const ziel0 = Math.max(runter, griff * (rechts ? 1 : wZ / Math.max(0.001, griff)), gehZiel);
+			this.heb[i] += (Math.min(1, ziel0) - this.heb[i]) * Math.min(1, dt * (ziel0 > this.heb[i] ? 14 : 6));
+			const h = this.heb[i], rest = 1 - h;
 			// Haltung aus der Tabelle POSE (frei / eine Hand / zwei Hände), gewichtet nach dem Griff; beim Gehen schwingt der Arm leicht mit
 			const mix = i => POSE.frei[K][i] * wF + POSE.ein[K][i] * wE + POSE.zwei[K][i] * wZ;
 			const schwing = this.lauf * -Math.sin(p) * 0.22 * kraft * wF, atmen = Math.sin(this.atem * 1.3 + s) * 0.015 * wF;
@@ -191,7 +200,7 @@ export class EgoHaende {
 			a.krumm += (ziel - a.krumm) * Math.min(1, dt * 12);
 			setzeHand(a.hand, a.krumm, L(0.12 + this.lauf * 0.05 * Math.sin(p), 0, greift), 0.5, L(0.42 + this.lauf * 0.05 * Math.cos(p), 0, greift));
 			a.schulter.scale.setScalar(this.figur.groesse / 1.8 * POSE.skala);
-			a.schulter.position.set(s * xs * mix(3), mix(4), mix(5));
+			a.schulter.position.set(s * xs * mix(3) * (1 + 0.55 * rest), mix(4) - 0.36 * rest, mix(5) - 0.12 * rest); // Ruhe: tiefer, weiter außen, etwas zurück
 			a.schulter.rotation.set(sx, mix(6) || 0, sz); a.ellbogen.rotation.set(el, 0, 0);
 		}
 	}
