@@ -64,3 +64,25 @@ export function legeIn(f, liege, out) {
 	return out;
 }
 export function aufrichten(f) { const g = f.gruppe; g.rotation.x = 0; g.rotation.z = 0; }
+
+// Joint richtig herum halten (18.12.2026, Ole: „in den Hängematten immer falsch herum“): Der Joint (modelle.js baueJoint: Mundstück bei z = 0,
+// Glut am +z-Ende) liegt zwischen den Fingern, das Mundstück zeigt zum Mund, die Glut vom Gesicht weg nach vorn/außen. Jedes Bild nach der
+// Haltung aufrufen; g darf an der Hand oder an einer beliebigen Gruppe hängen (Lage wird in Welt gerechnet und in g.parent umgerechnet).
+// mund, hand: Punkte in Welt; vor: Blickrichtung in Welt (Länge egal). Ist die Hand am Mund, zeigt die Glut entlang „vor“.
+const jW = new THREE.Vector3(), jV = new THREE.Vector3(), jP = new THREE.Vector3(), jQ = new THREE.Quaternion(), jE = new THREE.Quaternion(), Z = new THREE.Vector3(0, 0, 1);
+export function richteJoint(g, mund, hand, vor) {
+	if (!g.parent) return;
+	jV.subVectors(hand, mund); const d = jV.length(); jV.normalize().multiplyScalar(Math.min(1, d / 0.25)).addScaledVector(jW.copy(vor).normalize(), 0.55).normalize();
+	jQ.setFromUnitVectors(Z, jV);
+	jP.copy(hand).addScaledVector(jV, -0.02);                 // zwischen Zeige- und Mittelfinger, Mundstück knapp vor der Hand
+	g.parent.updateWorldMatrix(true, false); g.parent.getWorldQuaternion(jE);
+	g.position.copy(g.parent.worldToLocal(jP)); g.quaternion.copy(jE.invert().multiply(jQ));
+}
+// dasselbe für eine Spielfigur (Hand = rechte Hand, Mund = vor dem Gesicht, vor = Blickrichtung der Figur)
+const fH = new THREE.Vector3(), fM = new THREE.Vector3(), fV = new THREE.Vector3();
+export function jointInHand(g, f) {
+	const h = rechteHand(f); h.updateWorldMatrix(true, false); h.localToWorld(fH.set(0, -0.3, 0.02));
+	f.gruppe.updateWorldMatrix(true, false); f.augeLokal(fM, 0.06, 0.08); f.gruppe.localToWorld(fM);
+	f.gruppe.getWorldDirection(fV);
+	richteJoint(g, fM, fH, fV);
+}

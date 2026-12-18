@@ -219,6 +219,14 @@ export class Spiele {
 		else { const f = typeof k === 'string' ? this.figurVon(k.slice(2)) : null; if (f) this.handOrt(f, out); else return out.set(FX, 1.1, FZ); }
 		return this.F.lokal(out);
 	}
+	// Joint der Runde richtig herum in die Hand dessen, der ihn hält (Freund oder Spieler)
+	halteRichtig(k) {
+		const fr = this.F.freunde, j = this.joint.gruppe;
+		if (k.startsWith('p:')) { const f = this.figurVon(k.slice(2)); if (f) P.jointInHand(j, f); return; }
+		const n = fr.nach[k]; if (!n) return;
+		const hand = fr.hand(n, new V3()), mund = fr.kopf(n).clone(), vor = n.figur.gruppe.getWorldDirection(new V3());
+		P.richteJoint(j, mund, hand, vor);
+	}
 	setzeHalter(zu, pos, vonOrt) { this.halter = zu; this.hPos = pos; this.flug = { t: 0, von: vonOrt, zu }; this.phase = 'flug'; this.zug = 0; this.zuege = 0; if (this.T.modus?.von === this && this.T.modus.art === 'runde') this.T.zeigeLeiste(null); }
 	gibWeiter() {
 		const kl = this.kreisListe(); if (!kl.length) return;
@@ -285,7 +293,7 @@ export class Spiele {
 		if (this.mZieht) {
 			this.mZiehT += dt; this.ml = Math.max(0, this.ml - dt / 17);
 			if (!q || this.mZiehT > ZIEH_MAX) {
-				const zuViel = this.mZiehT > ZIEH_MAX, d = this.mZiehT; this.mZieht = 0; this.high = Math.min(1, this.high + 0.1);
+				const zuViel = this.mZiehT > ZIEH_MAX, d = this.mZiehT; this.mZieht = 0; this.high = Math.min(1, this.high + 0.1); T.high?.zug(d, zuViel);
 				setTimeout(() => { const f = this.ich.figur, mund = new V3(); f.gruppe.updateWorldMatrix(true, false); f.augeLokal(mund, 0.12, 0.06); f.gruppe.localToWorld(mund); this.F.lokal(mund); const dir = T.api.camera.getWorldDirection(new V3()); this.F.insel.rauch.stoss(mund, dir, zuViel ? 14 : Math.round(5 + d * 4), zuViel ? 1.4 : 0.6 + d * 0.2); if (zuViel) { T.ton.husten(); this.hust = 1.2; T.api.kurzTipp('Zu lange gezogen!', 1600); } else T.ton.ausatmen(); }, 450);
 				if (this.ml <= 0.01) { this.mk++; this.mh = ''; this.sendeMatte(); T.api.kurzTipp('Aufgeraucht. Q halten: neuen bauen.', 2600); return; }
 			}
@@ -319,7 +327,7 @@ export class Spiele {
 			j.gruppe.position.lerpVectors(fl.a, fl.b, u).y += Math.sin(Math.PI * u) * 0.3; j.gruppe.rotation.set(fl.t * 8, fl.t * 3, 0); j.setzeGlut(0.4);
 			if (u >= 1) this.mFlug = null;
 		} else if (this.mh && !this.mb && this.handVonId(this.mh, j.gruppe.position)) {
-			j.gruppe.visible = true; j.gruppe.rotation.set(0.5, t * 0.2, 0);
+			j.gruppe.visible = true; const f = this.figurVon(this.mh); if (f) P.jointInHand(j.gruppe, f); // richtig herum: Mundstück zum Mund, Glut nach außen
 			const zieht = this.mh === ich ? this.mZieht : this.T.twVon(T.api.andere.get(this.mh))?.mz; j.setzeGlut(zieht ? 1 : 0.2 + 0.1 * Math.sin(t * 3));
 		} else j.gruppe.visible = false;
 	}
@@ -327,7 +335,7 @@ export class Spiele {
 		const T = this.T, F = this.F, z = this.zug, zuViel = z >= 1, ring = !zuViel && z >= this.zone[0] && z <= this.zone[1];
 		const f = this.ich.figur, mund = new V3(); f.gruppe.updateWorldMatrix(true, false); f.augeLokal(mund, 0.12, 0.06); f.gruppe.localToWorld(mund); F.lokal(mund);
 		const dir = new V3(Math.sin(this.ich.blick), 0.12, Math.cos(this.ich.blick));
-		this.zug = 0; this.nachZug = 1; this.zuege++; this.high = Math.min(1, this.high + 0.12);
+		this.zug = 0; this.nachZug = 1; this.zuege++; this.high = Math.min(1, this.high + 0.12); T.high?.zug(z * 2.4, zuViel);
 		if (zuViel) { T.ton.husten(); this.hust = 1.2; this.serie = 0; F.insel.rauch.stoss(mund, dir, 14, 1.4); T.api.kurzTipp('Zu lange gezogen!', 1600); F.freunde.lache(); }
 		else if (ring) {
 			this.ringe++; this.serie++; this.fr++; this.neuerRing(mund, dir); F.klang.ring(); T.ton.ausatmen();
@@ -404,7 +412,7 @@ export class Spiele {
 			this.joint.gruppe.position.lerpVectors(fl.von, zu, u).y += Math.sin(Math.PI * u) * 0.35; this.joint.gruppe.rotation.y += dt * 9;
 			if (u >= 1) { this.phase = fl.zu === this.meinSchluessel() ? 'ich' : fl.zu.startsWith('p:') ? 'fremd' : 'warten'; this.pt = 0.9 + Math.random(); if (this.phase === 'ich') { this.zug = 0; this.T.ton.fang(true); this.T.api.kurzTipp('Du bist dran!', 1500); } }
 		} else {
-			this.ortVon(wer, this.joint.gruppe.position); this.joint.gruppe.rotation.set(0.4, t * 0.2, 0);
+			this.ortVon(wer, this.joint.gruppe.position); this.halteRichtig(wer);
 			if (npc) {
 				this.pt -= dt;
 				if (this.phase === 'warten' && this.pt <= 0) { if (npc.tut === 'pfeife') { if (bes) { this.gibWeiter(); return; } this.pt = 2; } else { this.phase = 'zieht'; this.pt = 1.7; npc.rauchZiel = 1; } }

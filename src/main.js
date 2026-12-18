@@ -33,6 +33,7 @@ import { starteHoefe } from './hoefe/hoefe.js'; // Höfe (14.12.2026): Hof Rimbe
 import { starteMaulwurf } from './maulwurf/maulwurf.js'; // Maulwurfsalarm (14.12.2026): Verräter-Spiel im Mehrspieler, eigene Halle tief unter der Talwiese (hängt sich an die Talwiese)
 import { starteTalwiese, ladeTalwieseDaten } from './talwiese/talwiese.js'; // Talwiese: Sitzecke, Boot, Hängematten, Schleuse, Untergrund-Halle
 import { Leben } from './leben.js'; // Leben in den Orten: Fußgänger, Details, Lichterketten, Schornsteinrauch (15.12.2026)
+import { High } from './high.js';
 import { Optik } from './optik.js'; // Licht und Shader je Qualitätsstufe: Dunst, Kaskadenschatten, Nachbild (15.12.2026)
 import { Wetter } from './wetter.js'; // Echtes Wetter von Osterwieck (Open-Meteo): Wolken, Regen, Schnee, Nebel, Wind (14.12.2026)
 
@@ -133,6 +134,7 @@ const camera = new THREE.PerspectiveCamera(60, 1, 0.4, 30000);
 const himmelLicht = new THREE.HemisphereLight(0xffffff, 0x77808c, 1.9); scene.add(himmelLicht);
 const sonne = new THREE.DirectionalLight(0xfff4e0, 1.9); sonne.position.set(0.5, 1, 0.35); scene.add(sonne);
 const optik = new Optik({ renderer, scene, camera, sonne, stufe: () => STUFEN[stufe].name }); // Optik: Dunst, Kaskadenschatten (Ultra), Nachbild (Hoch/Ultra)
+const high = new High({ renderer, optik }); // High-Sicht nach dem Rauchen (high.js, nur lokal)
 function passeAn() {
 	renderer.setSize(innerWidth, innerHeight, false);
 	camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
@@ -660,7 +662,7 @@ async function starteWelt() {
 		try { fallschirm = new Fallschirm({ scene, ich, kam, grund, steuer, kurzTipp, andere, talwiese, landen: v => { if (v > 9) { stolper = { t: STOLPER_ZEIT, vx: Math.sin(ich.blick) * Math.min(8, v * 0.3), vz: Math.cos(ich.blick) * Math.min(8, v * 0.3) }; rumms(Math.min(1, v / 30)); } } }); talwiese?.teile.push(fallschirm); } catch (e) { console.warn('Fallschirm nicht geladen:', e); fallschirm = null; }
 			try { if (talwiese) { const { Fussball } = await import('./fussball.js'); talwiese.fussball = new Fussball(talwiese); talwiese.teile.push(talwiese.fussball); } } catch (e) { console.warn('Fußball nicht geladen:', e); } // Fußball-Minispiel auf den Sportplätzen (17.12.2026)
 		try { fallstein = starteFallstein(talwiese); wetter?.meldeDrinnen(() => fallstein?.drinnen?.()); } catch (e) { console.warn('Fallstein nicht geladen:', e); fallstein = null; } // Fallstein: nutzt Steuerung und Anzeige der Talwiese; unter Hütten- und Segeldach kein Regen
-		try { if (talwiese) { const { Bauset } = await import('./bauset.js'); talwiese.bauset = new Bauset(talwiese); talwiese.teile.push(talwiese.bauset); } } catch (e) { console.warn('Bauset nicht geladen:', e); } // Joint-Bauset (18.12.2026): sitzend auf Bank, Fahrzeugsitz, Wolke 7
+		try { if (talwiese) { const { Bauset } = await import('./bauset.js'); talwiese.high = high; talwiese.bauset = new Bauset(talwiese); talwiese.teile.push(talwiese.bauset); } } catch (e) { console.warn('Bauset nicht geladen:', e); } // Joint-Bauset (18.12.2026): sitzend auf Bank, Fahrzeugsitz, Wolke 7
 		try { hoefe = starteHoefe(talwiese); } catch (e) { console.warn('Höfe nicht geladen:', e); hoefe = null; } // Höfe: Rimbeck, Badersleben, Kater (nutzt Steuerung, Hinweise und Netzfeld der Talwiese)
 		try { maulwurf = starteMaulwurf(talwiese); wetter?.meldeDrinnen(() => maulwurf?.drinnen?.()); } catch (e) { console.warn('Maulwurfsalarm nicht geladen:', e); maulwurf = null; } // Maulwurfsalarm: nutzt Steuerung, Überblendung und Netzfeld der Talwiese
 	}
@@ -1981,6 +1983,7 @@ function bild(jetzt) {
 		welt.flugModus = fl; welt.flugHoehe = fl ? Math.max(0, fa.pos.y - (grund.boden(fa.pos.x, fa.pos.z, fa.pos.y, 3000)?.y ?? fa.pos.y)) : 0;
 	}
 	welt.update();
+	high.update(dt); // High-Sicht: Nachbild-Werte bzw. CSS-Filter (high.js)
 	optik.update();
 	optik.render(scene, camera);
 	egoHaende?.zeichne(renderer, camera); // Hände über das fertige Bild
@@ -1989,7 +1992,7 @@ function bild(jetzt) {
 requestAnimationFrame(bild);
 
 // Zum Prüfen in der Browser-Konsole: window.spiel
-window.spiel = { freisetzen, karte, schnell, pad, touch, renderer, Moto, ramm, tuning, oeffneTuning, aufTuning, get garage() { return garage; }, get stolper() { return stolper; }, ich, autos, fz, SPAWN, auswahl, holeFahrzeug, andere, netz, kam, tasten, touch, pad, steuer, get spuren() { return spuren; }, camera, scene, platzWechsel, setzeFahrzeugLicht, get platz() { return platz; }, get stufe() { return STUFEN[stufe].name; }, get welt() { return welt; }, get tageszeit() { return tageszeit; }, get zustand() { return zustand; }, get sitzplaetze() { return sitzplaetze; }, SITZ,get fps() { return fps; }, get talwiese() { return talwiese; }, get fallstein() { return fallstein; }, get fallschirm() { return fallschirm; }, get hoefe() { return hoefe; }, get wild() { return wild; }, get waffen() { return waffen; }, get rechenMs() { return rechenMs; }, get wetter() { return wetter; }, get egoHaende() { return egoHaende; }, get maulwurfSpiel() { return maulwurf; }, get einstellungen() { return einst; },einAus, geheNach, grund };
+window.spiel = { high, freisetzen, karte, schnell, pad, touch, renderer, Moto, ramm, tuning, oeffneTuning, aufTuning, get garage() { return garage; }, get stolper() { return stolper; }, ich, autos, fz, SPAWN, auswahl, holeFahrzeug, andere, netz, kam, tasten, touch, pad, steuer, get spuren() { return spuren; }, camera, scene, platzWechsel, setzeFahrzeugLicht, get platz() { return platz; }, get stufe() { return STUFEN[stufe].name; }, get welt() { return welt; }, get tageszeit() { return tageszeit; }, get zustand() { return zustand; }, get sitzplaetze() { return sitzplaetze; }, SITZ,get fps() { return fps; }, get talwiese() { return talwiese; }, get fallstein() { return fallstein; }, get fallschirm() { return fallschirm; }, get hoefe() { return hoefe; }, get wild() { return wild; }, get waffen() { return waffen; }, get rechenMs() { return rechenMs; }, get wetter() { return wetter; }, get egoHaende() { return egoHaende; }, get maulwurfSpiel() { return maulwurf; }, get einstellungen() { return einst; },einAus, geheNach, grund };
 
 Object.defineProperty(window.spiel, "rennen", { get: () => rennen });
 Object.defineProperty(window.spiel, "optik", { get: () => optik });

@@ -210,7 +210,7 @@ export class Wald {
 				const zuViel = this.ziehT > ZIEH_MAX;
 				this.jt = 1; this.zugAus = 1;
 				const s = this.ziehT; setTimeout(() => this.ausatmen(s, zuViel), 550);
-				this.high = Math.min(1, this.high + Math.min(0.25, s * 0.08));
+				this.high = Math.min(1, this.high + Math.min(0.25, s * 0.08)); T.high?.zug(s, zuViel);
 				if (this.jl <= 0.02) { this.jt = 0; T.api.kurzTipp('Aufgeraucht. Q: neuen drehen.', 2600); }
 			}
 		}
@@ -280,7 +280,7 @@ export class Wald {
 	// ---------- jedes Bild ----------
 	update(dt, jetzt, nah) {
 		const T = this.T, ich = T.api.ich, t = T.zeit;
-		if (!nah) { this.high = Math.max(0, this.high - dt / 140); const c = T.api.renderer.domElement; if (c.style.filter) c.style.filter = ''; return; } // weit weg: Farbfilter aus, Wirkung klingt weiter ab
+		if (!nah) { this.high = Math.max(0, this.high - dt / 140); return; } // weit weg: Wirkung (Schaukeln) klingt weiter ab; die Farben macht high.js
 		// zwei in derselben Hängematte (gleichzeitig E): die kleinere Kennung bleibt
 		if (T.modus?.von === this) for (const s of T.api.andere.values()) { const tw = T.twVon(s); if (tw?.hm === T.modus.i && s.id < ich.id) { T.api.kurzTipp('Die Hängematte ist schon belegt.'); T.beende(); break; } }
 		this.feuer.update(t, dt, 1);
@@ -324,14 +324,14 @@ export class Wald {
 			P.legeIn(f, mt.liege, new V3());
 			mt.h.setzeBelastung?.(1);
 			if (!j && tw.jt > 0) { j = M.baueJoint(); this.fremdJoints.set(s.id, j); }
-			if (j) { j.gruppe.visible = tw.jt > 0 && tw.jt !== 3; if (j.gruppe.visible) { P.rechteHand(f).add(j.gruppe); j.gruppe.position.set(0, -0.31, 0.03); j.gruppe.rotation.set(-1.2, 0, 0); j.setzeGlut(zieht ? 1 : 0.25 + 0.1 * Math.sin(t * 3)); } }
+			if (j) { j.gruppe.visible = tw.jt > 0 && tw.jt !== 3; if (j.gruppe.visible) { P.rechteHand(f).add(j.gruppe); j.gruppe.scale.setScalar(1.4); P.jointInHand(j.gruppe, f); j.setzeGlut(zieht ? 1 : 0.25 + 0.1 * Math.sin(t * 3)); } }
 			s.schild.position.set(mt.liege.x, mt.liege.y + 1.1, mt.liege.z);
 		}
 		for (const mt of this.matten) if (!belegt.has(mt.i)) mt.h.setzeBelastung?.(Math.max(0, (mt.last = (mt.last || 0) * 0.9)));
 		// mein Joint in der Hand
 		const mj = this.meinJoint;
 		mj.gruppe.visible = this.jt > 0 && this.jt !== 3 && ich.imAuto < 0;
-		if (mj.gruppe.visible) { P.rechteHand(ich.figur).add(mj.gruppe); mj.gruppe.position.set(0, -0.31, 0.03); mj.gruppe.rotation.set(-1.2, 0, 0); mj.gruppe.scale.set(1, 1, 0.45 + 0.55 * this.jl); mj.setzeGlut(this.jt === 2 ? 1 : 0.25 + 0.1 * Math.sin(t * 3)); }
+		if (mj.gruppe.visible) { P.rechteHand(ich.figur).add(mj.gruppe); mj.gruppe.scale.set(1.4, 1.4, 1.4 * (0.45 + 0.55 * this.jl)); P.jointInHand(mj.gruppe, ich.figur); mj.setzeGlut(this.jt === 2 ? 1 : 0.25 + 0.1 * Math.sin(t * 3)); } // 18.12.: richtig herum (Mundstück zum Mund)
 		// zu Fuß mit Joint: Arm hält ihn, aus dem Wäldchen nimmt man ihn nicht mit
 		if (this.jt > 0 && T.modus?.von !== this) {
 			if (!this.imWald(ich.pos) || ich.imAuto >= 0) { this.legeAb(); T.api.kurzTipp('Der Joint bleibt im Wäldchen (liegt am Feuer).', 2600); }
@@ -357,8 +357,7 @@ export class Wald {
 		// Ego-Wirkung nach ein paar Zügen: sanftes Schaukeln und kräftigere Farben, klingt langsam ab
 		this.high = Math.max(0, this.high - dt / 140);
 		this.hustT = Math.max(0, this.hustT - dt);
-		const c = T.api.renderer.domElement, filterText = this.high > 0.02 ? `saturate(${(1 + this.high * 0.45).toFixed(3)}) contrast(${(1 + this.high * 0.06).toFixed(3)})` : '';
-		if (c.style.filter !== filterText) c.style.filter = filterText;
+		// Farben/Glühen nach den Zügen: high.js (18.12.2026, für alle Joints gleich)
 		// Tafel mit Hinweisen in der Hängematte
 		if (T.modus?.von === this) {
 			const halter = this.halter(), name = halter && halter !== ich.id ? T.api.andere.get(halter)?.name : null;

@@ -263,11 +263,12 @@ export class Bauset {
 		j.gruppe.visible = zeigen;
 		if (zeigen) {
 			const hand = P.rechteHand(f); if (j.gruppe.parent !== hand) hand.add(j.gruppe);
-			j.gruppe.position.set(0, -0.31, 0.03); j.gruppe.rotation.set(-1.2, 0, 0); j.gruppe.scale.set(1, 1, 0.45 + 0.55 * this.jl);
+			j.gruppe.scale.set(1.4, 1.4, 1.4 * (0.45 + 0.55 * this.jl)); // Lage nach der Haltung (unten): Mundstück zum Mund
 			j.setzeGlut(this.zieht ? 1 : 0.25 + 0.1 * Math.sin(this.T.zeit * 3));
 			if (this.zugArm > 0.02) this.handZumMund(f, this.zugArm);
 			else if (this.zugWar) ruhe(f);
 			this.zugWar = this.zugArm > 0.02;
+			P.jointInHand(j.gruppe, f);
 		}
 	}
 	nachKamera() { if (this.baut || this.zugArm > 0.02) this.pose(); }
@@ -282,7 +283,7 @@ export class Bauset {
 		dir.y = Math.max(dir.y, 0.1);
 		this.rauch.stoss(mund, dir.multiplyScalar(zuViel ? 1.3 : 0.7), Math.round(5 + dauer * 4), zuViel ? 1.3 : 0.55 + dauer * 0.2);
 		this.rauchBis = performance.now() + 9000;
-		if (ich) { if (zuViel) { this.T.ton.husten(); this.hust = 1.2; this.T.api.kurzTipp('Zu lange gezogen!', 1600); } else this.T.ton.ausatmen(); }
+		if (ich) { this.T.high?.zug(dauer, zuViel); if (zuViel) { this.T.ton.husten(); this.hust = 1.2; this.T.api.kurzTipp('Zu lange gezogen!', 1600); } else this.T.ton.ausatmen(); }
 	}
 
 	// ---------- Mitspieler: ihr Bau und ihr Joint ----------
@@ -311,11 +312,11 @@ export class Bauset {
 				e.joint.gruppe.visible = hat;
 				if (hat) {
 					const hand = P.rechteHand(f); if (e.joint.gruppe.parent !== hand) hand.add(e.joint.gruppe);
-					e.joint.gruppe.position.set(0, -0.31, 0.03); e.joint.gruppe.rotation.set(-1.2, 0, 0); e.joint.gruppe.scale.set(1, 1, 0.45 + 0.55 * klemme(jh[0] / 100));
+					e.joint.gruppe.scale.set(1.4, 1.4, 1.4 * (0.45 + 0.55 * klemme(jh[0] / 100)));
 					const zieht = jh[1] ? 1 : 0; e.arm = (e.arm || 0) + (zieht - (e.arm || 0)) * Math.min(1, dt * 6);
 					e.joint.setzeGlut(zieht ? 1 : 0.25 + 0.1 * Math.sin(t * 3));
 					if (e.arm > 0.02) this.handZumMund(f, e.arm); else if (e.armWar) ruhe(f);
-					e.armWar = e.arm > 0.02;
+					e.armWar = e.arm > 0.02; P.jointInHand(e.joint.gruppe, f);
 					if (e.war && !zieht) setTimeout(() => this.ausatmen(f, 1.5, false, false), 450);
 					e.war = zieht;
 				}
