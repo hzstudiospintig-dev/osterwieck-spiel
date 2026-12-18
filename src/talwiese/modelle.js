@@ -817,7 +817,11 @@ export function baueJoint() {
 	gruppe.add(netz(t, einmal('s:papier', () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide })), false));
 	const glutStoff = new THREE.MeshStandardMaterial({ color: 0x3a3632, emissive: 0xff5a14, emissiveMap: B.glut(), emissiveIntensity: 0.4, roughness: 1 });
 	const glut = new THREE.Mesh(knick(new THREE.SphereGeometry(0.0064, 8, 6).scale(1, 1, 0.55).translate(0, 0, 0.0862)), glutStoff); gruppe.add(glut);
-	return { gruppe, laenge: LANG, setzeGlut(f) { const k = klemme(f); glutStoff.emissiveIntensity = 0.25 + 5 * k; glutStoff.color.set(0x3a3632).lerp(_f.set(0x5a1c08), k); } };
+	// 18.12.2026: Glühen um die Glut (von außen auf ein paar Meter zu erkennen) und graue Asche-Spitze
+	const asche = new THREE.Mesh(knick(new THREE.SphereGeometry(0.0058, 8, 5).scale(1, 1, 0.4).translate(0, 0, 0.0895)), einmal('s:asche', () => new THREE.MeshStandardMaterial({ color: 0x8a8682, roughness: 1 }))); gruppe.add(asche);
+	const glanzStoff = new THREE.MeshBasicMaterial({ color: 0xff7a2a, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false });
+	const glanz = new THREE.Mesh(einmal('g:jointglanz', () => new THREE.SphereGeometry(0.011, 8, 6)), glanzStoff); glanz.position.set(0, -0.004, 0.086); glanz.renderOrder = 4; gruppe.add(glanz);
+	return { gruppe, laenge: LANG, setzeGlut(f) { const k = klemme(f); glutStoff.emissiveIntensity = 0.25 + 5 * k; glutStoff.color.set(0x3a3632).lerp(_f.set(0x5a1c08), k); glanzStoff.opacity = 0.18 + 0.55 * k; glanz.scale.setScalar(0.8 + 0.6 * k); } };
 }
 
 // ───────────────────────── 8. Rauch ─────────────────────────

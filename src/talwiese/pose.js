@@ -86,3 +86,33 @@ export function jointInHand(g, f) {
 	f.gruppe.getWorldDirection(fV);
 	richteJoint(g, fM, fH, fV);
 }
+
+// Joint gut sichtbar halten (18.12.2026, Nachbesserung nach Bildprüfung): Die rechte Hand hält den Joint vor der Brust – in der Ego-Sicht im unteren
+// Bildrand, von außen auf 3–5 m klar zu sehen –, beim Zug (z 0…1) wandert sie zum Mund. Der Joint liegt zwischen Daumen und Zeige-/Mittelfinger
+// und ragt mit gut 10 cm aus der Faust: Mundstück zum Gesicht, Glut schräg nach vorn-links außen. auge = Kamera (Ego in der
+// Hängematte: Kopf aufgestützt). Überschreibt die Armhaltung (figur.greife) – nach allen anderen Haltungen aufrufen.
+const kQ = new THREE.Quaternion(), kV = new THREE.Vector3(), kR = new THREE.Vector3(), kO = new THREE.Vector3(0, 1, 0), kE = new THREE.Vector3(), kM = new THREE.Vector3(), kT = new THREE.Vector3(), kD = new THREE.Vector3(), kH = new THREE.Vector3();
+const wch = t => t * t * (3 - 2 * t);
+export function jointHand(g, f, z = 0, auge = null) { // auge: Kamera (Ego-Sicht in der Hängematte), sonst Auge und Blick der Figur
+	const gr = f.gruppe; gr.updateWorldMatrix(true, false); gr.getWorldQuaternion(kQ);
+	if (auge) auge.getWorldDirection(kV); else kV.set(0, 0, 1).applyQuaternion(kQ); kV.y = 0; // Ego: die Hand folgt dem Blick if (kV.lengthSq() < 1e-4) kV.set(0, 0, 1); kV.normalize(); // Blick (waagerecht)
+	kR.copy(kV).cross(kO).normalize();                                                                      // rechts der Figur
+	if (auge) kE.copy(auge.position); else { f.augeLokal(kE, 0.04, 0); gr.localToWorld(kE); }
+	f.augeLokal(kM, 0.06, 0.08); gr.localToWorld(kM); kM.addScaledVector(kV, 0.03);                          // vor dem Mund
+	const u = wch(Math.min(1, Math.max(0, z)));
+	// Ruhe: vor der Brust rechts – ohne Kamera im Maß der Figur (gilt auch liegend), mit Kamera (Ego) vor dem Blick, unten rechts im Bild
+	if (auge) kT.copy(kE).addScaledVector(kV, 0.4).addScaledVector(kO, -0.23).addScaledVector(kR, 0.12);
+	else { f.augeLokal(kT, 0.04, 0); kT.x -= 0.12; kT.y -= 0.17; kT.z += 0.4; gr.localToWorld(kT); }
+	kT.lerp(kM, u);
+	f.greife([null, gr.worldToLocal(kT.clone())]);
+	// Richtung des Joints: in Ruhe schräg nach vorn-links-oben (man sieht ihn der Länge nach), am Mund geradeaus
+	const h = rechteHand(f); h.updateWorldMatrix(true, false); h.localToWorld(kH.set(0, -0.3, 0.02));
+	f.augeLokal(kM, 0.06, 0.08); gr.localToWorld(kM);                                                         // Mund der Figur
+	kT.subVectors(kH, kM).normalize();                                                                         // vom Mund weg (Glut außen)
+	kD.copy(kV).multiplyScalar(0.45).addScaledVector(kR, -0.8).addScaledVector(kO, 0.35).normalize().addScaledVector(kT, 0.7).normalize() // quer + vom Mund weg
+		.lerp(kT.addScaledVector(kV, 0.3).normalize(), u).normalize();
+	kH.addScaledVector(kD, -0.03).addScaledVector(kO, 0.012);                                                  // Griff nahe am Mundstück, Daumenseite
+	if (!g.parent) return;
+	kQ.setFromUnitVectors(Z, kD); g.parent.updateWorldMatrix(true, false); g.parent.getWorldQuaternion(jE);
+	g.position.copy(g.parent.worldToLocal(kH)); g.quaternion.copy(jE.invert().multiply(kQ));
+}

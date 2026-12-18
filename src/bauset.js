@@ -263,19 +263,17 @@ export class Bauset {
 		j.gruppe.visible = zeigen;
 		if (zeigen) {
 			const hand = P.rechteHand(f); if (j.gruppe.parent !== hand) hand.add(j.gruppe);
-			j.gruppe.scale.set(1.4, 1.4, 1.4 * (0.45 + 0.55 * this.jl)); // Lage nach der Haltung (unten): Mundstück zum Mund
-			j.setzeGlut(this.zieht ? 1 : 0.25 + 0.1 * Math.sin(this.T.zeit * 3));
-			if (this.zugArm > 0.02) this.handZumMund(f, this.zugArm);
-			else if (this.zugWar) ruhe(f);
-			this.zugWar = this.zugArm > 0.02;
-			P.jointInHand(j.gruppe, f);
-		}
+			j.gruppe.scale.set(1.8, 1.8, 1.8 * (0.45 + 0.55 * this.jl));
+			j.setzeGlut(this.zieht ? 1 : 0.45 + 0.12 * Math.sin(this.T.zeit * 3));
+			this.halte(j.gruppe, f, this.zugArm, this);
+		} else if (this.hielt) { this.hielt = false; ruhe(f); }
 	}
-	nachKamera() { if (this.baut || this.zugArm > 0.02) this.pose(); }
-	handZumMund(f, z) {
-		const sp = schoss(f, this.w), mund = f.augeLokal(this.v, 0.06, 0.1);
-		const ruheP = sp.clone().add(new V3(-0.1, 0.12, 0.08));
-		f.greife([null, ruheP.lerp(mund, weich(klemme(z)))]);
+	nachKamera() { if (this.baut || this.jl > 0) this.pose(); }
+	// am Steuer während der Fahrt bleibt die Hand am Lenkrad (Joint nur zwischen den Fingern), sonst gut sichtbar vor der Brust bzw. am Mund
+	faehrt(f) { const pl = f.gruppe.userData.platz; if (!pl || !pl.endsWith(':0')) return false; const a = this.T.api.fz(+pl.split(':')[0]); return !!a && Math.abs(a.fahrt ?? a.tempo ?? 0) > 0.6; }
+	halte(g, f, z, merk) {
+		if (this.faehrt(f)) { if (merk.hielt) { merk.hielt = false; ruhe(f); } P.jointInHand(g, f); return; }
+		P.jointHand(g, f, z); merk.hielt = true;
 	}
 	ausatmen(f, dauer, zuViel, ich) {
 		const mund = new V3(); f.gruppe.updateWorldMatrix(true, false); f.augeLokal(mund, 0.12, 0.08); f.gruppe.localToWorld(mund);
@@ -310,13 +308,13 @@ export class Bauset {
 			if (hat && !e.joint) e.joint = M.baueJoint();
 			if (e.joint) {
 				e.joint.gruppe.visible = hat;
+				if (!hat && e.hielt) { e.hielt = false; ruhe(f); }
 				if (hat) {
 					const hand = P.rechteHand(f); if (e.joint.gruppe.parent !== hand) hand.add(e.joint.gruppe);
-					e.joint.gruppe.scale.set(1.4, 1.4, 1.4 * (0.45 + 0.55 * klemme(jh[0] / 100)));
+					e.joint.gruppe.scale.set(1.8, 1.8, 1.8 * (0.45 + 0.55 * klemme(jh[0] / 100)));
 					const zieht = jh[1] ? 1 : 0; e.arm = (e.arm || 0) + (zieht - (e.arm || 0)) * Math.min(1, dt * 6);
 					e.joint.setzeGlut(zieht ? 1 : 0.25 + 0.1 * Math.sin(t * 3));
-					if (e.arm > 0.02) this.handZumMund(f, e.arm); else if (e.armWar) ruhe(f);
-					e.armWar = e.arm > 0.02; P.jointInHand(e.joint.gruppe, f);
+					this.halte(e.joint.gruppe, f, e.arm, e);
 					if (e.war && !zieht) setTimeout(() => this.ausatmen(f, 1.5, false, false), 450);
 					e.war = zieht;
 				}

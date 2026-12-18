@@ -175,7 +175,7 @@ export class Wald {
 		this.ziehLogik(dt, ziehen);
 		this.zielLogik(dt, zielen);
 		// Haltung und Lage
-		const rauch = this.jt === 2 ? Math.min(1, this.ziehT * 3) : Math.max(0, (this.zugAus || 0));
+		const rauch = this.jt === 2 ? Math.min(1, this.ziehT * 3) : Math.max(0, (this.zugAus || 0)); this.rauchArm = rauch;
 		this.zugAus = Math.max(0, (this.zugAus || 0) - dt * 2.5);
 		P.liegen(f, this.jt === 3 ? 0.35 : rauch, this.ziel ? Math.min(1, this.zielT * 4) * 0.8 : (this.wurfAus || 0), this.jt > 0 ? 1 : 0);
 		this.wurfAus = Math.max(0, (this.wurfAus || 0) - dt * 3);
@@ -309,7 +309,7 @@ export class Wald {
 			let j = this.fremdJoints.get(s.id);
 			if (!tw || !Number.isInteger(tw.hm) || !this.matten[tw.hm] || s.imAuto >= 0) {
 				if (j) j.gruppe.visible = (tw?.jt || 0) > 0 && s.imAuto < 0;
-				if (j?.gruppe.visible) { j.setzeGlut(0.25); P.rechteHand(s.figur).add(j.gruppe); }
+				if (j?.gruppe.visible) { j.setzeGlut(0.25); P.rechteHand(s.figur).add(j.gruppe); j.gruppe.scale.setScalar(1.8); P.jointInHand(j.gruppe, s.figur); }
 				continue;
 			}
 			belegt.add(tw.hm);
@@ -324,14 +324,14 @@ export class Wald {
 			P.legeIn(f, mt.liege, new V3());
 			mt.h.setzeBelastung?.(1);
 			if (!j && tw.jt > 0) { j = M.baueJoint(); this.fremdJoints.set(s.id, j); }
-			if (j) { j.gruppe.visible = tw.jt > 0 && tw.jt !== 3; if (j.gruppe.visible) { P.rechteHand(f).add(j.gruppe); j.gruppe.scale.setScalar(1.4); P.jointInHand(j.gruppe, f); j.setzeGlut(zieht ? 1 : 0.25 + 0.1 * Math.sin(t * 3)); } }
+			if (j) { j.gruppe.visible = tw.jt > 0 && tw.jt !== 3; if (j.gruppe.visible) { P.rechteHand(f).add(j.gruppe); j.gruppe.scale.setScalar(1.8); P.jointHand(j.gruppe, f, s.rz || 0); j.setzeGlut(zieht ? 1 : 0.25 + 0.1 * Math.sin(t * 3)); } }
 			s.schild.position.set(mt.liege.x, mt.liege.y + 1.1, mt.liege.z);
 		}
 		for (const mt of this.matten) if (!belegt.has(mt.i)) mt.h.setzeBelastung?.(Math.max(0, (mt.last = (mt.last || 0) * 0.9)));
 		// mein Joint in der Hand
 		const mj = this.meinJoint;
 		mj.gruppe.visible = this.jt > 0 && this.jt !== 3 && ich.imAuto < 0;
-		if (mj.gruppe.visible) { P.rechteHand(ich.figur).add(mj.gruppe); mj.gruppe.scale.set(1.4, 1.4, 1.4 * (0.45 + 0.55 * this.jl)); P.jointInHand(mj.gruppe, ich.figur); mj.setzeGlut(this.jt === 2 ? 1 : 0.25 + 0.1 * Math.sin(t * 3)); } // 18.12.: richtig herum (Mundstück zum Mund)
+		if (mj.gruppe.visible) { P.rechteHand(ich.figur).add(mj.gruppe); mj.gruppe.scale.set(1.8, 1.8, 1.8 * (0.45 + 0.55 * this.jl)); if (T.modus?.von === this) P.jointHand(mj.gruppe, ich.figur, this.rauchArm || 0, T.api.kam.ego ? T.api.camera : null); else P.jointInHand(mj.gruppe, ich.figur); mj.setzeGlut(this.jt === 2 ? 1 : 0.25 + 0.1 * Math.sin(t * 3)); } // 18.12.: richtig herum (Mundstück zum Mund)
 		// zu Fuß mit Joint: Arm hält ihn, aus dem Wäldchen nimmt man ihn nicht mit
 		if (this.jt > 0 && T.modus?.von !== this) {
 			if (!this.imWald(ich.pos) || ich.imAuto >= 0) { this.legeAb(); T.api.kurzTipp('Der Joint bleibt im Wäldchen (liegt am Feuer).', 2600); }

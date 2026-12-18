@@ -42,7 +42,7 @@ export class Spiele {
 		this.F = F; this.T = F.T; const G = F.insel.gruppe;
 		this.best = merke();
 		// die Runde
-		this.joint = M.baueJoint(); this.joint.gruppe.scale.setScalar(1.6); G.add(this.joint.gruppe);
+		this.joint = M.baueJoint(); this.joint.gruppe.scale.setScalar(1.8); G.add(this.joint.gruppe);
 		this.halter = 'tariq'; this.hPos = 0; this.rk = 0; this.rBes = ''; this.rSende = 0; this.phase = 'warten'; this.pt = 2; this.flug = null; this.zuege = 0;
 		this.ringe = 0; this.serie = 0; this.fr = 0; this.zug = 0; this.zone = [0.55, 0.75]; this.hust = 0; this.high = 0;
 		this.ringNetze = [0, 1, 2, 3, 4, 5].map(() => { const r = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.02, 6, 20), new THREE.MeshBasicMaterial({ color: 0xe8ecf0, transparent: true, opacity: 0, depthWrite: false })); r.visible = false; G.add(r); return { m: r, t: 9, v: new V3() }; });
@@ -55,7 +55,7 @@ export class Spiele {
 		// gemeinsamer Joint der Hängematten
 		this.mk = 0; this.mh = ''; this.mb = 0; this.ml = 0; this.mVon = ''; this.mSende = 0; this.mFlug = null; this.mWeg = 0;
 		this.mZieht = 0; this.mZiehT = 0; this.mZiel = null; this.mArm = 0; this.mzFremd = new Map();
-		this.mJoint = M.baueJoint(); this.mJoint.gruppe.scale.setScalar(1.3); this.mJoint.gruppe.visible = false; G.add(this.mJoint.gruppe);
+		this.mJoint = M.baueJoint(); this.mJoint.gruppe.scale.setScalar(1.8); this.mJoint.gruppe.visible = false; G.add(this.mJoint.gruppe);
 		this.marke = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.03, 8, 26), new THREE.MeshBasicMaterial({ color: 0x7dff9a, transparent: true, opacity: 0.9, depthTest: false }));
 		this.marke.rotation.x = Math.PI / 2; this.marke.renderOrder = 10; this.marke.visible = false; G.add(this.marke);
 		this.punkte = 0; this.tQ = this.tF = false; this.qVor = false; this.fVor = false; this.angelegt = new Set();
@@ -222,7 +222,7 @@ export class Spiele {
 	// Joint der Runde richtig herum in die Hand dessen, der ihn hält (Freund oder Spieler)
 	halteRichtig(k) {
 		const fr = this.F.freunde, j = this.joint.gruppe;
-		if (k.startsWith('p:')) { const f = this.figurVon(k.slice(2)); if (f) P.jointInHand(j, f); return; }
+		if (k.startsWith('p:')) { const id = k.slice(2), f = this.figurVon(id); if (f) P.jointHand(j, f, id === this.meineId() ? Math.min(1, this.zug * 4 + (this.nachZug || 0)) : 0); return; }
 		const n = fr.nach[k]; if (!n) return;
 		const hand = fr.hand(n, new V3()), mund = fr.kopf(n).clone(), vor = n.figur.gruppe.getWorldDirection(new V3());
 		P.richteJoint(j, mund, hand, vor);
@@ -327,7 +327,7 @@ export class Spiele {
 			j.gruppe.position.lerpVectors(fl.a, fl.b, u).y += Math.sin(Math.PI * u) * 0.3; j.gruppe.rotation.set(fl.t * 8, fl.t * 3, 0); j.setzeGlut(0.4);
 			if (u >= 1) this.mFlug = null;
 		} else if (this.mh && !this.mb && this.handVonId(this.mh, j.gruppe.position)) {
-			j.gruppe.visible = true; const f = this.figurVon(this.mh); if (f) P.jointInHand(j.gruppe, f); // richtig herum: Mundstück zum Mund, Glut nach außen
+			j.gruppe.visible = true; const f = this.figurVon(this.mh), ich = this.mh === this.meineId(); if (f) P.jointHand(j.gruppe, f, ich ? this.mArm : (T.api.andere.get(this.mh)?.mzArm || 0), ich && T.api.kam.ego ? T.api.camera : null); // gut sichtbar vor der Brust, Mundstück zum Mund
 			const zieht = this.mh === ich ? this.mZieht : this.T.twVon(T.api.andere.get(this.mh))?.mz; j.setzeGlut(zieht ? 1 : 0.2 + 0.1 * Math.sin(t * 3));
 		} else j.gruppe.visible = false;
 	}
