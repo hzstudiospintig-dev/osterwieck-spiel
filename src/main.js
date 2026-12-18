@@ -1650,6 +1650,7 @@ function vomMitspieler(id, m) {
 	if (!m || typeof m !== 'object') return;
 	if (m.t === 'rz') { rennen?.empfange(m); return; } // Rennen: Bestzeiten der anderen
 	if (m.t === 'rg') { rennen?.netzGruppe(m, true); return; } // Rennen/Drift mit mehreren: an alle weiter
+	if (m.t === 'fb') { netz.rundruf(m); talwiese?.fussball?.empfange(m); return; } // Fußball: Ball vom Besitzer an alle weiter (fussball.js)
 	if (m.t === 'hallo') { if (zustand === 'spiel') begruesse(id, m); else wartende.push({ id, m }); return; }
 	const s = andere.get(id); if (!s) return;
 	s.zuletzt = performance.now();
@@ -1722,6 +1723,7 @@ async function verbindeNeu(code) {
 function vomGastgeber(m) {
 	if (m?.t === 'rz') { rennen?.empfange(m); return; } // Rennen
 	if (m?.t === 'rg') { rennen?.netzGruppe(m, false); return; } // Rennen/Drift mit mehreren
+	if (m?.t === 'fb') { talwiese?.fussball?.empfange(m); return; } // Fußball: Lage des Balls (fussball.js)
 	if (m?.t === 'st') { empfangeStoss(m); return; } // Stoß beim Rammen für mein Auto
 	if (!m || m.t !== 'w') return;
 	if (wetter) wetter.setzeHost(typeof m.we === 'string' ? m.we : null); // Wetter des Gastgebers gilt (wetter.js)
