@@ -324,6 +324,8 @@ export function baueMotoModell(spec) {
 		gruppe, raeder: [radV, radH], vorderraeder: [lenkKern], radstand: AV.z - AH.z, laenge: 2.1, breite: LENKER.breit, zVorn: AV.z, zHinten: AH.z,
 		sitze: [{ x: SITZ.x, z: SITZ.z }], sitzY: SITZ_Y, spur: 0, radR: AV.y, licht, dreiecke, dreieckeFern, hoehe: 1.25, stufen,
 		egoPunkt: new THREE.Vector3(0, 1.36, 0.04), // Auge der Ego-Sicht: über dem Lenker
+		// 18.12.2026: Griffmitten im Rahmen des Lenkkopfs (dreht mit dem Lenker) und die Teile dazu: die Hände des Fahrers greifen jedes Bild dorthin (griffe())
+		lenk: { rahmen, kern: lenkKern, griffe: [1, -1].map(s => new THREE.Vector3(s * (LENKER.breit / 2 - 0.05), LENKER.y + 0.02, LENKER.z - 0.04).applyMatrix4(zuLenk)) },
 		intern: { M: null, kz: kzMat, lack: null, radMat: null, glasMat: null, fluegel: null, neon: null },
 	};
 }
@@ -345,6 +347,14 @@ export class Moto extends Auto {
 		this.lp = 0; this.lpv = 0;               // Nicken in der Luft (rad, Nase hoch positiv) und Drehgeschwindigkeit: mit Pfeil hoch/runter steuerbar
 		this.ereignis = null;                    // für main.js: { art: 'abwurf' | 'landung', staerke }
 		this.tankPlatz = null;
+	}
+
+	// Griffmitten links (+X) und rechts in Koordinaten der Motorrad-Gruppe, mit dem aktuellen Lenkeinschlag (18.12.2026, Hände am Lenker)
+	griffe(out) {
+		const L = this.modell.lenk; if (!L) return null;
+		L.rahmen.updateMatrix(); L.kern.updateMatrix();
+		for (let i = 0; i < 2; i++) out[i].copy(L.griffe[i]).applyMatrix4(L.kern.matrix).applyMatrix4(L.rahmen.matrix);
+		return out;
 	}
 
 	// Keine Tuning-Garage fürs Motorrad

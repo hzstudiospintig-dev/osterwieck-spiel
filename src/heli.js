@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { baueSchatten } from './figur.js';
 import { profilKoerper, registriereFahrzeug, meldeFahrzeugAb, LICHT_AUS } from './autos.js';
+import * as netzLage from './fahrzeuge/netzlage.js'; // flüssiges Mitfliegen (Copilot, Mitspieler), 18.12.2026
 
 // Landeplatz nahe der Aral-Tankstelle (Wunsch 04.12.): ca. 170 m südlich, ebene freie Fläche, 21 m neben einem Zufahrtsweg
 export const LANDEPLATZ = { x: -868, z: -312, drehung: 1.08, halb: 11 };
@@ -285,11 +286,10 @@ export class Heli {
 
 	// Für Helis, die jemand anderes fliegt oder die leer stehen.
 	folge(dt, welt) {
-		if (this.zielPos) {
-			const k = Math.min(1, dt * 10);
-			this.gruppe.position.lerp(this.zielPos, k);
-			this.gruppe.quaternion.slerp(this.zielQuat, k);
+		if (this.zielPos) { // Vorausrechnung statt Treppe (netzlage.js): Copilot und Zuschauer sehen den Heli ruckelfrei
+			const e = netzLage.folge(this, dt);
 			this.pos.copy(this.gruppe.position);
+			if (e) { this.neig = e.x; this.richtung = e.y; this.wank = e.z; } // Kamera (Ego-Gier, Rollen) folgt dem Modell, nicht den Meldungen
 		}
 		if (!this.fahrer) {
 			this.rotor = Math.max(0, this.rotor - dt / 6); // Motor aus: Rotor läuft aus
@@ -324,15 +324,16 @@ export class Heli {
 
 	// Lage als kurze Zahlenliste fürs Netz (ro = Rotor-Drehzahl, b = steht am Boden)
 	lage() { return this.alsLage(this.gruppe.position, this.gruppe.quaternion); }
-	lageZiel() { return this.zielPos ? this.alsLage(this.zielPos, this.zielQuat) : this.lage(); }
-	alsLage(p, q) {
-		return { p: [r2(p.x), r2(p.y), r2(p.z)], q: [r4(q.x), r4(q.y), r4(q.z), r4(q.w)], s: r2(this.tempo), d: r4(this.richtung), ro: r2(this.rotor), b: this.amBoden ? 1 : 0 };
+	lageZiel() { if (!this.zielPos) return this.lage(); netzLage.rechne(this); return { ...this.alsLage(this.zielPos, this.zielQuat, true), ...netzLage.zielFelder(this) }; }
+	// v = Geschwindigkeit, g = Drehrate (für die Vorausrechnung bei den anderen, netzlage.js)
+	alsLage(p, q, ohneV = false) {
+		return { p: [r2(p.x), r2(p.y), r2(p.z)], q: [r4(q.x), r4(q.y), r4(q.z), r4(q.w)], s: r2(this.tempo), d: r4(this.richtung), ro: r2(this.rotor), b: this.amBoden ? 1 : 0,
+			...(ohneV || this.amBoden ? null : netzLage.bewegungsFelder(this.vx, this.vy, this.vz, this.drehrate)) };
 	}
 
 	setzeLage(l, sofort = false) {
-		if (!this.zielPos) this.zielPos = new THREE.Vector3();
-		this.zielPos.set(l.p[0], l.p[1], l.p[2]); this.zielQuat.set(l.q[0], l.q[1], l.q[2], l.q[3]);
-		this.tempo = l.s || 0; this.richtung = l.d || 0;
+		netzLage.merke(this, l, sofort);
+		this.tempo = l.s || 0;
 		this.rotor = THREE.MathUtils.clamp(+l.ro || 0, 0, 1); this.amBoden = l.b !== 0;
 		if (sofort || !this.gruppe.visible) {
 			this.gruppe.position.copy(this.zielPos); this.gruppe.quaternion.copy(this.zielQuat); this.pos.copy(this.zielPos);

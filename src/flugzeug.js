@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { registriereFahrzeug, meldeFahrzeugAb } from './autos.js';
 import { baueKunstflug, baueBuschflieger } from './flugzeug_modelle.js';
+import * as netzLage from './fahrzeuge/netzlage.js'; // flüssiges Mitfliegen (Mitflieger, Zuschauer), 18.12.2026
 
 const G = 9.81;
 const klemme = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -52,6 +53,7 @@ const REIB = [0.2, 0.07, 0.12, 0.09, 0.16, 0.14, 0.09, 0.2, 0.34, 0.18];
 const _v = new THREE.Vector3(), _f = new THREE.Vector3(), _u = new THREE.Vector3(), _l = new THREE.Vector3(), _ur = new THREE.Vector3(), _lr = new THREE.Vector3();
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _e = new THREE.Euler();
 
+const _gw = new THREE.Vector3(); // Drehrate in Weltachsen (Gieren um die Hochachse) für die Netzmeldung
 export class Flugzeug {
 	constructor(id, scene, opt) {
 		this.id = id; this.istHeli = true; this.istFlugzeug = true; // istHeli: „fliegt“ (Ein-/Aussteigen, Netz, Ton, Hinweise in main.js wie beim Hubschrauber)
@@ -310,10 +312,8 @@ export class Flugzeug {
 	// Für Flugzeuge, die jemand anderes fliegt oder die leer stehen.
 	folge(dt, welt) {
 		if (this.zielPos) {
-			const k = Math.min(1, dt * 10);
 			this.vorQ.copy(this.gruppe.quaternion);
-			this.gruppe.position.lerp(this.zielPos, k);
-			this.gruppe.quaternion.slerp(this.zielQuat, k);
+			netzLage.folge(this, dt); // Vorausrechnung statt Treppe (netzlage.js)
 			this.pos.copy(this.gruppe.position); this.q.copy(this.gruppe.quaternion);
 			// Ruderausschläge aus der Drehbewegung ablesen (bei Mitspielern kommt nur die Lage übers Netz)
 			if (dt > 0.001) {
@@ -352,13 +352,13 @@ export class Flugzeug {
 
 	// Lage als kurze Zahlenliste fürs Netz (ro = Propeller-Drehzahl, b = steht am Boden); Ruderausschläge liest der Empfänger aus der Drehbewegung ab
 	lage() { return this.alsLage(this.gruppe.position, this.gruppe.quaternion); }
-	lageZiel() { return this.zielPos ? this.alsLage(this.zielPos, this.zielQuat) : this.lage(); }
-	alsLage(p, q) {
-		return { p: [r2(p.x), r2(p.y), r2(p.z)], q: [r4(q.x), r4(q.y), r4(q.z), r4(q.w)], s: r2(this.v), d: r4(this.richtung), ro: r2(this.rotor), b: this.amBoden ? 1 : 0 };
+	lageZiel() { if (!this.zielPos) return this.lage(); netzLage.rechne(this); return { ...this.alsLage(this.zielPos, this.zielQuat, true), ...netzLage.zielFelder(this) }; }
+	alsLage(p, q, ohneV = false) { // v, g: Geschwindigkeit und Drehrate für die Vorausrechnung bei den anderen (netzlage.js)
+		return { p: [r2(p.x), r2(p.y), r2(p.z)], q: [r4(q.x), r4(q.y), r4(q.z), r4(q.w)], s: r2(this.v), d: r4(this.richtung), ro: r2(this.rotor), b: this.amBoden ? 1 : 0,
+			...(ohneV ? null : netzLage.bewegungsFelder(this.vx, this.vy, this.vz, this.amBoden ? 0 : _gw.copy(this.w).applyQuaternion(this.q).y)) };
 	}
 	setzeLage(l, sofort = false) {
-		if (!this.zielPos) this.zielPos = new THREE.Vector3();
-		this.zielPos.set(l.p[0], l.p[1], l.p[2]); this.zielQuat.set(l.q[0], l.q[1], l.q[2], l.q[3]).normalize();
+		netzLage.merke(this, l, sofort);
 		this.v = l.s || 0; this.richtung = l.d || 0;
 		this.rotor = klemme(+l.ro || 0, 0, 1); this.amBoden = l.b !== 0;
 		this.schub = klemme((this.rotor - 0.25) / 0.75, 0, 1); // Schub aus der Drehzahl zurückrechnen (für den Ton)

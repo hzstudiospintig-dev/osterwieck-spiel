@@ -453,7 +453,7 @@ function baue(look, fein) {
 	function sitzeMoto(an, z = {}) {
 		sitze(an, true);
 		if (!an) return null;
-		const fuss = z.fuss || { z: 0.1, y: -0.66 }, griff = z.griff || { z: 0.44, y: 0.16 }, vor = z.vor ?? 0.42, k = groesse / 1.8;
+		const fuss = z.fuss || { z: 0.1, y: -0.66 }, griff = z.griff || { z: 0.44, y: 0.16 }, vor = z.vor ?? 0.25, k = groesse / 1.8; // 18.12.: aufrechter (vor 0,42 → 0,25), der Kopf lag sonst über dem Lenker
 		for (const b of beine) {
 			// fuss.x (optional) = seitlicher Abstand des Fußes von der Mitte (m): Das Bein spreizt nach außen (Trittbretter am Hoverbike)
 			const reach = Math.hypot(fuss.z, fuss.y) / k, sp = fuss.x ? Math.asin(THREE.MathUtils.clamp((fuss.x / k - 0.092) / Math.max(0.3, reach), 0, 0.7)) : 0, ca = Math.cos(sp);
@@ -470,6 +470,25 @@ function baue(look, fein) {
 			a.ellbogen.rotation.x = -r.beta;
 		}
 		return true;
+	}
+
+	// Hände an feste Punkte legen (18.12.2026, Motorrad: Hände folgen dem Lenker). ziele[0] = linke Hand (+X), ziele[1] = rechte, in Koordinaten
+	// der Figur-Gruppe (Füße = 0, Blick = +Z); null lässt den Arm, wie er ist. Zwei Knochen in 3D: Der Ellbogen beugt in der Armebene, die Schulter
+	// spreizt (Drehung um Z) so weit, dass die Hand seitlich trifft, und schwenkt (um X) den Rest. Greifpunkt = Mitte der Handfläche.
+	const gM = new THREE.Matrix4(), gT = new THREE.Vector3(), OA = 0.29, UA = 0.335, DREH_GRIFF = 1.25;
+	function greife(ziele) {
+		for (const a of arme) {
+			const z = ziele[a.seite > 0 ? 0 : 1]; if (!z) continue;
+			gM.identity();
+			for (let o = a.schulter.parent; o && o !== gruppe; o = o.parent) { o.updateMatrix(); gM.premultiply(o.matrix); }
+			gT.copy(z).applyMatrix4(gM.invert()).sub(a.schulter.position);
+			const d = THREE.MathUtils.clamp(gT.length(), 0.12, OA + UA - 0.003);
+			const beta = Math.PI - Math.acos(THREE.MathUtils.clamp((OA * OA + UA * UA - d * d) / (2 * OA * UA), -1, 1));
+			const hy = OA + UA * Math.cos(beta), hz = UA * Math.sin(beta); // Hand bei hängendem Oberarm: (0, −hy, hz)
+			const sp = Math.asin(THREE.MathUtils.clamp(gT.x / Math.max(0.05, hy), -1, 1));
+			const ax = Math.atan2(gT.z, gT.y) - Math.atan2(hz, -hy * Math.cos(sp));
+			a.schulter.rotation.set(ax, 0, sp); a.ellbogen.rotation.set(-beta, -a.seite * DREH_GRIFF, 0); // Unterarm eindrehen: Handrücken nach oben, Daumen innen unter den Griff
+		}
 	}
 
 	// Stehhaltung mit beiden Füßen auf festen Punkten (Hoverboard, 15.12.2026): jedes Bein zielt per Zwei-Knochen-Rechner auf seinen Fußpunkt.
@@ -523,7 +542,9 @@ function baue(look, fein) {
 	}
 
 	// Ego-Sicht (Block 08.12.2026): Kopf und Hals ausblenden, damit die Kamera im eigenen Kopf nichts verdeckt; Rumpf, Arme und Hände bleiben sichtbar.
-	function kopfAus(an) { kopf.visible = !an; hals.visible = !an; } // Frisur, Hut, Brille, Kopfhörer hängen am Kopf und verschwinden mit
+	function kopfAus(an) { kopf.visible = !an; hals.visible = !an; }
+	// Rumpf ausblenden, Arme bleiben (18.12.2026, Ego auf dem Motorrad: die Kamera sitzt etwas hinter dem Kopf, sonst verdecken Schultern Lenker und Hände)
+	function rumpfAus(an) { for (const c of ober.children) if (c !== kopf && c !== hals && !arme.some(a => a.schulter === c)) c.visible = !an; } // Frisur, Hut, Brille, Kopfhörer hängen am Kopf und verschwinden mit
 	// Augenpunkt in Koordinaten der Figur-Gruppe (Füße = 0, Blick = +Z), aus der echten Haltung: Oberkörper-Neigung (Hocke, Motorrad), Körpergröße und Hüpfen
 	// kommen von selbst mit. vor = Meter nach vorn vom Gesichtspunkt (damit die Kamera vor Brust und Schultern liegt), runter = Meter tiefer (entspannt sitzen).
 	// Rückgabe: out. Die Matrizen werden hier aufgefrischt, weil die Figur ihre Gelenke erst beim Zeichnen nachrechnet.
@@ -534,7 +555,7 @@ function baue(look, fein) {
 		return out;
 	}
 
-	const figur = { gruppe, bewege, klettere, sitze, sitzeMoto, stehePose, sitzeAuf, kopfAus, augeLokal, groesse, look, beiSchritt: null, schrittPhase: () => phase, gelenke: { beine, arme, ober, innen } }; // gelenke: Talwiese (Liegen, Rudern, Rauchen) // beiSchritt(tempo): setzt ton.js
+	const figur = { gruppe, bewege, klettere, sitze, sitzeMoto, greife, stehePose, sitzeAuf, kopfAus, rumpfAus, augeLokal, groesse, look, beiSchritt: null, schrittPhase: () => phase, gelenke: { beine, arme, ober, innen } }; // gelenke: Talwiese (Liegen, Rudern, Rauchen) // beiSchritt(tempo): setzt ton.js
 	return figur;
 }
 

@@ -1168,6 +1168,16 @@ function setzeFigur(figur, a, s) {
 	} else { scene.add(g); figur.sitze(false); }
 }
 
+// Motorrad (18.12.2026, Ole: Hände sauber an den Griffen und mit dem Lenker mitgehen): jedes Bild greifen beide Hände die Griffmitten,
+// wie der Lenker gerade steht (moto.js griffe, figur.js greife). Gilt für mich und die Mitspieler (deren Lenkeinschlag kommt mit der Lage).
+const griffP = [new V3(), new V3()];
+function haendeAmLenker(figur, a) {
+	if (!a?.istMoto || !a.griffe || !figur || figur.gruppe.parent !== a.gruppe || !a.griffe(griffP)) return;
+	const g = figur.gruppe, sk = g.scale.x || 1;
+	for (const p of griffP) p.sub(g.position).divideScalar(sk);
+	figur.greife(griffP);
+}
+
 // Motorrad: Wheelie zu hoch → der Fahrer wird abgeworfen (steigt mit Stolpern aus, kein Spielende); hart gelandet → Rumms und Wackeln.
 function pflegeMotoEreignis(a) {
 	const e = a.ereignis; a.ereignis = null;
@@ -1490,7 +1500,9 @@ const EGO = {
 	autoVor: -0.04,   // m: Auge im Auto knapp vor der Hüfte (vorher 0,1: zu dicht an der Frontscheibe, das Lenkrad lag unter dem Bild)
 	autoSenk: 0.1,    // rad: Grundblick im Auto leicht nach unten (Straße vor der Haube, Instrumente am unteren Bildrand)
 	entspannt: 0.1,   // m (bei 1,80 m): die Figur sitzt im Auto etwas zurückgelehnt, das Auge liegt tiefer als bei starr aufrechter Haltung
-	motoVor: -0.12, motoRunter: 0.2, // Motorrad: Auge etwas hinter und unter dem Kopfmittelpunkt (Kinn auf dem Tank), damit Lenker und Hände ins Bild kommen
+	// Motorrad (überarbeitet 18.12.2026, Ole): Auge am Kopf des Fahrers (vorher 20 cm tiefer und vorn über dem Lenker: man sah nur Asphalt,
+	// Lenker und Hände lagen hinter der Kamera). Etwas weiterer Blickwinkel und leicht gesenkter Blick, damit Lenker, Hände und Straße zugleich im Bild sind.
+	motoVor: -0.24, motoRunter: 0.07, motoSenk: 0.44, fovMoto: 76,
 	decke: 0.13,      // m Abstand der Augen zum Dach (Kopffreiheit)
 	tiefSport: 0.18,  // dasselbe bei tief sitzenden Sportwagen (Lenkradoberkante liegt nur ca. 0,15 m unter dem Dach)
 	tief: 0.3,        // m: so weit unter dem Dach liegen die Augen mindestens (sonst blockieren Armaturenbrett und Lenkrad die Sicht)
@@ -1519,7 +1531,7 @@ function egoKamera(a, dt) {
 	const f = ich.figur, k = f.groesse / 1.8;
 	let roll = 0, near = EGO.nah, fov = EGO.fov, senk = 0;
 	if (a) {
-		f.kopfAus(true); f.gruppe.visible = true; kam.egoVersteckt = true;
+		f.kopfAus(true); f.rumpfAus?.(!!a.istMoto); f.gruppe.visible = true; kam.egoVersteckt = true;
 		if (f.gruppe.parent === a.gruppe) f.augeLokal(egoAuge, a.istMoto ? EGO.motoVor : a.istHeli ? 0.1 : EGO.autoVor, (a.istMoto ? EGO.motoRunter : EGO.entspannt) * k).add(f.gruppe.position);
 		else { const o = a.sitze[ich.sitz] || a.sitze[0]; egoAuge.set(o.x, a.sitzY + 0.35 * f.groesse, o.z + 0.1); } // Figur noch nicht eingesetzt
 		const sitzHoehe = a.sitze[ich.sitz]?.y ?? a.sitzY;
@@ -1537,14 +1549,14 @@ function egoKamera(a, dt) {
 		const grenze = a.istHeli ? EGO.umsehenHeli : EGO.umsehen;
 		kam.versatz = THREE.MathUtils.clamp(winkelDiff(kam.versatz, 0), -grenze, grenze);
 		kam.gier = a.richtung + kam.versatz + rueckW; // Rückblick: im Ego-Auto/Motorrad über die Schulter (rueckW dreht fuehreKamera hoch)
-		if (a.istMoto) roll = -a.wank * 0.3; // Kamera kippt nur zu einem Teil mit der Schräglage
+		if (a.istMoto) { roll = -a.wank * 0.3; fov = EGO.fovMoto; } // Kamera kippt nur zu einem Teil mit der Schräglage
 		else if (a.istHeli) roll = -a.wank * 0.35;
 		else { a.pflegeInnenraum?.(dt, f, ich.sitz); fov = EGO.fovAuto; senk = EGO.autoSenk; } // Auto: feiner Innenraum (Lenkrad dreht mit, Nadeln, Hände am Lenkrad), siehe fahrzeuge/innenraum.js
 	} else if (talwiese?.ego(egoAuge, dt)) { // Talwiese: Hängematte, Boot, Hoverbike, Schießstand
 		kam.egoVersteckt = true; egoMarke = ''; // Kopf ist versteckt: beim Zurückschalten wieder zeigen (Fix 12.12.: Kopf blieb weg)
 	} else if (ich.bank) {
 		// Auf der Bank (Picknicktisch, Haltestelle): Auge der sitzenden Figur; beim Hinsetzen dreht der Blick mit der Figur zur Sitzrichtung
-		f.kopfAus(true); f.gruppe.visible = true; kam.egoVersteckt = true;
+		f.kopfAus(true); f.rumpfAus?.(false); f.gruppe.visible = true; kam.egoVersteckt = true;
 		f.gruppe.updateWorldMatrix(true, false);
 		f.augeLokal(egoAuge, 0.1, 0.03 * k); f.gruppe.localToWorld(egoAuge);
 		if (ich.bank.ziel && ich.bank.g < 1) kam.gier = zumWinkel(kam.gier, ich.blick, Math.min(1, dt * 5));
@@ -1562,7 +1574,7 @@ function egoKamera(a, dt) {
 			egoAuge.y += w.y; egoAuge.x += -Math.cos(kam.gier) * w.x; egoAuge.z += Math.sin(kam.gier) * w.x; roll = w.roll;
 		}
 	}
-	const hoch = THREE.MathUtils.clamp(0.3 - kam.neig - senk - (a?.istMoto ? 0.3 : 0), -1.2, a || ich.bank ? EGO.hoch : 1.2), cn = Math.cos(hoch);
+	const hoch = THREE.MathUtils.clamp(0.3 - kam.neig - senk - (a?.istMoto ? EGO.motoSenk : 0), -1.2, a || ich.bank ? EGO.hoch : 1.2), cn = Math.cos(hoch);
 	camera.position.copy(egoAuge);
 	if (wackel > 0.003) { camera.position.y += (Math.random() - 0.5) * wackel * 0.3; wackel *= 0.9; }
 	if (a?.istFlugzeug) flugEgoDrehung(camera, a, kam.versatz, hoch); // Flugzeug: Blick folgt der Lage des Flugzeugs (Schräglage, Nase)
@@ -1577,7 +1589,7 @@ function egoKamera(a, dt) {
 function zeigeIchFigur() {
 	if (!kam.egoVersteckt) return;
 	kam.egoVersteckt = false;
-	if (ich.figur) { ich.figur.kopfAus(false); ich.figur.gruppe.visible = true; }
+	if (ich.figur) { ich.figur.kopfAus(false); ich.figur.rumpfAus?.(false); ich.figur.gruppe.visible = true; }
 }
 
 // ---------- Mitspieler ----------
@@ -1624,7 +1636,7 @@ function bewegeAndere(dt) {
 		s.blick = zumWinkel(s.blick, s.zielBlick, Math.min(1, dt * 10));
 		// Wer in einem Fahrzeug sitzt, steht in dessen Platzliste (die vergibt der Gastgeber).
 		const sitz = sitzVon(s.id);
-		setzeFigur(s.figur, sitz?.a || null, sitz?.s);
+		setzeFigur(s.figur, sitz?.a || null, sitz?.s); haendeAmLenker(s.figur, sitz?.a);
 		s.schild.visible = true;
 		if (sitz) { // Namensschilder der Insassen übereinander
 			s.sitzGrad = 0;
@@ -1940,7 +1952,7 @@ function bild(jetzt) {
 		pflegeTon(dt, { ich, autos, fz, grund, tageszeit, camera, andere }); // Ton
 		pflegeSpawns(jetzt);
 		platz.update(jetzt, welt);
-		setzeFigur(ich.figur, fz(ich.imAuto), ich.sitz);
+		setzeFigur(ich.figur, fz(ich.imAuto), ich.sitz); haendeAmLenker(ich.figur, fz(ich.imAuto));
 		if (ich.imAuto < 0) ich.figur.gruppe.visible = true;
 		bewegeAndere(dt);
 		talwiese?.update(dt, jetzt); // Talwiese (nach den Mitspielern: setzt ihre Haltung in Boot/Hängematte)
