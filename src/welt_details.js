@@ -13,6 +13,7 @@
 //   baueSchritt() default, nach sonder:  this.details?.baueKachel(t);
 import * as THREE from 'three';
 import { Pools } from './welt_pools.js';
+import { Sportplaetze } from './welt_sportplatz.js';
 
 const GRAD = Math.PI / 180;
 // Kompakte Ortsdaten je Kachel für leben.js (Fußgänger, Mülltonnen, Blumenkästen …): Hauswände [ox, oz, rx, rz, nx, nz, Breite] und die Ortsstraßen.
@@ -40,7 +41,7 @@ const WEITE = {
 const GROSS = new Set(['gas', 'silo', 'mast', 'wind', 'solar', 'miete', 'turm']);
 
 // Sammelt Flächen mit Vertexfarbe: Ort, Richtung, Farbe je Ecke.
-class Sammler {
+export class Sammler {
 	constructor() { this.pos = []; this.norm = []; this.farbe = []; this.idx = []; this.n = 0; this.c = new THREE.Color(); }
 	// Dreieck a-b-c; „nach“ = ungefähre Außenrichtung (dreht die Reihenfolge bei Bedarf um)
 	dreieck(a, b, c, farbe, nach = null) {
@@ -68,7 +69,7 @@ class Sammler {
 
 // Kasten: Mitte (x, z), Länge l längs Drehung dr (Grad, 0 = Ost-West, wie in den Sonderbauten), Breite b, von y0 bis y1.
 // Gibt die vier Ecken zurück. Dach: hf > 0 = Satteldach (First über die Länge, Höhe hf über der Traufe y1), sonst flach.
-function kasten(S, x, z, y0, y1, l, b, dr, fWand, fDach, hf = 0, ueber = 0) {
+export function kasten(S, x, z, y0, y1, l, b, dr, fWand, fDach, hf = 0, ueber = 0) {
 	const a = dr * GRAD, ex = Math.cos(a), ez = -Math.sin(a), qx = Math.sin(a), qz = Math.cos(a), hl = l / 2, hb = b / 2;
 	const P = (u, v, y) => [x + ex * u + qx * v, y, z + ez * u + qz * v];
 	for (const s of [-1, 1]) {
@@ -88,7 +89,7 @@ function kasten(S, x, z, y0, y1, l, b, dr, fWand, fDach, hf = 0, ueber = 0) {
 }
 
 // stehender Kegelstumpf/Zylinder: Radius r0 unten, r1 oben, von y0 bis y1, n Seiten
-function walze(S, x, z, y0, y1, r0, r1, farbe, n = 16, deckel = null) {
+export function walze(S, x, z, y0, y1, r0, r1, farbe, n = 16, deckel = null) {
 	for (let k = 0; k < n; k++) {
 		const w0 = k / n * Math.PI * 2, w1 = (k + 1) / n * Math.PI * 2, wm = (w0 + w1) / 2;
 		S.viereck([x + Math.cos(w0) * r0, y0, z + Math.sin(w0) * r0], [x + Math.cos(w1) * r0, y0, z + Math.sin(w1) * r0], [x + Math.cos(w1) * r1, y1, z + Math.sin(w1) * r1], [x + Math.cos(w0) * r1, y1, z + Math.sin(w0) * r1], farbe, [Math.cos(wm), 0, Math.sin(wm)]);
@@ -142,6 +143,7 @@ export class Details {
 			if (!a.ok) return;
 			this.index = await a.json();
 		} catch (e) { console.warn('Details', e); return; }
+		try { this.sport = new Sportplaetze(this.welt, this.index.plaetze); } catch (e) { console.warn('Sportplätze', e); } // 17.12.2026: Rasen, Linien, Tore, Flutlicht (welt_sportplatz.js)
 		for (const [i, j] of this.index.kacheln || []) this.kacheln.add(i + ',' + j);
 		this.aus = new Set(this.index.aus || []); this.baumweg = this.index.baumweg || [];
 		this.stoff = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.05, side: THREE.DoubleSide });
@@ -186,6 +188,7 @@ export class Details {
 		};
 		const kreis = (x, z, r) => { const p = []; for (let k = 0; k < 8; k++) p.push(x + Math.cos(k / 8 * Math.PI * 2) * r, z + Math.sin(k / 8 * Math.PI * 2) * r); return p; };
 		for (const o of objekte) {
+			if (this.sport && ((o.a === 'tor' && this.sport.aufFussball(o.x, o.z, 8)) || (o.a === 'mast' && o.k === 'licht' && this.sport.aufFussball(o.x, o.z, 30)))) continue; // Fußballplatz: Tore und Flutlicht baut welt_sportplatz.js
 			const S = GROSS.has(o.a) ? gross : klein;
 			const fuss = w.hoehe(o.x, o.z);                       // Fuß auf dem gezeichneten Gelände
 			const tief = fuss - 0.6;                              // etwas im Boden, damit am Hang nichts schwebt
@@ -301,6 +304,7 @@ export class Details {
 
 	// Sichtbarkeit nach Abstand zur Kamera (Stufe: welt.letzteStufe.name), alle 0,4 s
 	update(kam) {
+		this.sport?.update(kam);
 		if (!this.liste.length) return;
 		const jetzt = performance.now();
 		if (jetzt - this.zeit < 400) return;

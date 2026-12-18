@@ -22,7 +22,7 @@ import { Windpark } from './welt_windpark.js'; // Windpark Dardesheim: drehende 
 import { Bruecken } from './welt_bruecken.js'; // Überführungen über Bodenstraßen (K 1334 über B 79 Dardesheim …), eigenes Deck (16.12.2026)
 import { Autobahn } from './welt_autobahn.js'; // Autobahn A36 mit Rampen, Brücken, Leitplanken, Wegweisern (G4, 15.12.2026)
 import { Ortsschilder } from './welt_ortsschilder.js'; // Ortsschilder an allen Ortseingängen/-ausgängen im ganzen Gebiet (G3, 15.12.2026)
-import { sperrt } from './talwiese/sperre.js'; // Talwiese/Fallstein: dort fallen Bäume/Büsche der Welt weg
+import { sperrt, imRechteck } from './talwiese/sperre.js'; // Talwiese/Fallstein: dort fallen Bäume/Büsche der Welt weg
 import { ergaenzeBuesche, DICHTE } from './welt_unterholz.js'; // mehr Dichte: zusätzliche Büsche (Unterholz, Wiesen, Feldraine) beim Kachelbau
 import { entzerreHaeuser } from './welt_entzerren.js'; // Z-Fighting: überlappende Wand-/Dachflächen um 2 cm trennen (Auftrag 11)
 import { baueHausTexturen, richteWandSchmutz, setzeHausMaterial } from './gebaeude_material.js'; // Putz, Fachwerk, Dachziegel, Fenster (Gebäude-Oberflächen)
@@ -1942,6 +1942,11 @@ export class Welt {
 			}
 		}
 		const nBasis = st.length; t.buschExtra = ergaenzeBuesche(this, t, st, this.Q.unter) * 11; // mehr Dichte (14.12.2026): Unterholz, Wiesen-Sträucher, Feldraine (stehen am Ende der Liste; ?dichte=aus / DICHTE.aus blendet sie wieder aus)
+		{ // Sportplätze (Auftrag 19): dort keine Büsche, Hecken oder Sträucher – auch nicht die aus dem Luftbild und aus OSM
+			let raus = 0, rausExtra = 0;
+			for (let n = st.length - 1; n >= 0; n--) if (imRechteck(st[n][0], st[n][1])) { st.splice(n, 1); raus++; if (n >= nBasis) rausExtra++; }
+			if (raus) t.buschExtra -= rausExtra * 11;
+		}
 		if (st.length) {
 			// Grüntöne: satt, dunkel, gelblich, bläulich, hell (das Laub-Bild und die Schattierung des Körpers kommen dazu)
 			const TON = [[0.3, 0.43, 0.22], [0.24, 0.38, 0.21], [0.38, 0.46, 0.2], [0.27, 0.4, 0.26], [0.34, 0.47, 0.25]].map(c => [c[0] * (1 + 0.08 * (1 - GRUEN)), c[1] * (1 - 0.08 * (1 - GRUEN)), c[2] * (1 - 0.05 * (1 - GRUEN))]); // 08.12.2026 gedeckt (vorher 0,3–0,52 / 0,5–0,7)
@@ -2036,6 +2041,7 @@ export class Welt {
 			const t = this.kacheln.get(nr(Math.floor(x / K), Math.floor(z / K)));
 			if (!t || t.zustand !== 'da' || !t.gras) continue;
 			if (this.felder?.artBei(t, x, z)) continue; // dort steht der Bewuchs des Felds (welt_felder.js)
+			if (imRechteck(x, z)) continue; // Sportplatz: gemähter Rasen ohne Büschel (welt_sportplatz.js)
 			const sp = Math.floor((x - t.i * K - t.grasV[0]) / 2), ze = Math.floor((z - t.j * K - t.grasV[1]) / 2);
 			if (sp < 0 || ze < 0 || sp >= 125 || ze >= 125) continue;
 			const wert = t.gras[ze * 125 + sp];

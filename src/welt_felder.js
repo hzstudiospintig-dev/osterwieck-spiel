@@ -10,6 +10,7 @@
 // bleiben als Lücken sichtbar. Mit der Entfernung wird der Bestand stufenlos flacher und dünner, bis nur noch das
 // Luftbild übrig ist: kein Umkreis, keine Kante. Je Kachel EIN Zeichenaufruf (alle Schichten zusammen).
 import * as THREE from 'three';
+import { imRechteck } from './talwiese/sperre.js'; // Sportplätze (welt_sportplatz.js): dort kein Feld-Fell, nur Rasen
 import { SHADER_HEBE } from './boden_detail.js'; // Optik-Update 15.12.2026: dunkle Luftbild-Stellen wie beim Boden aufhellen
 
 const FELD = 5, N = 50; // Kantenlänge eines Felds in Metern, Felder je Kachelkante
@@ -85,7 +86,9 @@ export class Felder {
 	baue(t) {
 		if (!t.feld) return;
 		const w = this.welt, K = w.K, f = t.feld, ex = t.i * K + t.feldV[0], ez = t.j * K + t.feldV[1], M = N + 1;
-		const art = (sp, ze) => f[Math.max(0, Math.min(N - 1, ze)) * N + Math.max(0, Math.min(N - 1, sp))];
+		let weg = null; // Zellen auf Sportplätzen: Art 0 (kein Gras-Fell auf dem Rasen)
+		for (let ze = 0; ze < N; ze++) for (let sp = 0; sp < N; sp++) if ((f[ze * N + sp] >> 4) && imRechteck(ex + (sp + 0.5) * FELD, ez + (ze + 0.5) * FELD)) (weg ||= new Uint8Array(N * N))[ze * N + sp] = 1;
+		const art = (sp, ze) => { const o = Math.max(0, Math.min(N - 1, ze)) * N + Math.max(0, Math.min(N - 1, sp)); return weg && weg[o] ? 0 : f[o]; };
 		const nummer = new Int32Array(M * M).fill(-1), pos = [], nor = [], uv = [], hoch = [], reihe = [], idx = [];
 		let yMin = Infinity, yMax = -Infinity;
 		const ecke = (sp, ze) => {
@@ -103,7 +106,7 @@ export class Felder {
 			return nummer[o] = pos.length / 3 - 1;
 		};
 		for (let ze = 0; ze < N; ze++) for (let sp = 0; sp < N; sp++) {
-			if (!(f[ze * N + sp] >> 4)) continue;
+			if (!(art(sp, ze) >> 4)) continue;
 			const a = ecke(sp, ze), b = ecke(sp + 1, ze), c = ecke(sp, ze + 1), d = ecke(sp + 1, ze + 1);
 			if (hoch[a] + hoch[b] + hoch[c] + hoch[d] <= 0) continue;
 			idx.push(c, b, a, b, c, d); // der letzte Eckpunkt gibt dem Dreieck die Reihenrichtung

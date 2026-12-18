@@ -531,11 +531,12 @@ function bedieneController(dt, jetzt) {
 	// X: zu Fuß springen · als Fahrer am Startbogen (Sportwagen) Rennen starten, im Rennen halten = abbrechen · als Mitfahrer Sitz wechseln
 	if (pad.gedrueckt(KNOPF.X)) { if (drin) { if (!(ich.sitz === 0 && rennen?.padKnopf())) platzWechsel(); } else if (!rennen?.padKnopf() && !talwiese?.xFrei?.()) springe(); } // (Ball-Buggy: X = Boost) zu Fuß am Startbogen: X öffnet das Renn-Menü
 	if (pad.haelt(KNOPF.X) && pad.haltZeit(KNOPF.X) > 900 && rennen?.laeuft) rennen.padAbbruch();
-	if (!drin && pad.gedrueckt(KNOPF.A) && jetzt - Math.max(auswahl.zuZeit, schnell.zuZeit, karte.zuZeit, einst.zuZeit) > 400) springe();   // A = springen
+	const kickt = !!talwiese?.fussball?.aktiv; // Fußball: A (PS X) = Pass, B (PS Kreis) = Schuss statt Springen / Kamera zurück
+	if (!drin && !kickt && pad.gedrueckt(KNOPF.A) && jetzt - Math.max(auswahl.zuZeit, schnell.zuZeit, karte.zuZeit, einst.zuZeit) > 400) springe();   // A = springen
 	// L3 (linken Stick drücken) = sprinten wie in GTA/CoD: bleibt an, bis der Stick losgelassen wird
 	if (!drin && pad.gedrueckt(KNOPF.L3)) padRennen = true;
 	if (drin || Math.hypot(pad.lx, pad.ly) < 0.25) padRennen = false;
-	if (pad.gedrueckt(KNOPF.B) || pad.gedrueckt(KNOPF.R3)) { kam.versatz = 0; kam.mausZeit = 0; if (!drin) kam.gier = ich.blick; dauerTipp = ''; } // zurück: Kamera hinter die Figur, Hinweis weg
+	if ((pad.gedrueckt(KNOPF.B) && !kickt) || pad.gedrueckt(KNOPF.R3)) { kam.versatz = 0; kam.mausZeit = 0; if (!drin) kam.gier = ich.blick; dauerTipp = ''; } // zurück: Kamera hinter die Figur, Hinweis weg
 	if (pad.gedrueckt(KNOPF.HOCH) && !talwiese?.padSperrt() && !waffen?.fern?.an) setzeFahrzeugLicht(!fahrzeugLichtAn());
 	// Ansicht/Share oder Touchpad-Klick (PlayStation): kurz drücken = nächste Kamera-Stufe wie in GTA (zählt beim Loslassen),
 	// ca. 1 s halten = zurück zum Startpunkt (nur zu Fuß).
@@ -639,6 +640,7 @@ async function starteWelt() {
 		const { Tageszeit } = await import('./tageszeit.js');
 		tageszeit = new Tageszeit({ scene, camera, param: PARAM, handy: HANDY, stufe: () => STUFEN[stufe].name });
 		optik.verbinde({ tageszeit });
+		if (welt) welt.tageszeit = tageszeit; // Flutlicht der Sportplätze (welt_sportplatz.js) liest lampenAn
 		tageszeit.uebernimm(zeitVomGastgeber);
 		// Talwiese (11.12.2026) wird nach dem Himmel gestartet, siehe unten
 		{ const { Himmel } = await import('./himmel.js'); himmel = new Himmel({ scene, camera, tageszeit, welt, param: PARAM, stufe: () => alsHoch(STUFEN[stufe].name), an: einst.werte.himmelLeben !== 'aus' }); } // Himmel
@@ -656,6 +658,7 @@ async function starteWelt() {
 			if (talwiese && sitzplaetze) { const weltSitze = sitzplaetze; sitzplaetze = (x, z, r) => { const a = weltSitze(x, z, r), b = talwiese.sitze(x, z, r); return b.length ? [...a, ...b].sort((p, q) => p.abstand - q.abstand) : a; }; }
 		} catch (e) { console.warn('Talwiese nicht geladen:', e); talwiese = null; }
 		try { fallschirm = new Fallschirm({ scene, ich, kam, grund, steuer, kurzTipp, andere, talwiese, landen: v => { if (v > 9) { stolper = { t: STOLPER_ZEIT, vx: Math.sin(ich.blick) * Math.min(8, v * 0.3), vz: Math.cos(ich.blick) * Math.min(8, v * 0.3) }; rumms(Math.min(1, v / 30)); } } }); talwiese?.teile.push(fallschirm); } catch (e) { console.warn('Fallschirm nicht geladen:', e); fallschirm = null; }
+			try { if (talwiese) { const { Fussball } = await import('./fussball.js'); talwiese.fussball = new Fussball(talwiese); talwiese.teile.push(talwiese.fussball); } } catch (e) { console.warn('Fußball nicht geladen:', e); } // Fußball-Minispiel auf den Sportplätzen (17.12.2026)
 		try { fallstein = starteFallstein(talwiese); wetter?.meldeDrinnen(() => fallstein?.drinnen?.()); } catch (e) { console.warn('Fallstein nicht geladen:', e); fallstein = null; } // Fallstein: nutzt Steuerung und Anzeige der Talwiese; unter Hütten- und Segeldach kein Regen
 		try { hoefe = starteHoefe(talwiese); } catch (e) { console.warn('Höfe nicht geladen:', e); hoefe = null; } // Höfe: Rimbeck, Badersleben, Kater (nutzt Steuerung, Hinweise und Netzfeld der Talwiese)
 		try { maulwurf = starteMaulwurf(talwiese); wetter?.meldeDrinnen(() => maulwurf?.drinnen?.()); } catch (e) { console.warn('Maulwurfsalarm nicht geladen:', e); maulwurf = null; } // Maulwurfsalarm: nutzt Steuerung, Überblendung und Netzfeld der Talwiese

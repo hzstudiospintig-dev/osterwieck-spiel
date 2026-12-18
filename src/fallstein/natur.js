@@ -15,6 +15,69 @@ export function pflanzenMat() {
 	return m;
 }
 
+// ---------- Büsche als Blattbüschel (17.12.2026, Auftrag 18/1, Ole: „sehen aus wie grüne Felsbrocken“) ----------
+// Statt einer verbeulten Kugel: Blattkarten (je ein Viereck mit einem gemalten Büschel aus ~90 Blättern, Rand durchsichtig) auf einer
+// Kuppel nach außen gedreht, dazu zwei gekreuzte Karten durch die Mitte (Fülle von der Seite). Innen und unten dunkler, oben heller.
+// Nur 28 Dreiecke (Handy 14) statt 80 bzw. 20; die Blätter wiegen im Wind (Shader, nach Höhe im Busch und Ort versetzt).
+let buschStoff = null;
+const WIND = { value: 0 };
+export function buschMat() {
+	if (buschStoff) return buschStoff;
+	const z = zufall(77), GR = ['#3b5a27', '#46692d', '#557a34', '#62873a', '#719444', '#4f7030', '#86a24f'];
+	const tex = bild(128, 128, (x, b, h) => {
+		x.clearRect(0, 0, b, h);
+		for (let i = 0; i < 120; i++) {
+			const w = z() * TAU, d = Math.sqrt(z()) * 54, px = b / 2 + Math.cos(w) * d, py = h / 2 + Math.sin(w) * d * 0.92;
+			const rx = 5 + z() * 6, ry = 2.4 + z() * 2.6, dreh = w + (z() - 0.5) * 1.6;
+			x.save(); x.translate(px, py); x.rotate(dreh);
+			x.fillStyle = GR[Math.floor(z() * GR.length)]; x.beginPath(); x.ellipse(0, 0, rx, ry, 0, 0, TAU); x.fill();
+			x.strokeStyle = 'rgba(20,35,12,.45)'; x.lineWidth = 0.8; x.beginPath(); x.moveTo(-rx, 0); x.lineTo(rx, 0); x.stroke();
+			x.restore();
+		}
+	});
+	const m = buschStoff = new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide });
+	m.onBeforeCompile = sh => {
+		sh.uniforms.uZeit = WIND;
+		sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uZeit;').replace('#include <begin_vertex>', `#include <begin_vertex>
+#ifdef USE_INSTANCING
+{ vec4 wp = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0); float hh = max(position.y + 0.15, 0.0); float ph = uZeit * 1.7 + wp.x * 0.23 + wp.z * 0.19;
+  transformed.x += (sin(ph) * 0.045 + sin(ph * 2.7 + position.x * 4.0) * 0.018) * hh; transformed.z += (cos(ph * 0.83) * 0.035 + cos(ph * 3.1 + position.z * 4.0) * 0.015) * hh; }
+#endif`);
+	};
+	m.customProgramCacheKey = () => 'blattbusch';
+	m.onBeforeRender = () => { WIND.value = (performance.now() / 1000) % 3600; };
+	return m;
+}
+// Blattbüschel: karten = Zahl der Karten auf der Kuppel (dazu zwei gekreuzte durch die Mitte). Maß: etwa 1,7 m breit, 1,2 m hoch bei Größe 1.
+export function blattBusch(karten, saat) {
+	const r = zufall(saat), p = [], n = [], c = [], uv = [], idx = [], mitte = new THREE.Vector3(0, -0.25, 0), farbe = new THREE.Color();
+	const karte = (m, nrm, breit, hoch, dreh, ton) => {
+		const t = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), nrm); if (t.lengthSq() < 1e-4) t.set(1, 0, 0); t.normalize();
+		const b = new THREE.Vector3().crossVectors(nrm, t).normalize(), cs = Math.cos(dreh), sn = Math.sin(dreh);
+		const tt = t.clone().multiplyScalar(cs).addScaledVector(b, sn), bb = b.clone().multiplyScalar(cs).addScaledVector(t, -sn), o = p.length / 3;
+		for (const [a, e, u, v] of [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, 1, 0, 1]]) {
+			const q = m.clone().addScaledVector(tt, a * breit / 2).addScaledVector(bb, e * hoch / 2);
+			p.push(q.x, q.y, q.z); uv.push(u, v);
+			const out = q.clone().sub(mitte).normalize(); n.push(out.x, out.y, out.z); // weiches Licht: Normale von der Buschmitte weg
+			const hell = THREE.MathUtils.clamp(0.5 + q.y * 0.55, 0.42, 1) * ton; farbe.setRGB(hell, hell, hell * 0.96); c.push(farbe.r, farbe.g, farbe.b);
+		}
+		idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
+	};
+	// zwei gekreuzte Karten durch die Mitte
+	for (const w of [0.35, 0.35 + Math.PI / 2]) karte(new THREE.Vector3(0, 0.5, 0), new THREE.Vector3(Math.cos(w), 0, Math.sin(w)), 1.7, 1.15, 0, 0.8);
+	// Kuppel: Karten nach außen, oben etwas kleiner
+	for (let i = 0; i < karten; i++) {
+		const w = (i / karten) * TAU * 2.618 + r() * 0.6, hy = 0.15 + (i / karten) * 0.75 + (r() - 0.5) * 0.15, rad = Math.sqrt(Math.max(0.05, 1 - hy * hy * 0.9));
+		const m = new THREE.Vector3(Math.cos(w) * rad * 0.62, 0.18 + hy * 0.72, Math.sin(w) * rad * 0.62);
+		const nrm = m.clone().sub(mitte).add(new THREE.Vector3(r() - 0.5, r() - 0.3, r() - 0.5).multiplyScalar(0.5)).normalize();
+		const gr = 0.95 - hy * 0.25 + r() * 0.2; karte(m, nrm, gr, gr, r() * TAU, 0.85 + r() * 0.25);
+	}
+	const g = new THREE.BufferGeometry();
+	g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
+	g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+	g.computeBoundingSphere(); return g;
+}
+
 // Formen einmal bauen (Höhe 1 = etwa 1 m, die Kopien werden skaliert)
 export function pflanzenFormen() {
 	if (formen) return formen;
@@ -49,8 +112,7 @@ export function pflanzenFormen() {
 	blume.drei([-0.012, 0, 0], st, [0.012, 0, 0], st, [0, 0.42, 0], st); blume.drei([0, 0, -0.012], st, [0, 0, 0.012], st, [0, 0.42, 0], st);
 	for (let k = 0; k < 5; k++) { const a = k / 5 * TAU, a2 = a + 0.75; blume.drei([0, 0.42, 0], mi, [Math.cos(a) * 0.075, 0.45, Math.sin(a) * 0.075], bl, [Math.cos(a2) * 0.075, 0.45, Math.sin(a2) * 0.075], bl); }
 	// Busch (Ginster/Schlehe), Stein, Birkenkrone
-	const busch = klumpen(1, 0.16, 3, (x, y) => C(0x4f6234).lerp(C(0x8a9a4e), THREE.MathUtils.clamp(0.5 + y * 0.5, 0, 1)), 0.8);
-	const buschNiedrig = klumpen(0, 0.16, 3, (x, y) => C(0x4f6234).lerp(C(0x8a9a4e), THREE.MathUtils.clamp(0.5 + y * 0.5, 0, 1)), 0.8); // 20 statt 80 Dreiecke (Handy-Stufen, dichtwald.js)
+	const busch = blattBusch(12, 3), buschNiedrig = blattBusch(5, 3); // Blattbüschel (17.12.2026): 28 bzw. 14 Dreiecke, Stoff buschMat()
 	const stein = klumpen(1, 0.14, 9, (x, y) => C(0x77736b).lerp(C(0x9d998f), THREE.MathUtils.clamp(0.5 + y * 0.6, 0, 1)).lerp(C(0x66704a), y > 0.45 ? 0.5 : 0), 0.62);
 	const krone = klumpen(1, 0.22, 17, (x, y) => C(0x6f8440).lerp(C(0xb3b55e), THREE.MathUtils.clamp(0.45 + y * 0.5, 0, 1)), 1.15);
 	// Birkenstamm: weiß mit schwarzen Narben, leicht krumm (Höhe 1)
@@ -104,7 +166,7 @@ export function baueHuettenNatur({ mitte, hoehe, frei, stufe }) {
 	g.add(viele(F.heideG, mat, streu(380, 40, () => ({ s: 0.9 + r() * 1.1, farbe: r() < 0.25 ? 0xd9c8e0 : 0xffffff }), 0.85)));
 	g.add(viele(F.farnG, mat, streu(70, 36, () => ({ s: 0.7 + r() * 0.6 }))));
 	g.add(viele(F.blumeG, mat, streu(190, 36, () => ({ s: 0.7 + r() * 0.8, farbe: BLUMEN[Math.floor(r() * BLUMEN.length)] }))));
-	g.add(viele(F.busch, mat, streu(26, 40, () => { const s = 0.5 + r() * 0.8; return { s, sy: s * (0.8 + r() * 0.4), farbe: r() < 0.3 ? 0xe8e08a : 0xffffff }; }, 0, 8.5), k >= 1)); // Büsche mit Abstand zur Hütte
+	g.add(viele(F.busch, buschMat(), streu(26, 40, () => { const s = 0.5 + r() * 0.8; return { s, sy: s * (0.8 + r() * 0.4), farbe: r() < 0.3 ? 0xe8e08a : 0xffffff }; }, 0, 8.5), k >= 1)); // Büsche mit Abstand zur Hütte
 	g.add(viele(F.stein, mat, streu(16, 34, () => ({ s: 0.18 + r() * 0.4 }))));
 	// junge Birken (ab „niedrig“ ein paar, sonst mehr), nicht zu dicht an der Hütte
 	const birken = [];

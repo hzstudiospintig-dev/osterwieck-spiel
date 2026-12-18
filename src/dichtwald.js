@@ -4,7 +4,7 @@
 // innen (r < ring.frei) bleibt alles frei, damit Hubschrauber senkrecht ein- und ausfliegen können.
 // Menge richtet sich nach der Bildstufe (k = DOSIS, mindestens 0,4). Adresse ?dichte=aus schaltet es ab.
 import * as THREE from 'three';
-import { pflanzenFormen, pflanzenMat, DOSIS } from './fallstein/natur.js';
+import { pflanzenFormen, pflanzenMat, buschMat, DOSIS } from './fallstein/natur.js';
 import { zufall, viele, klumpen } from './fallstein/werkzeug.js';
 
 const TAU = Math.PI * 2, V3 = THREE.Vector3;
@@ -80,11 +80,12 @@ export function baueDichtwald(opt) {
 	const GRUEN = [0xffffff, 0xe8f0d0, 0xc8d8a8, 0xffffff, 0xd8e8b0, 0xa8c088, 0xf0e8a0];
 	// Büsche: mittel und hoch, in Haufen (dazu eine Zufalls-Gruppe), Farben gemischt
 	const busch = [];
-	for (const p of streu(flaeche * 0.09 * k, () => { const s = 0.55 + r() * 0.85; return { s, sy: s * (0.9 + r() * 0.7), farbe: GRUEN[Math.floor(r() * GRUEN.length)] }; })) {
+	const BUSCHTON = [...GRUEN, 0xe6dc9a, 0xb8cc98, 0x9fb47e]; // 17.12.2026: mehr Farbvielfalt (gelblich, blaugrün, dunkel)
+	for (const p of streu(flaeche * 0.09 * k, () => { const s = 0.4 + Math.pow(r(), 1.4) * 1.3; return { s, sy: s * (0.75 + r() * 0.85), farbe: BUSCHTON[Math.floor(r() * BUSCHTON.length)] }; })) { // Größenvielfalt: viele kleine, einzelne große
 		busch.push(p);
 		if (r() < 0.5) { const w = r() * TAU, d = 0.9 + r() * 1.2, x = p.x + Math.cos(w) * d, z = p.z + Math.sin(w) * d; if (frei(x, z)) busch.push({ ...p, x, z, y: hoehe(x, z) - 0.04, s: p.s * (0.6 + r() * 0.5), sy: p.sy * (0.6 + r() * 0.6), farbe: GRUEN[Math.floor(r() * GRUEN.length)] }); }
 	}
-	g.add(viele(buschG, mat, busch, k >= 1));
+	g.add(viele(buschG, buschMat(), busch, k >= 1));
 	g.add(viele(F.grasG, mat, streu(flaeche * 0.2 * k, () => ({ s: 0.9 + r() * 0.9, sy: 1 + r() * 1.1, farbe: GRUEN[Math.floor(r() * 3)] }))));
 	g.add(viele(F.farnG, mat, streu(flaeche * 0.02 * k, () => ({ s: 0.9 + r() * 0.9 }))));
 	if (opt.waldboden !== false) g.add(baueWaldboden(welt, r, streu, flaeche, k, frei, wo, hoehe)); // Laubhaufen, Moos, Totholz, Stümpfe gegen den flachen Eindruck
@@ -108,7 +109,7 @@ export function baueDichtwald(opt) {
 				hohe.push({ x, z, y: y0 - 0.04, r: r() * TAU, s, sy: s * (1.4 + r() * 0.5) * hoch, farbe: GRUEN[Math.floor(r() * GRUEN.length)] });
 			}
 		}
-		g.add(viele(buschG, mat, hohe, !handy));
+		g.add(viele(buschG, buschMat(), hohe, !handy));
 		// dazwischen Gras und Farn, dahinter Bäume
 		const tief = [];
 		for (let i = 0, n = Math.round(260 * k); i < n; i++) { const w = r() * TAU, d = r0 + 0.5 + r() * 9, x = ring.x + Math.cos(w) * d, z = ring.z + Math.sin(w) * d; if (frei(x, z)) tief.push({ x, z, y: hoehe(x, z) - 0.03, r: r() * TAU, s: 1 + r() * 0.9, sy: 1.2 + r() * 1.2 }); }
