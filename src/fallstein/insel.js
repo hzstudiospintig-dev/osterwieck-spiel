@@ -10,12 +10,13 @@ import { pflanzenFormen, pflanzenMat, baueBirken, DOSIS } from './natur.js';
 
 const V3 = THREE.Vector3, TAU = Math.PI * 2, C = h => new THREE.Color(h);
 // begehbare Flächen: Kreise [x, z, r] und die Brücke
-export const KREISE = [[0, 0, 6.5], [-8.4, 1.5, 3.6], [8.4, 1.5, 3.6], [0, 20.2, 3.8]];
+export const KREISE = [[0, 0, 6.5], [-9.2, 1.5, 4.6], [8.4, 1.5, 3.6], [0, 20.2, 3.8]];
 export const BRUECKE = { x: 0.85, z0: 5.4, z1: 17.0, a: 6.2, b: 16.5, durch: 0.45 };
 export const ORTE = {
 	feuer: [0, 2.4], luke: [0, -5.3], ankunft: [0, -4.0], sofa: [[-0.95, -0.2], [0, -0.2], [0.95, -0.2]],
 	dartWand: [11.25, 1.73, 1.5], dartStand: [8.6, 1.5], tonne: [7.4, -0.7], radio: [6.5, 3.7], steine: [-1.9, 22.7], wurfStand: [-0.9, 23.0],
-	bank: [0, 19.3], dach: [-4.4, -5.6, 4.4, 1.1], // Sonnensegel: x0, z0, x1, z1 (darunter ist „drinnen“)
+	bank: [0, 19.3], matten: { innen: -7.0, aussen: -11.4, z0: 1.5, abstand: 1.8, zahl: 5 }, // Hängematten-Gestell (18.12.2026)
+ dach: [-4.4, -5.6, 4.4, 1.1], // Sonnensegel: x0, z0, x1, z1 (darunter ist „drinnen“)
 	ziele: [[-7, -2.5, 36, 60], [4, -5.5, 46, 100], [12, -1.5, 58, 150]], // x, y, z, Punkte
 };
 // Höhe der Lauffläche (die Brücke hängt durch); null = daneben
@@ -66,7 +67,7 @@ export function baueInsel(stufe, tw) {
 	const pilze = viele(new THREE.SphereGeometry(0.06, 7, 4, 0, TAU, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x1c3a36, emissive: 0x39ffd0, emissiveIntensity: 0, roughness: 0.6 }), aufInsel(Math.round(30 * k) + 8, 0.9, () => ({ s: 0.6 + r() * 1.2 })).map(p => ({ ...p, y: 0.05 })));
 	G.add(pilze);
 	// ---------- Birken (tragen Segel und Hängematten) ----------
-	const birken = [[-4.6, -4.0, 7.5], [4.6, -4.0, 7], [-10.9, 0.2, 7], [-7.2, -0.9, 6.5], [-10.7, 3.6, 6], [-7.1, 3.1, 6.2], [10.4, -0.9, 6.5], [2.9, 22.1, 5.5], [-2.6, -5.2, 4.5]];
+	const birken = [[-4.6, -4.0, 7.5], [4.6, -4.0, 7], [10.4, -0.9, 6.5], [2.9, 22.1, 5.5], [-2.6, -5.2, 4.5]];
 	G.add(baueBirken(birken.map(b => ({ x: b[0], y: 0, z: b[1], h: b[2], r: b[0] })), fein));
 	for (const b of birken) sperren.push({ x: b[0], z: b[1], r: 0.24 });
 	// ---------- Zaun aus Pfosten und Seil am Rand (dort, wo kein anderer Brocken anschließt) ----------
@@ -140,8 +141,21 @@ export function baueInsel(stufe, tw) {
 		x.fillStyle = '#35261a'; x.textAlign = 'center'; x.font = 'bold 62px Georgia, serif'; x.fillText('WOLKE 7', b / 2, 72); x.font = 'italic 30px Georgia, serif'; x.fillText('nur für Freunde', b / 2, 118);
 	}) }));
 	tafel.position.set(1.75, 1.45, -5.0); tafel.rotation.y = Math.PI - 0.3; G.add(tafel, walze(0.04, 0.05, 1.4, dunkelHolz, 1.75, 0.7, -5.03)); sperren.push({ x: 1.75, z: -5.03, r: 0.1 });
-	// ---------- Hängematten-Insel ----------
-	const matten = [[new V3(-10.9, 1.5, 0.2), new V3(-7.2, 1.5, -0.9)], [new V3(-10.7, 1.5, 3.6), new V3(-7.1, 1.5, 3.1)]].map(([a, b]) => { const h = M.baueHaengematte(a, b, 0.95); G.add(h.gruppe); return { h, a, b }; });
+	// ---------- Hängematten-Insel (18.12.2026, Ole: mehr Hängematten nebeneinander, Sicht nach unten und zueinander) ----------
+	// Gestell aus zwei Pfostenreihen mit Holm: fünf Hängematten parallel nebeneinander (1,8 m Abstand – man sieht sich über die Ränder),
+	// Kopfende innen (höher), Fußende am Westrand der Insel: über die Füße geht der Blick hinaus und hinunter auf Fallstein, Osterwieck und den Harz.
+	const MG = ORTE.matten, mattenPfosten = [];
+	for (const x of [MG.innen, MG.aussen]) { // je Hängematte ein Pfosten (die Seilschlaufe liegt um ihn), oben ein Holm
+		const z0 = MG.z0 - (MG.zahl - 1) / 2 * MG.abstand - 0.35, z1 = MG.z0 + (MG.zahl - 1) / 2 * MG.abstand + 0.35;
+		G.add(schatten(kiste(0.1, 0.1, z1 - z0 + 0.2, dunkelHolz, x, 2.0, (z0 + z1) / 2), fein)); // Holm
+		for (let n = 0; n < MG.zahl; n++) { const z = MG.z0 + (n - (MG.zahl - 1) / 2) * MG.abstand; G.add(schatten(walze(0.055, 0.065, 2.05, dunkelHolz, x, 1.0, z, 8), fein)); sperren.push({ x, z, r: 0.1 }); if (x === MG.aussen) mattenPfosten.push(new V3(x, 2.08, z)); }
+	}
+	const matten = [];
+	for (let n = 0; n < MG.zahl; n++) {
+		const z = MG.z0 + (n - (MG.zahl - 1) / 2) * MG.abstand;
+		const a = new V3(MG.aussen + 0.1, 1.55, z), b = new V3(MG.innen - 0.1, 1.85, z); // a = Fußende (außen), b = Kopfende (innen, höher)
+		const h = M.baueHaengematte(a, b, 0.95); G.add(h.gruppe); matten.push({ h, a, b, blick: Math.PI }); // blick: Richtung Kopf → Füße als Winkel (cos, sin) = nach Westen
+	}
 	// ---------- Spiele-Insel: Dartwand, Würfeltonne mit zwei Kisten, Radio ----------
 	const [dx, dy, dz] = ORTE.dartWand;
 	G.add(schatten(kiste(0.08, 2.3, 1.7, new THREE.MeshStandardMaterial({ map: bretterBild('#6b5139', 6), roughness: 0.9 }), dx + 0.07, 1.25, dz), fein), kiste(0.1, 2.4, 0.1, dunkelHolz, dx + 0.1, 1.2, dz - 0.8), kiste(0.1, 2.4, 0.1, dunkelHolz, dx + 0.1, 1.2, dz + 0.8));
@@ -177,12 +191,12 @@ export function baueInsel(stufe, tw) {
 	const kettenPunkte = [
 		[new V3(-4.6, 3.6, -4.0), new V3(-3.7, 2.85, 1.2), new V3(0, 2.6, 4.6), new V3(3.7, 2.85, 1.2), new V3(4.6, 3.6, -4.0)],
 		[new V3(-0.95, 1.2, 6.2), new V3(-0.95, 0.75, 11.3), new V3(-0.95, 1.2, 16.5), new V3(2.9, 2.9, 22.1)],
-		[new V3(-10.9, 2.7, 0.2), new V3(-7.2, 2.6, -0.9), new V3(-7.1, 2.6, 3.1), new V3(-10.7, 2.7, 3.6)],
+		mattenPfosten,
 		[new V3(4.6, 3.3, -4.0), new V3(10.4, 3.0, -0.9), new V3(11.3, 2.45, 1.5)],
 	].slice(0, k < 0.2 ? 1 : k < 0.5 ? 2 : 4);
 	const ketten = kettenPunkte.map((p, i) => { const l = M.baueLichterkette(p, Math.round((i ? 14 : 26) * Math.min(1, 0.5 + k)), i === 2 ? 0x9fe8ff : 0xffd28a); G.add(l.gruppe); return l; });
 	const laterneMat = new THREE.MeshStandardMaterial({ color: 0x33291c, emissive: 0xffb040, emissiveIntensity: 1.2, roughness: 0.6 });
-	const laternen = [[0.4, 0.3, 19.0], [9.9, 2.3, -0.75], [-8.9, 2.4, 1.4]].map(p => { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.07, 0.22, 8), laterneMat); l.position.set(p[0], p[1], p[2]); G.add(l); return new V3(p[0], p[1] + 0.1, p[2]); });
+	const laternen = [[0.4, 0.3, 19.0], [9.9, 2.3, -0.75], [ORTE.matten.innen, 2.12, ORTE.matten.z0]].map(p => { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.07, 0.22, 8), laterneMat); l.position.set(p[0], p[1], p[2]); G.add(l); return new V3(p[0], p[1] + 0.1, p[2]); });
 	// ein paar Wolkenfetzen unter und neben der Insel (ziehen langsam)
 	const wolkenMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.42, roughness: 1, depthWrite: false });
 	const wolken = []; for (let i = 0; i < (k < 0.3 ? 3 : 7); i++) { const w = new THREE.Mesh(klumpen(1, 0.25, i * 3.3, () => C(0xffffff), 0.35), wolkenMat); const a = i / 7 * TAU + 0.4, d = 13 + r() * 12; w.scale.setScalar(3 + r() * 3.5); w.position.set(Math.cos(a) * d, -3.5 - r() * 5, 8 + Math.sin(a) * d); w.userData = { a, d, v: 0.01 + r() * 0.015, y: w.position.y }; w.renderOrder = 3; G.add(w); wolken.push(w); }

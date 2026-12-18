@@ -542,11 +542,11 @@ function bedieneController(dt, jetzt) {
 	// ca. 1 s halten = zurück zum Startpunkt (nur zu Fuß).
 	for (const k of [KNOPF.ANSICHT, KNOPF.TOUCHPAD]) {
 		if (pad.losgelassen(k) && pad.haltDauer(k) < 1000) naechsteKamStufe();
-		if (pad.haltZeit(k) >= 1000 && !padLang) { padLang = true; if (!drin) setzeAuf(ich.start); else kurzTipp('Zurück zum Start geht nur zu Fuß.'); }
+		if (pad.haltZeit(k) >= 1000 && !padLang) { padLang = true; if (talwiese?.bauset?.sitzt()) { /* sitzend: Halten = Joint-Bauset (bauset.js) */ } else if (!drin) setzeAuf(ich.start); else kurzTipp('Zurück zum Start geht nur zu Fuß.'); }
 	}
 	if (!pad.haelt(KNOPF.ANSICHT) && !pad.haelt(KNOPF.TOUCHPAD)) padLang = false;
 	const radZeit = waffen?.radOffen || (ich.imAuto < 0 && pad.haltZeit(KNOPF.LINKS) > 180); // Steuerkreuz links länger halten = Waffenrad (waffen.js), dann zoomt die Kamera nicht mit
-	const zoom = (pad.haelt(KNOPF.RECHTS) ? 1 : 0) - (pad.haelt(KNOPF.LINKS) && !radZeit ? 1 : 0);   // Steuerkreuz links/rechts: Kamera näher/weiter
+	const zoom = (pad.haelt(KNOPF.RECHTS) && !talwiese?.bauset?.zoomSperre() ? 1 : 0) - (pad.haelt(KNOPF.LINKS) && !radZeit ? 1 : 0);   // Steuerkreuz links/rechts: Kamera näher/weiter
 	if (zoom) kam.zoom = THREE.MathUtils.clamp(kam.zoom * (1 + zoom * dt * 0.9), 0.6, 14);
 }
 
@@ -660,6 +660,7 @@ async function starteWelt() {
 		try { fallschirm = new Fallschirm({ scene, ich, kam, grund, steuer, kurzTipp, andere, talwiese, landen: v => { if (v > 9) { stolper = { t: STOLPER_ZEIT, vx: Math.sin(ich.blick) * Math.min(8, v * 0.3), vz: Math.cos(ich.blick) * Math.min(8, v * 0.3) }; rumms(Math.min(1, v / 30)); } } }); talwiese?.teile.push(fallschirm); } catch (e) { console.warn('Fallschirm nicht geladen:', e); fallschirm = null; }
 			try { if (talwiese) { const { Fussball } = await import('./fussball.js'); talwiese.fussball = new Fussball(talwiese); talwiese.teile.push(talwiese.fussball); } } catch (e) { console.warn('Fußball nicht geladen:', e); } // Fußball-Minispiel auf den Sportplätzen (17.12.2026)
 		try { fallstein = starteFallstein(talwiese); wetter?.meldeDrinnen(() => fallstein?.drinnen?.()); } catch (e) { console.warn('Fallstein nicht geladen:', e); fallstein = null; } // Fallstein: nutzt Steuerung und Anzeige der Talwiese; unter Hütten- und Segeldach kein Regen
+		try { if (talwiese) { const { Bauset } = await import('./bauset.js'); talwiese.bauset = new Bauset(talwiese); talwiese.teile.push(talwiese.bauset); } } catch (e) { console.warn('Bauset nicht geladen:', e); } // Joint-Bauset (18.12.2026): sitzend auf Bank, Fahrzeugsitz, Wolke 7
 		try { hoefe = starteHoefe(talwiese); } catch (e) { console.warn('Höfe nicht geladen:', e); hoefe = null; } // Höfe: Rimbeck, Badersleben, Kater (nutzt Steuerung, Hinweise und Netzfeld der Talwiese)
 		try { maulwurf = starteMaulwurf(talwiese); wetter?.meldeDrinnen(() => maulwurf?.drinnen?.()); } catch (e) { console.warn('Maulwurfsalarm nicht geladen:', e); maulwurf = null; } // Maulwurfsalarm: nutzt Steuerung, Überblendung und Netzfeld der Talwiese
 	}
@@ -1663,6 +1664,7 @@ function vomMitspieler(id, m) {
 	if (m.t === 'rz') { rennen?.empfange(m); return; } // Rennen: Bestzeiten der anderen
 	if (m.t === 'rg') { rennen?.netzGruppe(m, true); return; } // Rennen/Drift mit mehreren: an alle weiter
 	if (m.t === 'fb') { netz.rundruf(m); talwiese?.fussball?.empfange(m); return; } // Fußball: Ball vom Besitzer an alle weiter (fussball.js)
+	if (m.t === 'jr') { netz.rundruf(m); talwiese?.netzNachricht?.(m); return; } // gemeinsamer Joint auf Wolke 7 (Runde, Hängematten): vom Besitzer an alle (fallstein/spiele.js)
 	if (m.t === 'hallo') { if (zustand === 'spiel') begruesse(id, m); else wartende.push({ id, m }); return; }
 	const s = andere.get(id); if (!s) return;
 	s.zuletzt = performance.now();
@@ -1736,6 +1738,7 @@ function vomGastgeber(m) {
 	if (m?.t === 'rz') { rennen?.empfange(m); return; } // Rennen
 	if (m?.t === 'rg') { rennen?.netzGruppe(m, false); return; } // Rennen/Drift mit mehreren
 	if (m?.t === 'fb') { talwiese?.fussball?.empfange(m); return; } // Fußball: Lage des Balls (fussball.js)
+	if (m?.t === 'jr') { talwiese?.netzNachricht?.(m); return; } // gemeinsamer Joint auf Wolke 7
 	if (m?.t === 'st') { empfangeStoss(m); return; } // Stoß beim Rammen für mein Auto
 	if (!m || m.t !== 'w') return;
 	if (wetter) wetter.setzeHost(typeof m.we === 'string' ? m.we : null); // Wetter des Gastgebers gilt (wetter.js)
@@ -1963,6 +1966,7 @@ function bild(jetzt) {
 		pflegeFahrzeugLicht(fz(ich.imAuto) || (fahrzeugLichtAn() ? autos.filter(a => a.fahrer && a.pos.distanceTo(ich.pos) < 80).sort((a, b) => a.pos.distanceTo(ich.pos) - b.pos.distanceTo(ich.pos))[0] : null));
 		if (egoHaende) egoHaende.sichtbar = false; // egoKamera schaltet sie zu Fuß wieder an
 		fuehreKamera(dt, jetzt);
+		talwiese?.bauset?.nachKamera(); // Bauset: Hände auf dem Schoß (am Steuer legt die Ego-Sicht sie sonst ans Lenkrad)
 		waffen?.fern?.nachKamera(camera); // Fernglas: Handzittern
 	}
 	zeigeAn(jetzt);

@@ -232,6 +232,7 @@ class Fallstein {
 		return best;
 	}
 	stand(s) { if (this.oben) { s.fs = 1; this.spiele.stand(s); } }
+	netz(m) { if (m?.t === 'jr') this.spiele?.empfange(m); } // gemeinsamer Joint (Runde, Hängematten): spiele.js
 
 	// ---------- jedes Bild ----------
 	update(dt, jetzt) {

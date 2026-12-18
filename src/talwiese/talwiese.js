@@ -271,6 +271,7 @@ class Talwiese {
 		return Object.keys(s).length ? s : undefined;
 	}
 	// Stand eines Mitspielers (s.tw), falls vorhanden
+	netzNachricht(m) { for (const t of this.teile) t.netz?.(m); } // Nachrichten an die Teile (z. B. 'jr': gemeinsamer Joint, fallstein/spiele.js)
 	twVon(s) { return s && s.da && s.tw && typeof s.tw === 'object' ? s.tw : null; }
 
 	// ---------- jedes Bild (nach den Mitspielern) ----------
