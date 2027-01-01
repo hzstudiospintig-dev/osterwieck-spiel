@@ -608,7 +608,7 @@ function bedieneController(dt, jetzt) {
 	// ca. 1 s halten = zurück zum Startpunkt (nur zu Fuß).
 	for (const k of [KNOPF.ANSICHT, KNOPF.TOUCHPAD]) {
 		if (pad.losgelassen(k) && pad.haltDauer(k) < 1000) naechsteKamStufe();
-		if (pad.haltZeit(k) >= 1000 && !padLang) { padLang = true; if (talwiese?.bauset?.sitzt()) { /* sitzend: Halten = Joint-Bauset (bauset.js) */ } else if (!drin) setzeAuf(ich.start); else kurzTipp('Zurück zum Start geht nur zu Fuß.'); }
+		if (pad.haltZeit(k) >= 1000 && !padLang) { padLang = true; if (talwiese?.bauset?.padLang()) { /* Joint weglegen bzw. sitzend: Halten = Joint-Bauset (bauset.js) */ } else if (!drin) setzeAuf(ich.start); else kurzTipp('Zurück zum Start geht nur zu Fuß.'); }
 	}
 	if (!pad.haelt(KNOPF.ANSICHT) && !pad.haelt(KNOPF.TOUCHPAD)) padLang = false;
 	const radZeit = waffen?.radOffen || (ich.imAuto < 0 && pad.haltZeit(KNOPF.LINKS) > 180); // Steuerkreuz links länger halten = Waffenrad (waffen.js), dann zoomt die Kamera nicht mit

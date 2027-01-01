@@ -174,7 +174,7 @@ export class Spiele {
 			const ich = this.meineId();
 			if (this.mZiel) return this.mZiel.wer ? 'Loslassen = weitergeben' : 'Kumpel in einer Hängematte anvisieren';
 			if (this.mh === ich && this.mb) return 'Joint bauen …';
-			if (this.mh === ich) return `${zieh} halten: ziehen · ${weiter} halten: anvisieren und weitergeben · ${raus}: aufstehen`;
+			if (this.mh === ich) return `${zieh} halten: ziehen · ${weiter} halten: anvisieren und weitergeben · ${pad ? 'Touchpad/Ansicht halten' : 'U'}: weglegen · ${raus}: aufstehen`;
 			if (this.mh) return this.name(this.mh) + (this.mb ? ' baut einen Joint …' : ' hat den Joint') + ` · ${raus}: aufstehen`;
 			return `${zieh} halten: Joint bauen · ${raus}: aufstehen`;
 		}
@@ -274,6 +274,13 @@ export class Spiele {
 			abbruch: () => { if (this.mh === ich) { this.mh = ''; this.mb = 0; this.mk++; this.sendeMatte(); } },
 		});
 	}
+	// Weglegen (U · Touchpad/Ansicht halten · Knopf „Weglegen“, bauset.js): Joint aus, die Runde ist wieder frei
+	hatJoint(m) { return m?.art === 'matte' && !!this.mh && this.mh === this.meineId() && !this.mb; }
+	legeJointWeg() {
+		if (this.mZieht || this.tQ || this.hust > 0 || this.mh !== this.meineId()) return;
+		this.mZiel = null; this.marke.visible = false; this.T.zeigeKreuz(false); this.mk++; this.mh = ''; this.mb = 0; this.sendeMatte();
+		this.T.ton.zisch(0.04, 0.3); this.T.api.kurzTipp('Joint weggelegt.', 1800);
+	}
 	// Weitergeben an zielId (null = nächster in einer Hängematte, sonst ausmachen)
 	reicheWeiter(zielId) {
 		const ich = this.meineId();
@@ -287,7 +294,7 @@ export class Spiele {
 		this.mArm += ((this.mZieht ? 1 : 0) - this.mArm) * Math.min(1, dt * 6);
 		if (!this.mh && qNeu && !T.bauset?.baut) this.starteMattenBau();
 		if (!haelt) { this.mZieht = 0; this.mZiel = null; this.marke.visible = false; T.zeigeKnoepfe(!this.mh ? [{ text: 'Bauen', an: () => { this.tQ = true; }, aus: () => { this.tQ = false; } }] : null); return; }
-		T.zeigeKnoepfe([{ text: 'Ziehen', an: () => { this.tQ = true; }, aus: () => { this.tQ = false; } }, { text: 'Weiter', an: () => { this.tF = true; }, aus: () => { this.tF = false; } }]);
+		T.zeigeKnoepfe([{ text: 'Ziehen', an: () => { this.tQ = true; }, aus: () => { this.tQ = false; } }, { text: 'Weiter', an: () => { this.tF = true; }, aus: () => { this.tF = false; } }, { text: 'Weglegen', an: () => this.legeJointWeg() }]);
 		// ziehen
 		if (q && !this.mZieht && !this.mZiel && this.hust <= 0) { this.mZieht = 1; this.mZiehT = 0; T.ton.ziehen(ZIEH_MAX); }
 		if (this.mZieht) {

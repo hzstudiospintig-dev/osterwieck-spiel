@@ -6,6 +6,9 @@
 // bleiben auf dem Schoß), steht er wieder, geht es weiter. Fahren wird nie gesperrt.
 // Ablauf (18 s): Gras in den Grinder, grinden, Tip falten, Paper, Gras ins Paper, rollen, fertig → Joint in der rechten Hand.
 // Mit Joint: J / Knopf „Ziehen“ / Steuerkreuz rechts halten = ziehen (länger als 3,2 s = Husten), danach Rauch am Mund. Nach ca. 8 Zügen aufgeraucht.
+// Weglegen (01.01.2027, Wunsch): U · Controller: Touchpad/Ansicht 1 s halten · Handy: Knopf „Weglegen“. Geht überall (zu Fuß, sitzend, am Steuer),
+// nur nicht mitten im Zug. Der Rest ist dann eingesteckt: U oder die Bauset-Geste holt ihn wieder heraus, statt neu zu bauen.
+// Solange der Joint in der Hand ist, stehen die Tasten klein links unten (Handy: die beiden Knöpfe).
 // Mehrspieler (Feld tw): bs = Baufortschritt in Promille (0…1000) · jh = [Rest in %, zieht 0/1]. Die anderen bauen das Bild daraus nach
 // (Bauteile auf dem Schoß, Hände per figur.greife, Joint in der Hand, Rauch nach jedem Zug).
 // Wolke 7 (fallstein/spiele.js) baut damit den gemeinsamen Joint der Hängematten: starteFuer({ fertig, abbruch }).
@@ -127,6 +130,8 @@ export class Bauset {
 		this.p = -1;            // eigener Bau: Fortschritt 0…1, −1 = baut nicht
 		this.gast = null;       // Bau für Wolke 7 (Hängematten): { fertig(), abbruch() }
 		this.jl = 0;            // eigener Joint: Rest 0…1 (0 = keiner)
+		this.tasche = 0;        // eingesteckter Rest 0…1
+		this.uWar = false; this.leisteT = 0;
 		this.zieht = 0; this.ziehT = 0; this.zugArm = 0; this.hust = 0;
 		this.haltT = 0; this.ausgeloest = false; this.touchHalt = false; this.wisch = false;
 		this.neigVorher = null; this.lageVorher = null; this.pause = false;
@@ -182,7 +187,7 @@ export class Bauset {
 		const g = this.gast; this.ende();
 		if (g) { g.fertig?.(); return; }
 		this.jl = 1; this.T.ton.fang(true);
-		this.T.api.kurzTipp('Fertig gerollt. ' + (this.geraet() === 'pad' ? 'Steuerkreuz rechts' : this.geraet() === 'handy' ? 'Knopf „Ziehen“' : 'J') + ' halten: ziehen.', 3200);
+		this.T.api.kurzTipp('Fertig gerollt. ' + this.zugTaste() + ': ziehen. ' + this.wegTaste() + ': weglegen.', 3200);
 	}
 
 	// ---------- Eingaben ----------
@@ -195,6 +200,28 @@ export class Bauset {
 		const a = this.T.api, pad = a.pad;
 		return !!(a.tasten?.has('KeyJ') || this.touchHalt || (pad?.aktiv && pad.haelt(KNOPF.RECHTS)));
 	}
+	// ---------- Weglegen und wieder herausholen ----------
+	zugTaste() { const g = this.geraet(); return g === 'pad' ? 'Steuerkreuz rechts halten' : g === 'handy' ? 'Knopf „Ziehen“ halten' : 'J halten'; }
+	wegTaste() { const g = this.geraet(); return g === 'pad' ? 'Touchpad/Ansicht halten' : g === 'handy' ? 'Knopf „Weglegen“' : 'U'; }
+	legeWeg() {
+		if (!(this.jl > 0) || this.zieht || this.ziehHalten() || this.hust > 0) return false; // nicht aus Versehen beim Ziehen
+		const rest = this.jl, g = this.geraet();
+		this.jl = 0; this.tasche = rest > 0.05 ? rest : 0; this.zugArm = 0; this.haltT = 0; this.ausgeloest = true; // ausgeloest: dieselbe noch gehaltene Taste holt ihn nicht gleich wieder heraus
+		this.T.ton.zisch(0.04, 0.3);
+		this.T.api.kurzTipp(!this.tasche ? 'Joint ausgemacht.' : 'Joint eingesteckt. ' + (g === 'pc' ? 'U: wieder rausholen.' : g === 'pad' ? 'Im Sitzen Touchpad/Ansicht halten: wieder rausholen.' : 'Im Sitzen mit dem Knopf „Joint“ wieder rausholen.'), 2800);
+		return true;
+	}
+	holeRaus() {
+		if (!(this.tasche > 0) || this.jl > 0 || this.baut || this.T.modus) return false;
+		this.jl = this.tasche; this.tasche = 0; this.T.ton.zisch(0.04, 0.3); return true;
+	}
+	// Controller: Touchpad/Ansicht 1 s gehalten (main.js). true = gehört dem Joint, nicht „zurück zum Start“
+	padLang() {
+		const von = this.T.modus?.von;
+		if (von?.hatJoint?.(this.T.modus)) { von.legeJointWeg(); this.ausgeloest = true; return true; }
+		if (this.jl > 0 && !this.T.modus) { this.legeWeg(); return true; }
+		return this.sitzt();
+	}
 	// sitzt man und hält Start: Bauset (main.js fragt, damit Touchpad-Halten dann nicht „zum Start“ springt)
 	sitzt() { return !!this.lage() || !!this.T.modus?.von?.bausetWunsch; }
 	zoomSperre() { return this.jl > 0; } // Steuerkreuz rechts zieht statt zu zoomen
@@ -205,7 +232,11 @@ export class Bauset {
 		if (a.zustand() !== 'spiel') return;
 		const t = T.zeit, lage = this.lage(), modus = T.modus;
 		// Hinweis beim Hinsetzen
-		if (lage && !this.lageVorher && !this.baut && !this.jl) a.kurzTipp(this.tasteText() + ': Joint bauen' + (lage.fahrer ? ' (am Steuer nur im Stand)' : ''), 2600);
+		if (lage && !this.lageVorher && !this.baut && !this.jl) a.kurzTipp(this.tasteText() + (this.tasche ? ': Joint wieder rausholen' : ': Joint bauen') + (this.tasche ? '' : lage.fahrer ? ' (am Steuer nur im Stand)' : ''), 2600);
+		// U: weglegen bzw. wieder herausholen (auch der gemeinsame Joint der Hängematten)
+		const u = !!a.tasten?.has('KeyU');
+		if (u && !this.uWar) { if (modus?.von?.hatJoint?.(modus)) modus.von.legeJointWeg(); else if (!modus && !this.baut) { if (this.jl > 0) this.legeWeg(); else this.holeRaus(); } }
+		this.uWar = u;
 		this.lageVorher = lage;
 		// Start per Halten (oder Wischen am Handy)
 		const halten = this.startHalten();
@@ -215,6 +246,7 @@ export class Bauset {
 				if ((this.haltT >= HALTEN || this.wisch) && !this.ausgeloest) {
 					this.ausgeloest = true; this.wisch = false;
 					if (modus?.von?.bausetWunsch) modus.von.bausetWunsch(modus);
+					else if (this.holeRaus()) { /* der eingesteckte zuerst */ }
 					else if (!lage) a.kurzTipp(modus ? 'Hier nicht.' : 'Erst hinsetzen: Bank, Auto, Wolke 7 …', 2000);
 					else if (lage.fahrer && !lage.steht) a.kurzTipp('Am Steuer nur im Stand. Erst anhalten.', 2200);
 					else this.starte();
@@ -336,13 +368,22 @@ export class Bauset {
 		d.innerHTML = '<div></div><div style="margin-top:5px;height:6px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden"><div style="height:100%;width:0;background:#8fe07a"></div></div>';
 		document.body.appendChild(d); this.anz = d;
 		const k = document.createElement('button'); k.textContent = 'Bauset'; k.className = 'bausetKnopf';
-		k.style.cssText = 'position:fixed;left:18px;top:42%;width:78px;height:78px;border-radius:50%;border:2px solid rgba(160,240,150,.8);background:rgba(20,40,24,.6);color:#fff;font:700 14px system-ui;touch-action:none;z-index:31;display:none';
+		k.style.cssText = 'position:fixed;left:calc(18px + env(safe-area-inset-left));top:40%;width:min(78px,16vh);height:min(78px,16vh);padding:0;border-radius:50%;border:2px solid rgba(160,240,150,.8);background:rgba(20,40,24,.6);color:#fff;font:700 14px system-ui;touch-action:none;z-index:31;display:none';
 		let y0 = 0;
 		k.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); this.touchHalt = true; y0 = e.clientY; k.setPointerCapture?.(e.pointerId); });
 		k.addEventListener('pointermove', e => { if (this.touchHalt && Math.abs(e.clientY - y0) > 32 && !this.jl && !this.baut) { this.wisch = true; y0 = e.clientY; } });
 		const los = e => { e?.preventDefault?.(); this.touchHalt = false; };
 		k.addEventListener('pointerup', los); k.addEventListener('pointercancel', los);
 		document.body.appendChild(k); this.knopf = k;
+		// Handy: zweiter, kleinerer Knopf mit Abstand daneben
+		const g = document.createElement('button'); g.textContent = 'Weglegen'; g.className = 'bausetKnopf bausetWeg';
+		g.style.cssText = 'position:fixed;left:calc(112px + env(safe-area-inset-left));top:calc(40% + min(7px,1vh));width:min(64px,14.5vh);height:min(64px,14.5vh);padding:0;border-radius:50%;border:2px solid rgba(255,255,255,.45);background:rgba(18,22,30,.6);color:#fff;font:600 11px system-ui;touch-action:none;z-index:31;display:none';
+		g.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); this.legeWeg(); });
+		document.body.appendChild(g); this.knopfWeg = g;
+		// PC und Controller: kleine Zeile links unten, solange der Joint in der Hand ist
+		const l = document.createElement('div'); l.className = 'bausetLeiste';
+		l.style.cssText = 'position:fixed;left:12px;bottom:44px;padding:4px 9px;border-radius:8px;background:rgba(10,14,22,.6);color:#dfe8f2;font:500 13px/1.35 system-ui,sans-serif;pointer-events:none;z-index:12;display:none;white-space:nowrap';
+		document.body.appendChild(l); this.leiste = l;
 	}
 	anzeige(lage) {
 		const a = this.T.api, d = this.anz, [text, balken] = d.children;
@@ -354,7 +395,22 @@ export class Bauset {
 		// Handy-Knopf
 		const k = this.knopf, zeigen = !!a.touch?.aktiv && a.zustand() === 'spiel' && (this.jl > 0 && !this.T.modus || (!this.baut && !this.jl && (!!lage || !!this.T.modus?.von?.bausetMoeglich?.(this.T.modus))));
 		k.style.display = zeigen ? 'block' : 'none';
-		if (zeigen) { const tx = this.jl > 0 ? 'Ziehen' : 'Bauset'; if (k.textContent !== tx) k.textContent = tx; }
+		if (zeigen) { const tx = this.jl > 0 ? 'Ziehen' : this.tasche && !this.T.modus ? 'Joint' : 'Bauset'; if (k.textContent !== tx) k.textContent = tx; }
 		else this.touchHalt = false;
+		const inHand = this.jl > 0 && !this.T.modus && a.zustand() === 'spiel';
+		this.knopfWeg.style.display = zeigen && inHand ? 'block' : 'none';
+		this.zeigeLeiste(inHand && this.geraet() !== 'handy', lage);
+	}
+	zeigeLeiste(an, lage) {
+		const l = this.leiste; if (!an) { if (l.style.display !== 'none') l.style.display = 'none'; return; }
+		const faehrt = lage?.fahrer && !lage.steht, b = t => '<b style="color:#fff">' + t + '</b>';
+		const html = 'Joint: ' + (faehrt ? 'ziehen nur im Stand' : b(this.geraet() === 'pad' ? 'Steuerkreuz rechts' : 'J') + ' halten: ziehen') + ' · ' + b(this.geraet() === 'pad' ? 'Touchpad/Ansicht' : 'U') + (this.geraet() === 'pad' ? ' halten' : '') + ': weglegen';
+		if (this.leisteTxt !== html) { this.leisteTxt = html; l.innerHTML = html; }
+		if (l.style.display === 'none') { l.style.display = 'block'; this.leisteT = 0; }
+		if (performance.now() > this.leisteT) { // über der Tastenleiste, wie hoch sie auch gerade ist
+			this.leisteT = performance.now() + 500; let oben = innerHeight - 12;
+			for (const id of ['hilfe', 'hilfePad']) { const r = document.getElementById(id)?.getBoundingClientRect(); if (r && r.height > 0) oben = Math.min(oben, r.top - 6); }
+			l.style.bottom = Math.round(innerHeight - oben) + 'px';
+		}
 	}
 }
