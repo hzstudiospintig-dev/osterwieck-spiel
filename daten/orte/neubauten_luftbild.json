@@ -1,0 +1,533 @@
+{
+ "hinweis": "Neubauten aus dem Luftbild (DOP 2026), Ecken per Augenmaß ±1 m; Werkzeug werkzeug/neubauten_luftbild.py. form walm/satt/flach, trauf = Traufhöhe über Gelände (m), grad = Dachneigung.",
+ "bauten": [
+  {
+   "id": "~nb_schladen_A1",
+   "ecken": [
+    [
+     -11958.09,
+     -5744.83
+    ],
+    [
+     -11949.46,
+     -5748.22
+    ],
+    [
+     -11945.91,
+     -5739.75
+    ],
+    [
+     -11954.88,
+     -5736.37
+    ]
+   ],
+   "form": "walm",
+   "trauf": 5.8,
+   "hoehe_flach": null,
+   "grad": 26,
+   "farbe": [
+    80,
+    88,
+    98
+   ],
+   "wf": "e8e4d8",
+   "art": "p",
+   "name": "Schladen, Neubaugebiet Manfred-Leeker-Ring, Haus A1"
+  },
+  {
+   "id": "~nb_schladen_A2",
+   "ecken": [
+    [
+     -11937.45,
+     -5748.22
+    ],
+    [
+     -11923.65,
+     -5750.5
+    ],
+    [
+     -11920.02,
+     -5732.98
+    ],
+    [
+     -11933.22,
+     -5730.78
+    ]
+   ],
+   "form": "walm",
+   "trauf": 5.8,
+   "hoehe_flach": null,
+   "grad": 26,
+   "farbe": [
+    80,
+    88,
+    98
+   ],
+   "wf": "e6e2d6",
+   "art": "p",
+   "name": "Schladen, Neubaugebiet Manfred-Leeker-Ring, Haus A2"
+  },
+  {
+   "id": "~nb_schladen_A3",
+   "ecken": [
+    [
+     -11919.34,
+     -5748.38
+    ],
+    [
+     -11908.68,
+     -5753.63
+    ],
+    [
+     -11903.6,
+     -5745.85
+    ],
+    [
+     -11910.2,
+     -5740.26
+    ]
+   ],
+   "form": "walm",
+   "trauf": 5.8,
+   "hoehe_flach": null,
+   "grad": 26,
+   "farbe": [
+    80,
+    88,
+    98
+   ],
+   "wf": "e9e5da",
+   "art": "p",
+   "name": "Schladen, Neubaugebiet Manfred-Leeker-Ring, Haus A3"
+  },
+  {
+   "id": "~nb_schladen_A4",
+   "ecken": [
+    [
+     -11895.12,
+     -5741.62
+    ],
+    [
+     -11886.65,
+     -5741.78
+    ],
+    [
+     -11885.38,
+     -5727.23
+    ],
+    [
+     -11893.42,
+     -5725.54
+    ]
+   ],
+   "form": "satt",
+   "trauf": 5.8,
+   "hoehe_flach": null,
+   "grad": 26,
+   "farbe": [
+    80,
+    88,
+    98
+   ],
+   "wf": "dcd8cc",
+   "art": "p",
+   "name": "Schladen, Neubaugebiet Manfred-Leeker-Ring, Haus A4"
+  },
+  {
+   "id": "~nb_schladen_A5",
+   "ecken": [
+    [
+     -11896.15,
+     -5705.65
+    ],
+    [
+     -11889.38,
+     -5709.88
+    ],
+    [
+     -11882.19,
+     -5703.54
+    ],
+    [
+     -11887.69,
+     -5695.92
+    ]
+   ],
+   "form": "walm",
+   "trauf": 5.8,
+   "hoehe_flach": null,
+   "grad": 26,
+   "farbe": [
+    80,
+    88,
+    98
+   ],
+   "wf": "ebe7dc",
+   "art": "p",
+   "name": "Schladen, Neubaugebiet Manfred-Leeker-Ring, Haus A5"
+  },
+  {
+   "id": "~nb_schladen_A6",
+   "ecken": [
+    [
+     -11890.65,
+     -5750.08
+    ],
+    [
+     -11883.46,
+     -5750.08
+    ],
+    [
+     -11883.46,
+     -5741.62
+    ],
+    [
+     -11890.65,
+     -5741.62
+    ]
+   ],
+   "form": "flach",
+   "trauf": 2.7,
+   "hoehe_flach": 2.8,
+   "grad": 26,
+   "farbe": [
+    150,
+    150,
+    148
+   ],
+   "wf": "d8d6d0",
+   "art": "g",
+   "name": "Schladen, Neubaugebiet Manfred-Leeker-Ring, Haus A6"
+  },
+  {
+   "id": "~nb_schladen_B4",
+   "ecken": [
+    [
+     -11863.38,
+     -5721.31
+    ],
+    [
+     -11851.54,
+     -5721.14
+    ],
+    [
+     -11851.12,
+     -5707.6
+    ],
+    [
+     -11862.96,
+     -5706.92
+    ]
+   ],
+   "form": "walm",
+   "trauf": 5.8,
+   "hoehe_flach": null,
+   "grad": 26,
+   "farbe": [
+    80,
+    88,
+    98
+   ],
+   "wf": "e5e1d5",
+   "art": "p",
+   "name": "Schladen, Neubaugebiet Manfred-Leeker-Ring, Haus B4"
+  },
+  {
+   "id": "~nb_schladen_C2",
+   "ecken": [
+    [
+     -11888.65,
+     -5686.62
+    ],
+    [
+     -11879.35,
+     -5689.58
+    ],
+    [
+     -11873.42,
+     -5680.69
+    ],
+    [
+     -11882.31,
+     -5676.04
+    ]
+   ],
+   "form": "walm",
+   "trauf": 5.8,
+   "hoehe_flach": null,
+   "grad": 26,
+   "farbe": [
+    196,
+    98,
+    68
+   ],
+   "wf": "ebe6da",
+   "art": "p",
+   "name": "Schladen, Neubaugebiet Manfred-Leeker-Ring, Haus C2"
+  },
+  {
+   "id": "~nb_schladen_C3",
+   "ecken": [
+    [
+     -11921.12,
+     -5701.81
+    ],
+    [
+     -11906.31,
+     -5701.81
+    ],
+    [
+     -11903.77,
+     -5684.46
+    ],
+    [
+     -11917.31,
+     -5682.35
+    ]
+   ],
+   "form": "satt",
+   "trauf": 5.8,
+   "hoehe_flach": null,
+   "grad": 26,
+   "farbe": [
+    80,
+    88,
+    98
+   ],
+   "wf": "dedad0",
+   "art": "p",
+   "name": "Schladen, Neubaugebiet Manfred-Leeker-Ring, Haus C3"
+  },
+  {
+   "id": "~nb_schladen_C4",
+   "ecken": [
+    [
+     -11911.81,
+     -5677.27
+    ],
+    [
+     -11902.08,
+     -5677.27
+    ],
+    [
+     -11902.08,
+     -5670.92
+    ],
+    [
+     -11911.81,
+     -5670.92
+    ]
+   ],
+   "form": "flach",
+   "trauf": 2.7,
+   "hoehe_flach": 2.8,
+   "grad": 26,
+   "farbe": [
+    86,
+    92,
+    100
+   ],
+   "wf": "d0cec8",
+   "art": "g",
+   "name": "Schladen, Neubaugebiet Manfred-Leeker-Ring, Haus C4"
+  },
+  {
+   "id": "~nb_schladen_D1",
+   "ecken": [
+    [
+     -11899.19,
+     -5654.55
+    ],
+    [
+     -11885.06,
+     -5653.88
+    ],
+    [
+     -11885.06,
+     -5641.69
+    ],
+    [
+     -11899.02,
+     -5641.86
+    ]
+   ],
+   "form": "walm",
+   "trauf": 5.8,
+   "hoehe_flach": null,
+   "grad": 26,
+   "farbe": [
+    80,
+    88,
+    98
+   ],
+   "wf": "e7e3d7",
+   "art": "p",
+   "name": "Schladen, Neubaugebiet Manfred-Leeker-Ring, Haus D1"
+  },
+  {
+   "id": "~nb_schladen_D2",
+   "ecken": [
+    [
+     -11880.41,
+     -5653.71
+    ],
+    [
+     -11865.77,
+     -5653.71
+    ],
+    [
+     -11865.35,
+     -5640.85
+    ],
+    [
+     -11879.9,
+     -5640.42
+    ]
+   ],
+   "form": "walm",
+   "trauf": 5.8,
+   "hoehe_flach": null,
+   "grad": 26,
+   "farbe": [
+    80,
+    88,
+    98
+   ],
+   "wf": "e8e4d9",
+   "art": "p",
+   "name": "Schladen, Neubaugebiet Manfred-Leeker-Ring, Haus D2"
+  },
+  {
+   "id": "~nb_schladen_D3",
+   "ecken": [
+    [
+     -11860.52,
+     -5656.92
+    ],
+    [
+     -11845.63,
+     -5656.92
+    ],
+    [
+     -11844.78,
+     -5639.58
+    ],
+    [
+     -11859.42,
+     -5639.15
+    ]
+   ],
+   "form": "satt",
+   "trauf": 5.8,
+   "hoehe_flach": null,
+   "grad": 26,
+   "farbe": [
+    80,
+    88,
+    98
+   ],
+   "wf": "dfdbd0",
+   "art": "p",
+   "name": "Schladen, Neubaugebiet Manfred-Leeker-Ring, Haus D3"
+  },
+  {
+   "id": "~nb_schladen_D4",
+   "ecken": [
+    [
+     -11882.02,
+     -5628.58
+    ],
+    [
+     -11876.77,
+     -5628.58
+    ],
+    [
+     -11876.77,
+     -5624.35
+    ],
+    [
+     -11882.02,
+     -5624.35
+    ]
+   ],
+   "form": "flach",
+   "trauf": 2.7,
+   "hoehe_flach": 2.8,
+   "grad": 26,
+   "farbe": [
+    86,
+    92,
+    100
+   ],
+   "wf": "d0cec8",
+   "art": "g",
+   "name": "Schladen, Neubaugebiet Manfred-Leeker-Ring, Haus D4"
+  },
+  {
+   "id": "~nb_schladen_E2",
+   "ecken": [
+    [
+     -11867.75,
+     -5695.5
+    ],
+    [
+     -11849.73,
+     -5695.92
+    ],
+    [
+     -11849.31,
+     -5680.27
+    ],
+    [
+     -11866.65,
+     -5679.85
+    ]
+   ],
+   "form": "walm",
+   "trauf": 5.8,
+   "hoehe_flach": null,
+   "grad": 26,
+   "farbe": [
+    80,
+    88,
+    98
+   ],
+   "wf": "e6e2d6",
+   "art": "p",
+   "name": "Schladen, Neubaugebiet Manfred-Leeker-Ring, Haus E2"
+  },
+  {
+   "id": "~nb_schladen_E5",
+   "ecken": [
+    [
+     -11829.85,
+     -5706.5
+    ],
+    [
+     -11819.27,
+     -5711.58
+    ],
+    [
+     -11811.65,
+     -5700.58
+    ],
+    [
+     -11823.5,
+     -5695.08
+    ]
+   ],
+   "form": "walm",
+   "trauf": 5.8,
+   "hoehe_flach": null,
+   "grad": 26,
+   "farbe": [
+    80,
+    88,
+    98
+   ],
+   "wf": "e9e5da",
+   "art": "p",
+   "name": "Schladen, Neubaugebiet Manfred-Leeker-Ring, Haus E5"
+  }
+ ]
+}

@@ -1,0 +1,62 @@
+[
+ {
+  "id": "~o666363101",
+  "name": "Grobblechwerk Ilsenburg, Walzhalle",
+  "stand": "gesetzt (30910 m², H 22.5 m, Kachel -3_40, amtlich darunter 2863 m², Bäume/Autos im Umriss entfernt: 0)"
+ },
+ {
+  "id": "~o666363099",
+  "name": "Industriehalle Ellerbach",
+  "stand": "gesetzt (10375 m², H 10.8 m, Kachel -2_40, amtlich darunter 0 m², Bäume/Autos im Umriss entfernt: 0)"
+ },
+ {
+  "id": "~o1041919437",
+  "name": "Grobblechwerk Ilsenburg, Nebenhalle",
+  "stand": "gesetzt (980 m², H 10.5 m, Kachel -2_40, amtlich darunter 0 m², Bäume/Autos im Umriss entfernt: 0)"
+ },
+ {
+  "id": "~o425804330",
+  "name": "Gewerbehalle Am Ellerbach",
+  "stand": "gesetzt (1498 m², H 7.5 m, Kachel -6_39, amtlich darunter 0 m², Bäume/Autos im Umriss entfernt: 0)"
+ },
+ {
+  "id": "~o925731510",
+  "name": "Gewerbehalle Bakenröder Straße",
+  "stand": "gesetzt (671 m², H 8.0 m, Kachel -2_39, amtlich darunter 0 m², Bäume/Autos im Umriss entfernt: 0)"
+ },
+ {
+  "id": "~o925731509",
+  "name": "Zustellstützpunkt Ilsenburg",
+  "stand": "gesetzt (513 m², H 6.6 m, Kachel -2_39, amtlich darunter 0 m², Bäume/Autos im Umriss entfernt: 0)"
+ },
+ {
+  "id": "~o1109701984",
+  "name": "Gewerbebau Am Industriepark",
+  "stand": "gesetzt (707 m², H 5.5 m, Kachel -1_41, amtlich darunter 0 m², Bäume/Autos im Umriss entfernt: 1)"
+ },
+ {
+  "id": "~o1183970788",
+  "name": "Kindertagesstätte Am Kitzsteinteich",
+  "stand": "gesetzt (1025 m², H 4.6 m, Kachel -8_44, amtlich darunter 0 m², Bäume/Autos im Umriss entfernt: 0)"
+ },
+ {
+  "id": "~o1264099989",
+  "name": "Wohnhaus am Mühlenteich",
+  "stand": "gesetzt (553 m², H 12.0 m, Kachel -8_46, amtlich darunter 0 m², Bäume/Autos im Umriss entfernt: 0)"
+ },
+ {
+  "id": "~oils_halle_neu",
+  "name": "Grobblechwerk Ilsenburg, neue Halle",
+  "stand": "gesetzt (5222 m², H 11.5 m, Kachel -2_40, amtlich darunter 0 m², Bäume/Autos im Umriss entfernt: 0)"
+ },
+ {
+  "id": "~oils_neubau_a",
+  "name": "Grobblechwerk Ilsenburg, Neubau West",
+  "stand": "gesetzt (855 m², H 6.2 m, Kachel -4_42, amtlich darunter 0 m², Bäume/Autos im Umriss entfernt: 0)"
+ },
+ {
+  "id": "~oils_neubau_b",
+  "name": "Grobblechwerk Ilsenburg, Bürobau",
+  "stand": "gesetzt (668 m², H 7.4 m, Kachel -3_42, amtlich darunter 0 m², Bäume/Autos im Umriss entfernt: 0)"
+ }
+]

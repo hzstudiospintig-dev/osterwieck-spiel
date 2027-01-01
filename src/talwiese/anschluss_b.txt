@@ -1,0 +1,27 @@
+Anschluss für Paket B (Social-Deduction-Spiel, Ordner src/maulwurf/) an die Untergrund-Basis – Stand 14.12.2026, Paket A
+
+WO
+- Raum „Schleuse B“ in der Basis: Vorraum 14 × 12 m am Südgang (Westwand des Gangs, Tor 8 m breit, Schild „SEKTOR B · LABOR“).
+- Das Tor „SEKTOR B“ sitzt in der Westwand dieses Vorraums (schwarzer Rahmen, Leuchtkante, geschlossenes Rolltor, 5 m breit, 4 m hoch).
+- Hallen-Koordinaten (wie in halle.js, Boden y = 0): Tor-Mitte x −70, z −46 · Standpunkt davor x −68,4, z −46.
+- Weltkoordinaten (Spiel): Tor-Mitte x −4538,39 / y −41 / z −1031,32 · Standpunkt davor x −4539,36 / y −41 / z −1032,60.
+  Blick vom Tor in den Vorraum (zurück in die Basis): Winkel 3,7916 rad (ich.blick / kam.gier).
+- Frei gehalten: alles westlich der Wand x = −70 (Hallen-Koordinaten) im Streifen z −52 … −40 und südlich davon ist unbebaut
+  (Labor liegt nördlich ab z −37, Stunthalle beginnt erst bei x −60). Dort kann B einen Gang/eine Halle anbauen, wenn gewünscht –
+  nötig ist das nicht, das Tor funktioniert auch als Teleporter.
+
+WIE ANSCHLIESSEN (ohne Dateien in src/talwiese/ zu ändern)
+  const a = window.spiel.talwiese.anschlussB;       // steht bereit, sobald die Talwiese geladen ist (talwiese.neu.anschlussB)
+  a.registriere({ text: 'Sektor B betreten', tue: () => { … Spieler ins B-Spiel bringen … } });
+- Steht man vor dem Tor (näher als 2,4 m), zeigt das Spiel „E: <text>“; E ruft tue() auf. Ohne Anmeldung: Hinweis „verriegelt“.
+- a.ankunft = { x, y, z, blick }  → hierhin die Figur setzen, wenn jemand aus dem B-Spiel zurück in die Basis kommt
+  (ich.pos.set(a.ankunft.x, a.ankunft.y, a.ankunft.z); ich.blick = kam.gier = a.ankunft.blick).
+- a.tor = Weltposition der Tor-Mitte (THREE.Vector3), a.lokal = { x, z } in Hallen-Koordinaten.
+- Umrechnen: talwiese.unterwelt.inWelt(lx, ly, lz) → Welt · talwiese.unterwelt.lokal(x, z) → [lx, lz]. Hallenboden: Welt-y −41.
+
+HINWEISE
+- Unter Tage gelten Boden/Wände/Sicht der Basis nur innerhalb ihrer Räume (unterwelt.js: boden, blockiert, sicht; Radius 400 m um
+  die Hallenmitte x −4544 / z −1115). Eine eigene B-Halle sollte außerhalb dieses Radius liegen oder eigene Boden-/Wandprüfung
+  mitbringen (so wie fallstein/ es macht).
+- Die Schleuse B ist Laufweg: Die Roboter des Labors kommen dort nie hin (bewohner.js, Sperrzonen).
+- Im Vorraum gilt kein Fahrverbot (Golfkarts, Roller dürfen bis vors Tor fahren).

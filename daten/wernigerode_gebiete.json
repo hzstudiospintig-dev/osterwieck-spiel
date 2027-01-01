@@ -1,0 +1,208 @@
+{
+ "v": 1,
+ "gebiete": {
+  "kern": {
+   "box": [
+    4200,
+    13650,
+    6200,
+    15250
+   ],
+   "mitte": [
+    5200.0,
+    14450.0
+   ],
+   "beschr": "Stadtkern, Schloss, Altstadt, Bahn (Westerntor, Bw, Hbf)",
+   "sicht": {
+    "ultra": 9000,
+    "hoch": 7000,
+    "mittel": 5000,
+    "niedrig": 3000,
+    "minimal": 2000
+   },
+   "nah": {
+    "ultra": 1500,
+    "hoch": 1300,
+    "mittel": 1000,
+    "niedrig": 700,
+    "minimal": 500
+   },
+   "hoehe": "daten/wernigerode_hoehe_kern.bin",
+   "rand": 60
+  },
+  "museum": {
+   "box": [
+    4380,
+    14000,
+    4580,
+    14200
+   ],
+   "mitte": [
+    4480.0,
+    14100.0
+   ],
+   "beschr": "Luftfahrtmuseum",
+   "sicht": {
+    "ultra": 3500,
+    "hoch": 3000,
+    "mittel": 2400,
+    "niedrig": 1500,
+    "minimal": 1000
+   },
+   "nah": {
+    "ultra": 1200,
+    "hoch": 1000,
+    "mittel": 800,
+    "niedrig": 500,
+    "minimal": 400
+   },
+   "hoehe": "daten/wernigerode_hoehe_museum.bin",
+   "rand": 60
+  },
+  "brauerei": {
+   "box": [
+    2940,
+    13320,
+    3480,
+    13830
+   ],
+   "mitte": [
+    3210.0,
+    13575.0
+   ],
+   "beschr": "Brauerei Auerhahnring",
+   "sicht": {
+    "ultra": 4000,
+    "hoch": 3400,
+    "mittel": 2600,
+    "niedrig": 1600,
+    "minimal": 1100
+   },
+   "nah": {
+    "ultra": 1300,
+    "hoch": 1100,
+    "mittel": 850,
+    "niedrig": 550,
+    "minimal": 420
+   },
+   "hoehe": "daten/wernigerode_hoehe_brauerei.bin",
+   "rand": 60
+  },
+  "park": {
+   "box": [
+    4860,
+    13370,
+    5110,
+    13560
+   ],
+   "mitte": [
+    4985.0,
+    13465.0
+   ],
+   "beschr": "Bürgerpark, Miniaturenpark, Erlebnistürme",
+   "sicht": {
+    "ultra": 3500,
+    "hoch": 3000,
+    "mittel": 2400,
+    "niedrig": 1500,
+    "minimal": 1000
+   },
+   "nah": {
+    "ultra": 1200,
+    "hoch": 1000,
+    "mittel": 800,
+    "niedrig": 500,
+    "minimal": 400
+   },
+   "hoehe": "daten/wernigerode_hoehe_park.bin",
+   "rand": 60
+  },
+  "hotelBurg": {
+   "box": [
+    3230,
+    16120,
+    3360,
+    16215
+   ],
+   "mitte": [
+    3295.0,
+    16167.5
+   ],
+   "beschr": "Burghotel Hasserode",
+   "sicht": {
+    "ultra": 3500,
+    "hoch": 3000,
+    "mittel": 2400,
+    "niedrig": 1500,
+    "minimal": 1000
+   },
+   "nah": {
+    "ultra": 1200,
+    "hoch": 1000,
+    "mittel": 800,
+    "niedrig": 500,
+    "minimal": 400
+   },
+   "hoehe": "daten/wernigerode_hoehe_hotelBurg.bin",
+   "rand": 60
+  },
+  "hotelSport": {
+   "box": [
+    7350,
+    16490,
+    7440,
+    16640
+   ],
+   "mitte": [
+    7395.0,
+    16565.0
+   ],
+   "beschr": "Sporthotel mit Tennisplätzen",
+   "sicht": {
+    "ultra": 3500,
+    "hoch": 3000,
+    "mittel": 2400,
+    "niedrig": 1500,
+    "minimal": 1000
+   },
+   "nah": {
+    "ultra": 1200,
+    "hoch": 1000,
+    "mittel": 800,
+    "niedrig": 500,
+    "minimal": 400
+   },
+   "hoehe": "daten/wernigerode_hoehe_hotelSport.bin",
+   "rand": 60
+  },
+  "meisterei": {
+   "box": [
+    7330,
+    12760,
+    7500,
+    12880
+   ],
+   "mitte": [
+    7415.0,
+    12820.0
+   ],
+   "beschr": "Autobahnmeisterei",
+   "sicht": {
+    "ultra": 3500,
+    "hoch": 3000,
+    "mittel": 2400,
+    "niedrig": 1500,
+    "minimal": 1000
+   },
+   "nah": {
+    "ultra": 1200,
+    "hoch": 1000,
+    "mittel": 800,
+    "niedrig": 500,
+    "minimal": 400
+   },
+   "hoehe": "daten/wernigerode_hoehe_meisterei.bin",
+   "rand": 60
+  }
+ }
+}
