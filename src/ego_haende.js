@@ -3,11 +3,15 @@
 // Welt noch einmal über das Bild gezeichnet wird (Tiefenpuffer vorher geleert): Die Hände ragen so nie in Wände, auch dicht davor.
 // Haltungen: frei (Arme schwingen locker beim Gehen), ein (Taschenlampe, Pistole, Farbbeutel: rechte Hand vorn, linker Arm schwingt weiter),
 // zwei (Markierer, Schrotflinte: beide Hände an der Waffe). Das Waffenmodell hängt an der rechten Hand wie bei der Figur (waffen.js).
+// Joint (02.01.2027): rechte Hand hält ihn unten rechts im Bild und führt ihn beim Ziehen zum Mund (gleiche Bewegung wie bei der Figur, talwiese/pose.js).
 // Wippen: Höhe, Seite und leichte Schräglage laufen mit der Schrittphase der Figur (figur.schrittPhase), damit sie zu den Schritt-Tönen passen.
 import * as THREE from 'three';
 import { baueWaffenModell, haltungVon } from './waffen.js';
+import { legeArm, RAUCH_GRIFF } from './arm_rechner.js';
+import { rauchZiel, legeInFinger, JOINT_SKALA } from './talwiese/pose.js';
 
 const PI = Math.PI;
+const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1), NULL = new THREE.Vector3(), MUND = new THREE.Vector3(0, -0.115, 0.13), GRIFF = RAUCH_GRIFF;
 // Wipp-Stärke je Einstellung (Einstellungen → „Kamera-Wippen“): Höhe der Kopfbewegung in Metern beim Gehen
 // 15.12. Nachbesserung: „leicht“ war mit 1 cm praktisch unsichtbar. Jetzt ≈ 2,5–3 cm Hub beim Gehen gemessen (normal ≈ 4 cm), dazu etwas Seitenwiegen und Neigen.
 const WIPPEN = { aus: 0, leicht: 0.032, normal: 0.05 };
@@ -44,6 +48,7 @@ export const POSE = {
 // Nachbesserung 15.12.: Waffen zeigen nach vorn in die Bildmitte statt senkrecht nach oben aus dem rechten Bildrand.
 export const WAFFE_HAND = { std: { pos: [0.034, -0.408, 0.056], rot: [PI / 2, 0.2, 0], skala: 1.15 }, 1: { pos: [0.034, -0.408, 0.056], rot: [PI / 2, 0.2, 0], skala: 1.3 }, 2: { pos: [0.034, -0.408, 0.056], rot: [PI / 2, -0.2, 0], skala: 1.0 }, 3: { pos: [0.034, -0.408, 0.056], rot: [PI / 2, -0.2, 0], skala: 1.0 }, 6: { pos: [0.034, -0.408, 0.056], rot: [PI / 2, 0, 0], skala: 0.55 } };
 
+const EIGEN = new WeakMap();
 export class EgoHaende {
 	constructor({ himmelLicht, sonne }) {
 		this.himmelLicht = himmelLicht; this.sonne = sonne;
@@ -54,12 +59,16 @@ export class EgoHaende {
 		this.sun = new THREE.DirectionalLight(0xffffff, 1.6); this.szene.add(this.sun, this.sun.target);
 		this.figur = null; this.arme = []; this.waffe = null; this.waffeArt = 0; this.sichtbar = false;
 		this.heb = [0, 0]; this.bob = { w: 0, y: 0, x: 0, roll: 0, sprung: 0 }; this.lauf = 0; this.atem = 0; this.stilW = { ein: 0, zwei: 0, fern: 0 };
-		this._r = new THREE.Vector3();
+		this._r = new THREE.Vector3(); this.joint = null; this.rauchW = 0; this.rauchQ = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()]; this.rauchP = new THREE.Vector3();
+		this.rz = { p: new THREE.Vector3(), daumen: new THREE.Vector3(), hinten: new THREE.Vector3() };
 	}
 
 	// Arme der Figur kopieren (bei neuer Figur neu)
 	binde(figur) {
-		if (this.figur === figur) return;
+		if (figur?.gelenke && !EIGEN.has(figur)) EIGEN.set(figur, new Set(figur.gelenke.arme.flatMap(a => [...a.ellbogen.children]))); // was von Anfang an am Unterarm sitzt (Bündchen, Uhr …)
+		if (this.figur === figur && this.plus === (figur?.handPlus || 0)) return;
+		this.plus = figur?.handPlus || 0; // neue Fingerhaltungen dazugekommen (Joint): Hände neu bauen
+		this.joint?.gruppe.removeFromParent();
 		for (const a of this.arme) a.schulter.removeFromParent();
 		this.arme = []; this.figur = figur; this.waffe = null; this.waffeArt = 0;
 		if (!figur?.gelenke) return;
@@ -67,7 +76,7 @@ export class EgoHaende {
 			// Nur die Gelenke und was an ihnen hängt (Bündchen, Uhr, Armbinde) kopieren; Arm und Hand baut die Figur neu in feiner Auflösung
 			const schulter = a.schulter.clone(true), ellbogen = schulter.children[a.schulter.children.indexOf(a.ellbogen)];
 			if (!ellbogen) continue;
-			for (const c of [...ellbogen.children]) if (c.name === 'hand') ellbogen.remove(c);
+			const da = a.ellbogen.children; for (const [i, c] of [...ellbogen.children].entries()) if (c.name === 'hand' || da[i]?.name === 'joint' || !EIGEN.get(figur).has(da[i])) ellbogen.remove(c); // Hand kommt neu, Getragenes (Joint, Becher, Waffe) nicht mitkopieren
 			for (const c of [...schulter.children]) if (c.name === 'rumpfarm') schulter.remove(c); // Arme vom Motorrad nicht mitkopieren
 			schulter.traverse(o => { o.visible = true; o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; });
 			const hand = baueEgoHand(figur, a.seite, schulter, ellbogen);
@@ -141,7 +150,31 @@ export class EgoHaende {
 			a.schulter.scale.setScalar(this.figur.groesse / 1.8 * POSE.skala);
 			a.schulter.position.set(s * xs * mix(3) * (1 + 0.55 * rest), mix(4) - 0.36 * rest, mix(5) - 0.12 * rest); // Ruhe: tiefer, weiter außen, etwas zurück
 			a.schulter.rotation.set(sx, mix(6) || 0, sz); a.ellbogen.rotation.set(el, 0, 0);
+			if (rechts) this.pflegeJoint(dt, a, art ? null : ctx.joint, xs, kraft, phase);
 		}
+	}
+	// Joint in der rechten Hand: j = { joint, z (0 Ruhe … 1 am Mund), rest } oder null
+	pflegeJoint(dt, a, j, xs, kraft, phase) {
+		this.rauchW = THREE.MathUtils.clamp(this.rauchW + (j ? dt : -dt) / 0.35, 0, 1); const I = a.hand.userData.netz.morphTargetInfluences, w = this.rauchW * this.rauchW * (3 - 2 * this.rauchW);
+		if (I.length > 3) I[3] = w;
+		if (j && this.joint !== j.joint) { this.joint?.gruppe.removeFromParent(); this.joint = j.joint; this.joint.gruppe.traverse(o => { o.frustumCulled = false; }); }
+		if (w <= 0 || !this.joint) { if (this.joint) this.joint.gruppe.visible = false; return; }
+		I[0] *= 1 - w;
+		const k = this.figur.groesse / 1.8 * POSE.skala, H = a.hand.userData.wurzel, g = this.joint.gruppe, wipp = this.lauf * kraft;
+		if (j) this.jz = j.z; const z = this.jz || 0;
+		const ruhe = [-Math.min(0.15, xs * 0.72) + Math.sin(phase) * 0.006 * wipp, -0.2 - Math.abs(Math.sin(phase)) * 0.008 * wipp - 0.25 * (1 - w), 0.43];
+		rauchZiel(this.rz, X, Y, Z, NULL, MUND, z, this.atem, ruhe);
+		const q = this.rauchQ, teile = [a.schulter, a.ellbogen, H]; teile.forEach((o, i) => q[i].copy(o.quaternion)); this.rauchP.copy(a.schulter.position);
+		a.schulter.position.set(-0.2, -0.27, 0.02);
+		legeArm(a, H, this.rz.p, this.rz.daumen, this.rz.hinten, GRIFF.map(v => v * 1.12 * k), 0.29 * k, 0.285 * k, 0.42);
+		if (w < 1) { teile.forEach((o, i) => o.quaternion.slerpQuaternions(q[i], o.quaternion.clone(), w)); a.schulter.position.lerpVectors(this.rauchP, a.schulter.position.clone(), w); }
+		if (g.parent !== a.ellbogen) a.ellbogen.add(g); g.visible = true; if (j) g.scale.set(JOINT_SKALA, JOINT_SKALA, JOINT_SKALA * (0.45 + 0.55 * j.rest));
+		legeInFinger(g, a.hand.userData.netz);
+	}
+	// Ort der Glut in der Welt (für den Rauchfaden) oder null
+	glut(camera, out) {
+		if (!this.sichtbar || !this.joint?.gruppe.visible) return null;
+		camera.updateMatrixWorld(); this.wurzel.matrix.copy(camera.matrixWorld); this.wurzel.updateMatrixWorld(true); return this.joint.gruppe.localToWorld(out.set(...this.joint.glutOrt));
 	}
 
 	// Licht der Welt übernehmen und die Hände über das fertige Bild zeichnen

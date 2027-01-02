@@ -374,13 +374,17 @@ export function baueInnenraum(modell, o = {}) {
 			nadelGeo.attributes.position.needsUpdate = true;
 			if (figur && figur.gruppe.parent === auto.gruppe) innen.haltung(auto, figur, platz);
 		},
-		// Haltung der eigenen Figur: Beine angewinkelt im Fußraum, am Steuer die Hände am Lenkradkranz (bei 9 und 3 Uhr, drehen mit)
-		haltung(auto, figur, platz) {
+		// Beine angewinkelt im Fußraum (eigene Figur und alle Mitfahrer, sonst fehlen sie neben einem)
+		beine(figur, platz) {
 			const ge = figur.gelenke, k = figur.groesse / 1.8; if (!ge) return;
 			const vorn = platz < 2, weit = vorn ? 0.78 : 0.42, tief = Math.min(-0.02, G.yBoden + 0.07 - G.hy);
 			const d = Math.min(Math.hypot(weit, tief) / k, BEIN[0] + BEIN[1] - 0.004), psi = Math.atan2(weit, -tief);
 			const A = Math.acos(THREE.MathUtils.clamp((BEIN[0] ** 2 + d * d - BEIN[1] ** 2) / (2 * BEIN[0] * d), -1, 1));
 			for (const b of ge.beine || []) { b.huefte.visible = true; b.huefte.rotation.x = -(psi + A); b.knie.rotation.x = beugung(BEIN[0], BEIN[1], d); b.fuss.rotation.x = 0.3; }
+		},
+		// Haltung der eigenen Figur: Beine angewinkelt im Fußraum, am Steuer die Hände am Lenkradkranz (bei 9 und 3 Uhr, drehen mit)
+		haltung(auto, figur, platz) {
+			const ge = figur.gelenke; if (!ge) return; innen.beine(figur, platz);
 			if (platz !== 0) return;
 			if (figur.greifeRad) { // neue Figur (figur.js): Fäuste umgreifen den Kranz bei 9 und 3 Uhr, Daumen oben, drehen mit
 				const w = THREE.MathUtils.clamp(winkel, -1.15, 1.15), r = LR.r, g = figur.gruppe; // Hände höchstens 65° mit, sonst kreuzen die Arme vor dem Gesicht

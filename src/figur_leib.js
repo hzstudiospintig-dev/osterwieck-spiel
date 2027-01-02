@@ -508,11 +508,19 @@ const FINGER = [ // Grundgelenk [y, z], Glieder, Radius, Spreizung beim Vernetze
 	{ y: -0.081, z: -0.0275, l: [0.028, 0.019, 0.018], r: 0.0088, a: -0.2 },
 ];
 const DAUMEN = { p: [0.006, -0.02, 0.021], l: [0.042, 0.03, 0.025], r: [0.0165, 0.0122, 0.0108, 0.0088], d: [0.14, -0.7, 0.7] };
-const KRUMM = { ruhe: i => [0.2 + i * 0.09, 0.38 + i * 0.08, 0.26 + i * 0.05], griff: i => [1.18 + i * 0.05, 1.5, 0.95], zeig: i => (i ? [1.25 + i * 0.05, 1.5, 0.95] : [0.04, 0.05, 0.03]) };
+const KRUMM = { ruhe: i => [0.2 + i * 0.09, 0.38 + i * 0.08, 0.26 + i * 0.05], griff: i => [1.18 + i * 0.05, 1.5, 0.95], zeig: i => (i ? [1.25 + i * 0.05, 1.5, 0.95] : [0.04, 0.05, 0.03]),
+	// Joint (02.01.2027): Spitzgriff aus Daumen, Zeige- und Mittelfinger · Joint zwischen Zeige- und Mittelfinger · Hand um eine Dose
+	pinz: i => [[0.78, 1.02, 0.42], [0.86, 1.04, 0.42], [1.02, 1.06, 0.5], [1.12, 1.1, 0.5]][i],
+	rauch: i => [[0.3, 0.34, 0.16], [0.36, 0.4, 0.2], [0.62, 0.86, 0.46], [0.74, 0.96, 0.5]][i],
+	dose: i => [[0.38, 0.62, 0.46], [0.42, 0.66, 0.48], [0.44, 0.64, 0.46], [0.42, 0.58, 0.44]][i] };
+const SPREIZ = { pinz: [-0.02, -0.02, -0.05, -0.1], rauch: [0.13, -0.09, -0.08, -0.12], dose: [0.12, 0.03, -0.06, -0.16] }; // seitliche Stellung der Finger (rad), ohne Eintrag wie bisher
 const DAUMEN_POSE = {
 	ruhe: [[0.24, -0.76, 0.6], [0.26, -0.87, 0.42], [0.28, -0.92, 0.26]],
 	griff: [[0.52, -0.66, 0.54], [0.82, -0.52, 0.16], [0.52, -0.6, -0.6]],
 	zeig: [[0.46, -0.68, 0.56], [0.62, -0.72, -0.3], [0.36, -0.5, -0.78]],
+	pinz: [[0.42, -0.6, 0.68], [0.35, -0.8, -0.42], [0.6, -0.5, -0.7]],
+	rauch: [[0.4, -0.78, 0.48], [0.5, -0.86, 0.06], [0.46, -0.88, -0.1]],
+	dose: [[0.5, -0.35, 0.79], [0.85, -0.45, 0.25], [0.59, -0.08, -0.8]],
 };
 const V = (x, y, z) => new THREE.Vector3(x, y, z), X = V(1, 0, 0), ZA = V(0, 0, 1);
 
@@ -532,7 +540,7 @@ function haltungen(K, name) {
 	K.forEach((k, n) => {
 		const q = new THREE.Quaternion();
 		if (k.kette < 4) {
-			const F = FINGER[k.kette], w = KRUMM[name](k.kette), t = w.slice(0, k.j + 1).reduce((a, b) => a + b, 0), a = name === 'ruhe' ? F.a * 0.3 : F.a * 0.1;
+			const F = FINGER[k.kette], w = KRUMM[name](k.kette), t = w.slice(0, k.j + 1).reduce((a, b) => a + b, 0), a = SPREIZ[name]?.[k.kette] ?? (name === 'ruhe' ? F.a * 0.3 : F.a * 0.1);
 			q.setFromAxisAngle(ZA, t).multiply(new THREE.Quaternion().setFromAxisAngle(X, -a)).multiply(new THREE.Quaternion().setFromAxisAngle(X, -F.a).invert());
 		} else q.setFromUnitVectors(k.d, V(...DAUMEN_POSE[name][k.j]).normalize());
 		const vor = n && K[n - 1].kette === k.kette ? L[n - 1] : null;
@@ -666,4 +674,11 @@ const handPlan = (h, dick, seite) => [['hand', h, dick, seite].join('|'), functi
 	}];
 export const handForm = (h, dick, seite) => form(...handPlan(h, dick, seite));
 export const handSchritte = (h, dick, seite) => formSchritte(...handPlan(h, dick, seite));
+// Weitere Haltungen, erst wenn sie jemand braucht (Joint bauen und rauchen): [Punkte, Normalen] je Name, passend zu handForm
+export const handZusatz = (h, dick, seite, name) => form(['handplus', name, h, dick, seite].join('|'), () => {
+	const [p, n] = biege(form('handnetz|' + h + '|' + dick, () => handNetz(h, dick)), name); if (seite > 0) for (let i = 0; i < p.length; i += 3) { p[i] *= -1; n[i] *= -1; }
+	return [new THREE.BufferAttribute(p, 3), new THREE.BufferAttribute(n, 3)];
+});
+// Mitte zwischen den Fingerkuppen im Handraum (rechte Hand) – für Griffpunkte und zum Prüfen
+export function kuppen(name) { const K = handKnochen(), L = haltungen(K, name), aus = []; K.forEach((k, i) => { if (k.j === 2) aus.push(k.d.clone().multiplyScalar(k.l).applyQuaternion(L[i][1]).add(L[i][0])); }); return aus; }
 export const HAND_H = H_HAND;

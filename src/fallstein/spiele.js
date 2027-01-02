@@ -42,7 +42,7 @@ export class Spiele {
 		this.F = F; this.T = F.T; const G = F.insel.gruppe;
 		this.best = merke();
 		// die Runde
-		this.joint = M.baueJoint(); this.joint.gruppe.scale.setScalar(1.8); G.add(this.joint.gruppe);
+		this.joint = M.baueJoint(); this.joint.gruppe.scale.setScalar(P.JOINT_SKALA); G.add(this.joint.gruppe);
 		this.halter = 'tariq'; this.hPos = 0; this.rk = 0; this.rBes = ''; this.rSende = 0; this.phase = 'warten'; this.pt = 2; this.flug = null; this.zuege = 0;
 		this.ringe = 0; this.serie = 0; this.fr = 0; this.zug = 0; this.zone = [0.55, 0.75]; this.hust = 0; this.high = 0;
 		this.ringNetze = [0, 1, 2, 3, 4, 5].map(() => { const r = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.02, 6, 20), new THREE.MeshBasicMaterial({ color: 0xe8ecf0, transparent: true, opacity: 0, depthWrite: false })); r.visible = false; G.add(r); return { m: r, t: 9, v: new V3() }; });
@@ -55,7 +55,7 @@ export class Spiele {
 		// gemeinsamer Joint der Hängematten
 		this.mk = 0; this.mh = ''; this.mb = 0; this.ml = 0; this.mVon = ''; this.mSende = 0; this.mFlug = null; this.mWeg = 0;
 		this.mZieht = 0; this.mZiehT = 0; this.mZiel = null; this.mArm = 0; this.mzFremd = new Map();
-		this.mJoint = M.baueJoint(); this.mJoint.gruppe.scale.setScalar(1.8); this.mJoint.gruppe.visible = false; G.add(this.mJoint.gruppe);
+		this.mJoint = M.baueJoint(); this.mJoint.gruppe.scale.setScalar(P.JOINT_SKALA); this.mJoint.gruppe.visible = false; G.add(this.mJoint.gruppe);
 		this.marke = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.03, 8, 26), new THREE.MeshBasicMaterial({ color: 0x7dff9a, transparent: true, opacity: 0.9, depthTest: false }));
 		this.marke.rotation.x = Math.PI / 2; this.marke.renderOrder = 10; this.marke.visible = false; G.add(this.marke);
 		this.punkte = 0; this.tQ = this.tF = false; this.qVor = false; this.fVor = false; this.angelegt = new Set();
@@ -301,7 +301,7 @@ export class Spiele {
 			this.mZiehT += dt; this.ml = Math.max(0, this.ml - dt / 17);
 			if (!q || this.mZiehT > ZIEH_MAX) {
 				const zuViel = this.mZiehT > ZIEH_MAX, d = this.mZiehT; this.mZieht = 0; this.high = Math.min(1, this.high + 0.1); T.high?.zug(d, zuViel);
-				setTimeout(() => { const f = this.ich.figur, mund = new V3(); f.gruppe.updateWorldMatrix(true, false); f.augeLokal(mund, 0.12, 0.06); f.gruppe.localToWorld(mund); this.F.lokal(mund); const dir = T.api.camera.getWorldDirection(new V3()); this.F.insel.rauch.stoss(mund, dir, zuViel ? 14 : Math.round(5 + d * 4), zuViel ? 1.4 : 0.6 + d * 0.2); if (zuViel) { T.ton.husten(); this.hust = 1.2; T.api.kurzTipp('Zu lange gezogen!', 1600); } else T.ton.ausatmen(); }, 450);
+				setTimeout(() => { const f = this.ich.figur, mund = new V3(); f.gruppe.updateWorldMatrix(true, false); f.augeLokal(mund, 0.03, 0.09); f.gruppe.localToWorld(mund); this.F.lokal(mund); const dir = T.api.camera.getWorldDirection(new V3()); this.F.insel.rauch.stoss(mund, dir, zuViel ? 14 : Math.round(5 + d * 4), zuViel ? 1.4 : 0.6 + d * 0.2); if (zuViel) { T.ton.husten(); this.hust = 1.2; T.api.kurzTipp('Zu lange gezogen!', 1600); } else T.ton.ausatmen(); }, 450);
 				if (this.ml <= 0.01) { this.mk++; this.mh = ''; this.sendeMatte(); T.api.kurzTipp('Aufgeraucht. Q halten: neuen bauen.', 2600); return; }
 			}
 		}
@@ -340,7 +340,7 @@ export class Spiele {
 	}
 	atmeAus() {
 		const T = this.T, F = this.F, z = this.zug, zuViel = z >= 1, ring = !zuViel && z >= this.zone[0] && z <= this.zone[1];
-		const f = this.ich.figur, mund = new V3(); f.gruppe.updateWorldMatrix(true, false); f.augeLokal(mund, 0.12, 0.06); f.gruppe.localToWorld(mund); F.lokal(mund);
+		const f = this.ich.figur, mund = new V3(); f.gruppe.updateWorldMatrix(true, false); f.augeLokal(mund, 0.03, 0.09); f.gruppe.localToWorld(mund); F.lokal(mund);
 		const dir = new V3(Math.sin(this.ich.blick), 0.12, Math.cos(this.ich.blick));
 		this.zug = 0; this.nachZug = 1; this.zuege++; this.high = Math.min(1, this.high + 0.12); T.high?.zug(z * 2.4, zuViel);
 		if (zuViel) { T.ton.husten(); this.hust = 1.2; this.serie = 0; F.insel.rauch.stoss(mund, dir, 14, 1.4); T.api.kurzTipp('Zu lange gezogen!', 1600); F.freunde.lache(); }
@@ -453,7 +453,7 @@ export class Spiele {
 			const tw = this.T.twVon(s), a = tw?.fs ? tw.fa : null;
 			if (Array.isArray(a) && a[0] === 1) s.figur.sitzeAuf(1, dt);
 			else if (Array.isArray(a) && a[0] === 2 && F.insel.matten[a[1]]) { const h = F.insel.matten[a[1]].h, l = F.welt(h.liege.x, h.liege.y, h.liege.z); h.setzeBelastung?.(1); const mz = tw.mz ? 1 : 0, war = this.mzFremd.get(s.id) || 0; s.mzArm = (s.mzArm || 0) + (mz - (s.mzArm || 0)) * Math.min(1, dt * 6); P.liegen(s.figur, s.mzArm, 0, this.mh === s.id ? 1 : 0); P.legeIn(s.figur, { x: l.x, y: l.y, z: l.z, richtung: h.liege.richtung }, new V3()); this.angelegt.add(s.id);
-				if (war && !mz) setTimeout(() => { const k = F.lokal(fr.kopf({ figur: s.figur })), d = new V3(Math.sin(s.blick), 0.25, Math.cos(s.blick)); F.insel.rauch.stoss(k, d, 8, 0.8); }, 450);
+				if (war && !mz) setTimeout(() => { const fg = s.figur, k = new V3(); fg.gruppe.updateWorldMatrix(true, false); fg.augeLokal(k, 0.03, 0.09); F.lokal(fg.gruppe.localToWorld(k)); const d = new V3(Math.sin(s.blick), 0.25, Math.cos(s.blick)); F.insel.rauch.stoss(k, d, 8, 0.8); }, 450);
 				this.mzFremd.set(s.id, mz); }
 			else if (this.angelegt.delete(s.id)) P.aufrichten(s.figur);
 			if (tw?.fs && Number.isFinite(tw.fr)) { const alt = this.gesehenFr.get(s.id); this.gesehenFr.set(s.id, tw.fr); if (alt !== undefined && tw.fr > alt) { const mund = F.lokal(fr.kopf({ figur: s.figur })); this.neuerRing(mund, new V3(Math.sin(s.blick), 0.12, Math.cos(s.blick))); } }

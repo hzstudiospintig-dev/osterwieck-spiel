@@ -111,6 +111,7 @@ export class Wald {
 		for (const s of this.T.api.andere.values()) { const tw = this.T.twVon(s); if (Array.isArray(tw?.jw) && tw.jw.length >= 10 && !tw.jw[2]) return tw.jw; }
 		return null;
 	}
+	mundVon(figur, out) { figur.gruppe.updateWorldMatrix(true, false); figur.augeLokal(out, 0.03, 0.09); return figur.gruppe.localToWorld(out); }
 	kopfVon(figur, out) { figur.gruppe.updateWorldMatrix(true, false); figur.augeLokal(out, 0.02, 0); return figur.gruppe.localToWorld(out); }
 	handVon(figur, out) { const h = P.rechteHand(figur); h.updateWorldMatrix(true, false); return h.localToWorld(out.set(0, -0.3, 0.02)); }
 
@@ -216,9 +217,9 @@ export class Wald {
 		}
 	}
 	ausatmen(dauer, zuViel) {
-		const T = this.T, f = T.api.ich.figur, mund = this.kopfVon(f, new V3());
+		const T = this.T, f = T.api.ich.figur, mund = this.mundVon(f, new V3());
 		const dir = new V3(); T.api.camera.getWorldDirection(dir);
-		this.rauch.stoss(mund.addScaledVector(dir, 0.15), dir.multiplyScalar(zuViel ? 1.4 : 0.8), Math.round(6 + dauer * 5), zuViel ? 1.4 : 0.6 + dauer * 0.25);
+		this.rauch.stoss(mund, dir.multiplyScalar(zuViel ? 1.4 : 0.8), Math.round(6 + dauer * 5), zuViel ? 1.4 : 0.6 + dauer * 0.25);
 		if (zuViel) { T.ton.husten(); this.hustT = 1.2; T.api.kurzTipp('Zu lange gezogen!', 1600); } else T.ton.ausatmen();
 	}
 	// Zielen und Werfen: Halten = anvisieren, die Kraftleiste pendelt; loslassen = werfen
@@ -309,14 +310,14 @@ export class Wald {
 			let j = this.fremdJoints.get(s.id);
 			if (!tw || !Number.isInteger(tw.hm) || !this.matten[tw.hm] || s.imAuto >= 0) {
 				if (j) j.gruppe.visible = (tw?.jt || 0) > 0 && s.imAuto < 0;
-				if (j?.gruppe.visible) { j.setzeGlut(0.25); P.rechteHand(s.figur).add(j.gruppe); j.gruppe.scale.setScalar(1.8); P.jointInHand(j.gruppe, s.figur); }
+				if (j?.gruppe.visible) { j.setzeGlut(0.25); P.rechteHand(s.figur).add(j.gruppe); j.gruppe.scale.setScalar(P.JOINT_SKALA); P.jointInHand(j.gruppe, s.figur); }
 				continue;
 			}
 			belegt.add(tw.hm);
 			const mt = this.matten[tw.hm], f = s.figur;
 			// Zug beendet → Rauch an seinem Mund
 			const zieht = tw.jt === 2, war = this.zugFremd.get(s.id);
-			if (war && !zieht) setTimeout(() => { const k = this.kopfVon(f, new V3()), d = new V3(Math.sin(s.blick), 0.25, Math.cos(s.blick)); this.rauch.stoss(k, d, 8, 0.8); }, 500);
+			if (war && !zieht) setTimeout(() => { const k = this.mundVon(f, new V3()), d = new V3(Math.sin(s.blick), 0.25, Math.cos(s.blick)); this.rauch.stoss(k, d, 8, 0.8); }, 500);
 			this.zugFremd.set(s.id, zieht);
 			const rauch = zieht ? 1 : 0;
 			s.rz = (s.rz || 0) + (rauch - (s.rz || 0)) * Math.min(1, dt * 6);
@@ -324,14 +325,14 @@ export class Wald {
 			P.legeIn(f, mt.liege, new V3());
 			mt.h.setzeBelastung?.(1);
 			if (!j && tw.jt > 0) { j = M.baueJoint(); this.fremdJoints.set(s.id, j); }
-			if (j) { j.gruppe.visible = tw.jt > 0 && tw.jt !== 3; if (j.gruppe.visible) { P.rechteHand(f).add(j.gruppe); j.gruppe.scale.setScalar(1.8); P.jointHand(j.gruppe, f, s.rz || 0); j.setzeGlut(zieht ? 1 : 0.25 + 0.1 * Math.sin(t * 3)); } }
+			if (j) { j.gruppe.visible = tw.jt > 0 && tw.jt !== 3; if (j.gruppe.visible) { P.rechteHand(f).add(j.gruppe); j.gruppe.scale.setScalar(P.JOINT_SKALA); P.jointHand(j.gruppe, f, s.rz || 0); j.setzeGlut(zieht ? 1 : 0.25 + 0.1 * Math.sin(t * 3)); } }
 			s.schild.position.set(mt.liege.x, mt.liege.y + 1.1, mt.liege.z);
 		}
 		for (const mt of this.matten) if (!belegt.has(mt.i)) mt.h.setzeBelastung?.(Math.max(0, (mt.last = (mt.last || 0) * 0.9)));
 		// mein Joint in der Hand
 		const mj = this.meinJoint;
 		mj.gruppe.visible = this.jt > 0 && this.jt !== 3 && ich.imAuto < 0;
-		if (mj.gruppe.visible) { P.rechteHand(ich.figur).add(mj.gruppe); mj.gruppe.scale.set(1.8, 1.8, 1.8 * (0.45 + 0.55 * this.jl)); if (T.modus?.von === this) P.jointHand(mj.gruppe, ich.figur, this.rauchArm || 0, T.api.kam.ego ? T.api.camera : null); else P.jointInHand(mj.gruppe, ich.figur); mj.setzeGlut(this.jt === 2 ? 1 : 0.25 + 0.1 * Math.sin(t * 3)); } // 18.12.: richtig herum (Mundstück zum Mund)
+		if (mj.gruppe.visible) { P.rechteHand(ich.figur).add(mj.gruppe); mj.gruppe.scale.set(P.JOINT_SKALA, P.JOINT_SKALA, P.JOINT_SKALA * (0.45 + 0.55 * this.jl)); if (T.modus?.von === this) P.jointHand(mj.gruppe, ich.figur, this.rauchArm || 0, T.api.kam.ego ? T.api.camera : null); else P.jointInHand(mj.gruppe, ich.figur); mj.setzeGlut(this.jt === 2 ? 1 : 0.25 + 0.1 * Math.sin(t * 3)); } // 18.12.: richtig herum (Mundstück zum Mund)
 		// zu Fuß mit Joint: Arm hält ihn, aus dem Wäldchen nimmt man ihn nicht mit
 		if (this.jt > 0 && T.modus?.von !== this) {
 			if (!this.imWald(ich.pos) || ich.imAuto >= 0) { this.legeAb(); T.api.kurzTipp('Der Joint bleibt im Wäldchen (liegt am Feuer).', 2600); }

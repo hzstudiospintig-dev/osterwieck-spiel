@@ -1,6 +1,6 @@
 // Aral-Halle: was man sich im Café holen kann. Der Gegenstand liegt in der rechten Hand; alle paar Sekunden trinkt oder beißt die Figur von selbst.
 import * as THREE from 'three';
-import { rechteHand, jointHand } from '../talwiese/pose.js';
+import { rechteHand, becherHand } from '../talwiese/pose.js';
 
 // schluck = so oft wird getrunken bzw. abgebissen, bis es leer ist. Die Reihenfolge ist die Kennung im Netz: nur hinten anfügen.
 export const WAREN = [
@@ -29,7 +29,7 @@ const q = new THREE.Quaternion(), p = new THREE.Quaternion(), kipp = new THREE.Q
 export function halteGegenstand(g, f, z, versteckt) {
 	g.visible = !versteckt; if (versteckt) return;
 	const h = rechteHand(f); if (g.parent !== h) h.add(g);
-	jointHand(g, f, z * 0.9); // Armhaltung wie beim Joint, der Becher steht aber aufrecht und kippt am Mund
+	becherHand(g, f, z * 0.9); // Armhaltung wie beim Joint, der Becher steht aber aufrecht und kippt am Mund
 	f.gruppe.getWorldQuaternion(q); h.getWorldQuaternion(p);
 	g.quaternion.copy(p.invert()).multiply(q).multiply(kipp.setFromAxisAngle(X, -0.75 * z));
 }

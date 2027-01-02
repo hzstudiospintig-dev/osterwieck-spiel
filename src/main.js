@@ -222,7 +222,7 @@ let wackel = 0;                     // Kamerawackeln nach einem Zusammenstoß (M
 const ich = { id: 'gastgeber', name: 'Spieler', look: null, figur: null, pos: new V3(), blick: 0, tempo: 0, vy: 0, imAuto: -1, sitz: -1, start: new V3(), amBoden: true, bank: null, haltung: 0, hg: 0, lg: 0 }; // haltung: 0 steht, 1 hockt, 2 liegt; hg/lg = Übergang 0…1
 let ilseReifen = null; // Gummireifen auf der Ilse (src/ilse.js)
 let hoefe = null; // Höfe (src/hoefe/): Hof West, Hof Ost, Kater
-let egoHaende = null; // Hände im Sichtfeld (src/ego_haende.js)
+const v3Glut = new THREE.Vector3(); let egoHaende = null; // Hände im Sichtfeld (src/ego_haende.js)
 let fallschirm = null; // Fallschirmsprung (src/fallschirm.js)
 let snowboard = null; // Snowboard-Modus der Talwiese (src/fahrzeuge/snowboard.js, Strecke daten/skistrecke.json)
 let fallstein = null; // Fallstein (src/fallstein/): Dreieckshütte, geheime Insel
@@ -748,7 +748,7 @@ async function starteWelt() {
 		try { if (talwiese) { snowboard = new Snowboard({ scene, camera, renderer, ich, kam, grund, welt: () => welt, steuer, kurzTipp, andere, talwiese, rumms }); talwiese.teile.push(snowboard); } } catch (e) { console.warn('Snowboard nicht geladen:', e); snowboard = null; } // Snowboard (30.12.2026)
 			try { if (talwiese) { const { Fussball } = await import('./fussball.js'); talwiese.fussball = new Fussball(talwiese); talwiese.teile.push(talwiese.fussball); } } catch (e) { console.warn('Fußball nicht geladen:', e); } // Fußball-Minispiel auf den Sportplätzen (17.12.2026)
 		try { fallstein = starteFallstein(talwiese); wetter?.meldeDrinnen(() => fallstein?.drinnen?.()); } catch (e) { console.warn('Fallstein nicht geladen:', e); fallstein = null; } // Fallstein: nutzt Steuerung und Anzeige der Talwiese; unter Hütten- und Segeldach kein Regen
-		try { if (talwiese) { const { Bauset } = await import('./bauset.js'); talwiese.high = high; talwiese.bauset = new Bauset(talwiese); talwiese.teile.push(talwiese.bauset); } } catch (e) { console.warn('Bauset nicht geladen:', e); } // Joint-Bauset (18.12.2026): sitzend auf Bank, Fahrzeugsitz, Wolke 7
+		try { if (talwiese) { const { Bauset } = await import('./bauset.js'); talwiese.high = high; talwiese.bauset = new Bauset(talwiese); talwiese.bauset.egoGlut = () => egoHaende?.glut(camera, v3Glut) || null; talwiese.teile.push(talwiese.bauset); } } catch (e) { console.warn('Bauset nicht geladen:', e); } // Joint-Bauset (18.12.2026): sitzend auf Bank, Fahrzeugsitz, Wolke 7
 		try { ilseReifen = starteIlse(talwiese); } catch (e) { console.warn('Ilse nicht geladen:', e); }
 		try { hoefe = starteHoefe(talwiese); } catch (e) { console.warn('Höfe nicht geladen:', e); hoefe = null; } // Höfe: Rimbeck, Badersleben, Kater (nutzt Steuerung, Hinweise und Netzfeld der Talwiese)
 		try { aral = starteAral(talwiese); wetter?.meldeDrinnen(() => aral?.drinnen()); } catch (e) { console.warn('Aral-Halle nicht geladen:', e); aral = null; } // Aral: Gebäude mit Innenräumen (Lobby)
@@ -1748,7 +1748,7 @@ function egoKamera(a, dt) {
 		if (a.istMoto) { roll = -a.wank * 0.3; fov = EGO.fovMoto; } // Kamera kippt nur zu einem Teil mit der Schräglage
 		else if (a.istHeli) roll = -a.wank * 0.35;
 		else if (lade) fov = EGO.fovAuto;
-		else { a.pflegeInnenraum?.(dt, f, ich.sitz); fov = EGO.fovAuto; senk = EGO.autoSenk; } // Auto: feiner Innenraum (Lenkrad dreht mit, Nadeln, Hände am Lenkrad), siehe fahrzeuge/innenraum.js
+		else { a.pflegeInnenraum?.(dt, f, ich.sitz); const inn = a.modell?.intern?.innen; if (inn?.beine) for (const s of andere.values()) if (s.figur.gruppe.parent === a.gruppe) inn.beine(s.figur, +String(s.figur.gruppe.userData.platz).split(':')[1] || 0); fov = EGO.fovAuto; senk = EGO.autoSenk; } // Auto: feiner Innenraum (Lenkrad dreht mit, Nadeln, Hände am Lenkrad), siehe fahrzeuge/innenraum.js
 	} else if (talwiese?.ego(egoAuge, dt)) { // Talwiese: Hängematte, Boot, Hoverbike, Schießstand
 		f.rumpfAus?.(!!talwiese.modus?.von.egoOhneRumpf?.(talwiese.modus)); // Ruderer: Rumpf weg
 		kam.egoVersteckt = true; egoMarke = ''; senk = talwiese.modus?.von.egoSenk || 0; if (snowboard?.aktiv) fov = snowboard.fov; // Snowboard: Sichtfeld nach Tempo // Kopf ist versteckt: beim Zurückschalten wieder zeigen (Fix 12.12.: Kopf blieb weg)
@@ -1767,7 +1767,7 @@ function egoKamera(a, dt) {
 		if (egoHaende && !klettert && !fallschirm?.aktiv) { // Hände im Bild + Wippen im Takt der Schritte
 			egoHaende.binde(f);
 			const art = waffen && waffen.art && waffen.darfRad() ? waffen.art : 0, w = egoHaende.wippen(dt, { tempo: ich.tempo, amBoden: ich.amBoden, phase: f.schrittPhase(), stufe: einst.werte.wippen });
-			egoHaende.pflege(dt, { tempo: ich.tempo, phase: f.schrittPhase(), art, kamAspekt: camera.aspect, blick: 0.3 - kam.neig });
+			egoHaende.pflege(dt, { tempo: ich.tempo, phase: f.schrittPhase(), art, joint: talwiese?.bauset?.egoJoint(), kamAspekt: camera.aspect, blick: 0.3 - kam.neig });
 			egoHaende.sichtbar = !(waffen?.fern?.w > 0.25); // Fernglas angelegt: die Linsen füllen das Bild
 			egoAuge.y += w.y; egoAuge.x += -Math.cos(kam.gier) * w.x; egoAuge.z += Math.sin(kam.gier) * w.x; roll = w.roll;
 		}

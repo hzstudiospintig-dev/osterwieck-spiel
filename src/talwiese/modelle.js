@@ -806,7 +806,7 @@ export function baueEnte(erpel = true, gans = false) {
 // ───────────────────────── 7. Joint ─────────────────────────
 // Liegt entlang +Z, Mundstück bei z = 0, Glut am dicken Ende.
 export function baueJoint() {
-	const gruppe = new THREE.Group(), LANG = 0.09, r = zufall(53);
+	const gruppe = new THREE.Group(), LANG = 0.09, r = zufall(53); gruppe.name = 'joint';
 	const knick = g => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const z = p.getZ(i), k = Math.max(0, z - 0.046); p.setY(i, p.getY(i) - k * 0.1 - k * k * 0.8); } g.computeVertexNormals(); return g; };
 	const papier = new THREE.CylinderGeometry(0.0066, 0.0037, 0.066, 12, 8, true).rotateX(PI / 2).translate(0, 0, 0.053), pp = papier.attributes.position;
 	for (let i = 0; i < pp.count; i++) { const z = pp.getZ(i), w = 1 + 0.05 * Math.sin(z * 900 + Math.atan2(pp.getY(i), pp.getX(i)) * 3) + 0.03 * Math.sin(z * 2300); pp.setXY(i, pp.getX(i) * w, pp.getY(i) * w); }
@@ -819,45 +819,15 @@ export function baueJoint() {
 	const glut = new THREE.Mesh(knick(new THREE.SphereGeometry(0.0064, 8, 6).scale(1, 1, 0.55).translate(0, 0, 0.0862)), glutStoff); gruppe.add(glut);
 	// 18.12.2026: Glühen um die Glut (von außen auf ein paar Meter zu erkennen) und graue Asche-Spitze
 	const asche = new THREE.Mesh(knick(new THREE.SphereGeometry(0.0058, 8, 5).scale(1, 1, 0.4).translate(0, 0, 0.0895)), einmal('s:asche', () => new THREE.MeshStandardMaterial({ color: 0x8a8682, roughness: 1 }))); gruppe.add(asche);
-	const glanzStoff = new THREE.MeshBasicMaterial({ color: 0xff7a2a, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false });
-	const glanz = new THREE.Mesh(einmal('g:jointglanz', () => new THREE.SphereGeometry(0.011, 8, 6)), glanzStoff); glanz.position.set(0, -0.004, 0.086); glanz.renderOrder = 4; gruppe.add(glanz);
-	return { gruppe, laenge: LANG, setzeGlut(f) { const k = klemme(f); glutStoff.emissiveIntensity = 0.25 + 5 * k; glutStoff.color.set(0x3a3632).lerp(_f.set(0x5a1c08), k); glanzStoff.opacity = 0.18 + 0.55 * k; glanz.scale.setScalar(0.8 + 0.6 * k); } };
+	// 02.01.2027: weicher Schein statt Kugel (die war aus der Nähe als Scheibe zu sehen); ohne Glut ist er aus
+	const glanzStoff = new THREE.SpriteMaterial({ map: B.weich(), color: 0xff6a1e, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+	const glanz = new THREE.Sprite(glanzStoff); glanz.position.set(0, -0.004, 0.088); glanz.renderOrder = 4; gruppe.add(glanz);
+	return { gruppe, laenge: LANG, glutOrt: [0, -0.005, 0.0905], setzeGlut(f) { const k = klemme(f); glutStoff.emissiveIntensity = 0.1 + 6 * k * k; glutStoff.color.set(0x3a3632).lerp(_f.set(0x5a1c08), k); glanzStoff.opacity = 0.75 * k; glanz.visible = k > 0.02; glanz.scale.setScalar(0.022 + 0.03 * k); } };
 }
 
 // ───────────────────────── 8. Rauch ─────────────────────────
-// Rauchwolken in Weltkoordinaten. stoss(ort, richtung, menge, staerke) bläst Ballen aus, update(dt) lässt sie steigen und vergehen.
-export function baueRauch(max = 60) {
-	const gruppe = new THREE.Group(), w = new Wolken(max, { karte: B.wolke(), farbe: 0xc4c6c8 }), T = [];
-	for (let i = 0; i < max; i++) T.push({ alter: 1, leben: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, g0: 0, g1: 0, deck: 0, dreh: 0, dv: 0 });
-	gruppe.add(w.netz);
-	let naechster = 0;
-	const d = V3();
-	function stoss(ort, richtung, menge = 6, staerke = 1) {
-		d.copy(richtung); if (d.lengthSq() > 1e-8) d.normalize();
-		for (let i = 0; i < menge; i++) {
-			const p = T[naechster]; naechster = (naechster + 1) % max;
-			const tempo = (0.35 + Math.random() * 0.75) * staerke, streu = 0.16 * staerke;
-			p.alter = -i * 0.035; p.leben = 2.2 + Math.random() * 2.2 + staerke * 0.6;
-			p.x = ort.x; p.y = ort.y; p.z = ort.z;
-			p.vx = d.x * tempo + (Math.random() - 0.5) * streu; p.vy = d.y * tempo + (Math.random() - 0.5) * streu; p.vz = d.z * tempo + (Math.random() - 0.5) * streu;
-			p.g0 = 0.04 + Math.random() * 0.04; p.g1 = (0.35 + Math.random() * 0.4) * (0.6 + 0.4 * staerke); p.deck = (0.3 + Math.random() * 0.2) * Math.min(1.3, 0.5 + 0.5 * staerke);
-			p.dreh = Math.random() * TAU; p.dv = (Math.random() - 0.5) * 0.8;
-		}
-	}
-	function update(dt) {
-		T.forEach((p, i) => {
-			if (p.alter >= p.leben) { w.setze(i, 0, -999, 0, 0, 0); return; }
-			p.alter += dt;
-			if (p.alter < 0) { w.setze(i, 0, -999, 0, 0, 0); return; } // wartet noch auf seinen Einsatz
-			const brems = Math.exp(-1.7 * dt); p.vx *= brems; p.vz *= brems; p.vy = p.vy * brems + 0.16 * dt; // bremst ab, steigt langsam
-			p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.dreh += p.dv * dt;
-			const k = p.alter / p.leben;
-			w.setze(i, p.x, p.y, p.z, mische(p.g0, p.g1, 1 - Math.pow(1 - k, 2.2)), p.deck * weich(0, 0.08, k) * Math.pow(1 - k, 1.3), p.dreh, 1);
-		});
-		w.fertig(max);
-	}
-	return { gruppe, stoss, update, farbe: w.stoff.uniforms.uFarbe.value };
-}
+// 02.01.2027: eigene Datei (weiche Schwaden, Ausatmen, Faden an der Glut); gleiche Schnittstelle: gruppe, stoss(ort, richtung, menge, staerke), update(dt)
+export { baueRauch, baueFaden } from '../rauch.js';
 
 // ───────────────────────── 9.–11. Bewuchs ─────────────────────────
 // schmales, spitz zulaufendes Blatt: unten bei y0 angewachsen, neigt sich in Richtung wy nach außen

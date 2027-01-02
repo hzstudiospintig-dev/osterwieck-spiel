@@ -10,7 +10,8 @@ import { OPTIONEN, STANDARD_LOOK, pruefeLook, farbwert } from './figur_optionen.
 import { mat, sonderMat, kugel, kiste, rohr, setz, band, toene, mische, musterMat, lagerAn, lagerAus, verschmelze,
 	baueAugen, baueKamm, baueZwirbel, baueBrille, baueHut, baueSchuh, KOSTUEM, baueBanane, baueDino } from './figur_teile.js';
 import { Z, faerbe, geometrie, reliefPatch, GLATT } from './figur_koerper.js';
-import { A_ARM, A_BEIN, HOSE_KURZ, HAND_H, H_EGO_HAND, rumpfMasse, koerper, koerperSchritte, musterGeometrie, weste, westeSchritte, egoArm, egoBeine, kopfForm, kopfSchritte, halsForm, handForm, handSchritte } from './figur_leib.js';
+import { legeArm } from './arm_rechner.js';
+import { A_ARM, A_BEIN, HOSE_KURZ, HAND_H, H_EGO_HAND, rumpfMasse, koerper, koerperSchritte, musterGeometrie, weste, westeSchritte, egoArm, egoBeine, kopfForm, kopfSchritte, halsForm, handForm, handSchritte, handZusatz } from './figur_leib.js';
 
 export { OPTIONEN, STANDARD_LOOK, pruefeLook };
 
@@ -266,7 +267,7 @@ function baue(look, stufe, fein, opt) {
 	const handschuh = look.handgelenk === 'handschuhe';
 	const schulterX = 0.16 * breit * st.schulter + 0.04 * dick;
 	const handFarben = handschuh ? Array(11).fill(toene(zubFarbe, 0.85)) : farben.map((f, i) => i === Z.streif ? mische(hautFarbe, 0xffe4dc, 0.35) : f);
-	const handZustand = { sitz: false, greif: [false, false], wahl: [null, null] }; // Griff am Lenkrad/Lenker, von Hand gewählte Haltung
+	const handZustand = { sitz: false, greif: [false, false], wahl: [null, null], bis: [0, 0] }; // Griff am Lenkrad/Lenker, von Hand gewählte Haltung
 	const ring2 = (r, hoch, material, y) => setz(rohr(r, r, hoch, material, fein ? 18 : 10), 0, y, 0);
 	for (const seite of [1, -1]) { // 1 = links (+X), -1 = rechts
 		const schulter = gelenk(new THREE.Group()); schulter.position.set(seite * schulterX, 1.42, 0);
@@ -409,25 +410,35 @@ function baue(look, stufe, fein, opt) {
 	}
 
 	// ---- Hände: eigene Netze am Ellbogen, Haltungen als Morph-Ziele (0 = Griff, 1 = Zeigen) ----
+	const ZUSATZ = ['pinz', 'rauch', 'dose'], handNeu = [];
+	const plus = [];                                                      // dazu bei Bedarf: 'pinz', 'rauch', 'dose' (handPose), sonst kostet es nichts
 	const handGeo = (seite, h, dickH) => {
 		const b = handForm(h, dickH, seite), g = geometrie(b, faerbe(b, handFarben), b.index);
-		g.morphAttributes.position = [b.griff[0], b.zeig[0]]; g.morphAttributes.normal = [b.griff[1], b.zeig[1]];
+		const mehr = plus.map(name => handZusatz(h, dickH, seite, name));
+		g.morphAttributes.position = [b.griff[0], b.zeig[0], ...mehr.map(q => q[0])]; g.morphAttributes.normal = [b.griff[1], b.zeig[1], ...mehr.map(q => q[1])];
 		return g;
 	};
 	const handNetz = (seite, h, dickH) => { const m = new THREE.Mesh(handGeo(seite, h, dickH), GLATT); m.name = 'hand'; m.userData.fest = m.userData.eigen = true; return m; };
 	arme.forEach((a, i) => {
 		const m = handNetz(a.seite, HAND_H[start], st.dick); m.position.set(a.seite * 0.005, -0.262, 0); m.scale.setScalar(1.02); a.ellbogen.add(m); a.hand = m;
-		nachher.push(s => { const I = [...m.morphTargetInfluences]; m.geometry.dispose(); m.geometry = handGeo(a.seite, HAND_H[s], st.dick); m.updateMorphTargets(); m.morphTargetInfluences.splice(0, 2, ...I); });
+		const neu = h => { const I = [...m.morphTargetInfluences]; m.geometry.dispose(); m.geometry = handGeo(a.seite, h, st.dick); m.updateMorphTargets(); m.morphTargetInfluences.splice(0, I.length, ...I); hJetzt = h; };
+		let hJetzt = HAND_H[start]; handNeu.push(() => neu(hJetzt)); nachher.push(s => neu(HAND_H[s]));
 		let zuletzt = 0;
 		m.onBeforeRender = () => { // greift von selbst, wenn die Hand etwas hält (Waffe, Joint, Becher) oder am Lenkrad liegt
 			const haelt = handZustand.sitz || handZustand.greif[i] || a.ellbogen.children.some(c => c.visible && !c.userData.eigen && c.name !== 'armbinde');
-			const wahl = handZustand.wahl[i] ?? (haelt ? 'griff' : 'ruhe'), jetzt = performance.now(), k = Math.min(1, (jetzt - zuletzt) / 90); zuletzt = jetzt;
+			const jetzt = performance.now(), k = Math.min(1, (jetzt - zuletzt) / 90); zuletzt = jetzt; if (handZustand.bis[i] && jetzt > handZustand.bis[i]) { handZustand.bis[i] = 0; handZustand.wahl[i] = null; }
+			const wahl = handZustand.wahl[i] ?? (haelt ? 'griff' : 'ruhe');
 			const I = m.morphTargetInfluences;
 			I[0] += ((wahl === 'griff' ? 1 : 0) - I[0]) * k; I[1] += ((wahl === 'zeig' ? 1 : 0) - I[1]) * k;
+			for (let j = 2; j < I.length; j++) I[j] += ((wahl === plus[j - 2] ? 1 : 0) - I[j]) * k;
 		};
 	});
 	// Handhaltung von außen: seite 1 = links, -1 = rechts, art 'ruhe' | 'griff' | 'zeig' | null (von selbst)
-	const handPose = (seite, art) => { handZustand.wahl[seite > 0 ? 0 : 1] = art; };
+	const handVor = () => { if (!plus.length) { plus.push(...ZUSATZ); for (const neu of handNeu) neu(); } };
+	const handPose = (seite, art, ms = 0) => { // ms: gilt nur so lange, danach wieder von selbst (wer die Haltung hält, ruft jedes Bild)
+		if (art && ZUSATZ.includes(art)) handVor();
+		const i = seite > 0 ? 0 : 1; handZustand.wahl[i] = art; handZustand.bis[i] = ms ? performance.now() + ms : 0;
+	};
 
 	// Arm und Hand für die Ich-Ansicht (ego_haende.js) an kopierte Gelenke bauen: Ärmel/Haut als Netz, Hand fein aufgelöst
 	function egoTeile(seite, schulter, ellbogen, stumpf = false) {
@@ -545,29 +556,15 @@ function baue(look, stufe, fein, opt) {
 	const gM = new THREE.Matrix4(), gT = new THREE.Vector3(), OA = 0.29, UA = 0.335, DREH_GRIFF = 1.25;
 	// Faust um eine Stange legen: p = Mitte der Stange in der Faust, daumen = Stangenrichtung zum Daumen hin, hinten = vom Griff zum Handgelenk
 	// (alles in Koordinaten der Figur-Gruppe). Arm per Zwei-Knochen-Rechner bis zum Handgelenk, Hand danach passend gedreht.
-	const vP = new THREE.Vector3(), vD = new THREE.Vector3(), vH = new THREE.Vector3(), vX = new THREE.Vector3(), vY = new THREE.Vector3(), vZ = new THREE.Vector3(), vT = new THREE.Vector3(), vQ = new THREE.Vector3(), vU = new THREE.Vector3(), vV = new THREE.Vector3();
-	const qHand = new THREE.Quaternion(), qArm = new THREE.Quaternion(), gB = new THREE.Matrix4(), qDreh = new THREE.Quaternion();
+	// ziel.griff (wahlweise) = anderer Griffpunkt im Handraum, ziel.aussen = Ellbogen weiter außen (siehe arm_rechner.js)
+	const vP = new THREE.Vector3(), vD = new THREE.Vector3(), vH = new THREE.Vector3(), gB = new THREE.Matrix4(), qDreh = new THREE.Quaternion();
 	let handGedreht = false;
 	function lege(a, ziel) {
 		gM.identity();
 		for (let o = a.schulter.parent; o && o !== gruppe; o = o.parent) { o.updateMatrix(); gM.premultiply(o.matrix); }
 		gM.invert(); qDreh.setFromRotationMatrix(gB.extractRotation(gM));
 		vP.copy(ziel.p).applyMatrix4(gM); vD.copy(ziel.daumen).applyQuaternion(qDreh); vH.copy(ziel.hinten).applyQuaternion(qDreh);
-		vY.copy(vH).normalize(); vZ.copy(vD).addScaledVector(vY, -vD.dot(vY)).normalize(); vX.crossVectors(vY, vZ);
-		qHand.setFromRotationMatrix(gB.makeBasis(vX, vY, vZ));
-		// Handgelenk so setzen, dass die Fingerhöhlung (2,2 cm vor der Handfläche, 8,5 cm unter dem Gelenk) auf der Stange liegt
-		vT.copy(vP).addScaledVector(vX, a.seite * 0.0225).addScaledVector(vY, 0.085).sub(a.schulter.position);
-		const L2 = 0.262, d = THREE.MathUtils.clamp(vT.length(), 0.12, OA + L2 - 0.003); vT.normalize();
-		const cosA = THREE.MathUtils.clamp((OA * OA + d * d - L2 * L2) / (2 * OA * d), -1, 1), sinA = Math.sqrt(1 - cosA * cosA);
-		vQ.set(a.seite * 0.55, -1, -0.15); vQ.addScaledVector(vT, -vQ.dot(vT)).normalize(); // Ellbogen nach unten außen
-		vU.copy(vT).multiplyScalar(cosA).addScaledVector(vQ, sinA);                           // Richtung Oberarm
-		vV.copy(vT).multiplyScalar(d).addScaledVector(vU, -OA).normalize();                   // Richtung Unterarm
-		const beta = Math.acos(THREE.MathUtils.clamp(vU.dot(vV), -1, 1));
-		vZ.copy(vV).addScaledVector(vU, -vU.dot(vV)); if (vZ.lengthSq() < 1e-8) vZ.set(0, 0, 1); vZ.normalize();
-		vY.copy(vU).negate(); vX.crossVectors(vY, vZ);
-		a.schulter.quaternion.setFromRotationMatrix(gB.makeBasis(vX, vY, vZ)); a.ellbogen.rotation.set(-beta, 0, 0);
-		qArm.copy(a.schulter.quaternion).multiply(a.ellbogen.quaternion).invert();
-		if (a.hand) { a.hand.quaternion.copy(qArm.multiply(qHand)); handGedreht = true; }
+		legeArm(a, a.hand, vP, vD, vH, ziel.griff, OA, 0.262, ziel.aussen); if (a.hand) handGedreht = true;
 		handZustand.greif[a.seite > 0 ? 0 : 1] = true;
 	}
 	const haendeGerade = () => { if (handGedreht) { handGedreht = false; for (const a of arme) a.hand?.quaternion.identity(); } };
@@ -708,7 +705,7 @@ function baue(look, stufe, fein, opt) {
 		return out;
 	}
 
-	const figur = { gruppe, handPose, egoTeile, stufe, bewege, haltung, hoehe: groesse, liegt: 0, klettere, sitze, sitzeMoto, greife, greifeRad, stehePose, sitzeAuf, sitzeBank, kopfAus, rumpfAus, augeLokal, groesse, look, beiSchritt: null, schrittPhase: () => phase, gelenke: { beine, arme, ober, innen } }; // gelenke: Talwiese (Liegen, Rudern, Rauchen) // beiSchritt(tempo): setzt ton.js
+	const figur = { gruppe, handPose, handVor, haendeGerade, get handPlus() { return plus.length; }, egoTeile, stufe, bewege, haltung, hoehe: groesse, liegt: 0, klettere, sitze, sitzeMoto, greife, greifeRad, stehePose, sitzeAuf, sitzeBank, kopfAus, rumpfAus, augeLokal, groesse, look, beiSchritt: null, schrittPhase: () => phase, gelenke: { beine, arme, ober, innen, kopf } }; // gelenke: Talwiese (Liegen, Rudern, Rauchen) // beiSchritt(tempo): setzt ton.js
 	if (start !== stufe) {
 		const bauen = (function* () {
 			let hing = false;
