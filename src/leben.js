@@ -1,7 +1,7 @@
 // Leben in den Orten (15.12.2026, Auftrag 16/17: „alles, was Leben und Realismus in die Orte bringt“).
 // Neu (vorher gab es nur Parkautos, Tauben am Markt und Wild draußen):
-//   Fußgänger   gehen auf den Gehwegen der Ortsstraßen (aus den Wegdaten der Kacheln, `io`-Straßen) hin und her; dazu Grüppchen, die an
-//               Markt, Läden, Bäckern, Banken, Bahnhof und Rathäusern stehen. Nachts weniger. Instanziert: 6 Zeichenaufrufe für alle zusammen.
+//   Fußgänger   gehen in Ruhe einige hundert Meter auf den Gehwegen der Ortsstraßen, drehen um und gehen zurück (Strecken und Gang: fussgaenger.js,
+//               seit 02.01.2027 nach der Uhrzeit, bei allen Mitspielern gleich); dazu Grüppchen, die an Markt, Läden, Bäckern, Banken, Bahnhof und Rathäusern stehen. Nachts weniger. Instanziert: 6 Zeichenaufrufe für alle zusammen.
 //   Details     an Hauswänden zur Straße hin: Mülltonnen, Blumenkästen; gelbe Briefkästen nur an den echten Standorten (daten/details/briefkaesten.json);
 //               im Dezember/Januar Lichterketten an den Fassaden (nachts leuchtend, auf Ultra mit Bloom). Je Kachel ein einziges Gitter.
 //   Schornsteine im Winter (Okt–März): Rauchfahnen aus den Schornsteinen der Häuser in der Nähe (gebaeude_detail.js merkt sich die Lage).
@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { KAMINE } from './gebaeude_detail.js';
 import { ORTSDATEN } from './welt_details.js';
+import { Strecken, stellung, wuerfel, SCHRITT } from './fussgaenger.js';
 
 const nr = (i, j) => (i + 512) * 1024 + (j + 512);
 const LEBEN = {
@@ -21,7 +22,6 @@ const LEBEN = {
 	hoch: { geher: 26, steher: 20, requisit: 26, radius: 170, rauch: 16, kamin: 160 },
 	ultra: { geher: 44, steher: 34, requisit: 48, radius: 270, rauch: 30, kamin: 240 },
 };
-const STRASSEN = new Set(['residential', 'living_street', 'tertiary', 'secondary', 'primary', 'unclassified', 'service', 'pedestrian', 'footway', 'path']);
 const LEER = { waende: [], wege: [] };
 const NURFUSS = new Set(['footway', 'path', 'steps', 'cycleway', 'bridleway', 'track', 'pedestrian']);
 // Treffpunkte: Name, x, z, Anzahl Personen, Ring innen/außen (m) – Orte, wo Menschen stehen (Läden, Bäcker, Banken, Kirchen, Rathäuser, Bahnhof)
@@ -42,6 +42,7 @@ function zufall(a, b, c = 0) { // fester Zufall aus drei Zahlen (0..1)
 	let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul((c | 0) + 7, 2147483647);
 	h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296;
 }
+const O = {}; // Zwischenergebnis von stellung()
 const M = new THREE.Matrix4(), M1 = new THREE.Matrix4(), M2 = new THREE.Matrix4(), M3 = new THREE.Matrix4(), V = new THREE.Vector3(), FARBE = new THREE.Color();
 
 // ---------- einfache Körper, die zu einem Gitter verschmolzen werden ----------
@@ -76,14 +77,15 @@ function nahSonderbau(welt, x, z) {
 	return false;
 }
 export class Leben {
-	constructor({ scene, camera, renderer, welt, ich, stufe, wetter, tageszeit }) {
-		this.scene = scene; this.camera = camera; this.renderer = renderer; this.welt = welt; this.ich = ich; this.stufe = stufe; this.wetter = wetter; this.tz = tageszeit;
-		this.an = true; this.name = ''; this.P = LEBEN.hoch; this.kacheln = new Map(); this.geher = []; this.letzteSuche = 0; this.letzteKamine = 0; this.letzteTreff = 0; this.treffGebaut = new Map();
+	constructor({ scene, camera, renderer, welt, ich, stufe, wetter, tageszeit, fahrzeuge }) {
+		this.scene = scene; this.camera = camera; this.renderer = renderer; this.welt = welt; this.ich = ich; this.stufe = stufe; this.wetter = wetter; this.tz = tageszeit; this.fahrzeuge = fahrzeuge; // () => alle Fahrzeuge (Fußgänger gehen um sie herum)
+		this.an = true; this.name = ''; this.P = LEBEN.hoch; this.kacheln = new Map(); this.geher = []; this.letzterOrt = [1e9, 0]; this.letzteSuche = 0; this.letzteKamine = 0; this.letzteTreff = 0; this.treffGebaut = new Map();
 		this.stoffFest = new THREE.MeshLambertMaterial({ vertexColors: true }); this.stoffLicht = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: true }); this.stoffLicht.userData.keinSchnee = true;
 		this.stoffFest.userData.keinSchnee = false;
 		const d = new Date(), mon = d.getMonth(); this.weihnacht = mon === 11 || (mon === 0 && d.getDate() <= 8) || new URLSearchParams(location.search).has('weihnacht');
 		this.winter = mon >= 9 || mon <= 2 || new URLSearchParams(location.search).has('winter');
 		this.brief = null; fetch('daten/details/briefkaesten.json').then(r => r.json()).then(d => { this.brief = d.k; this.entferneKacheln(true); }).catch(() => { this.brief = []; }); // echte Standorte [x, z, Drehung, geschätzt]
+		this.strecken = new Strecken({ daten: ORTSDATEN, K: welt.K || 250, blockiert: (x, z, r) => this.welt.blockiert(x, z, r), fertig: (i, j) => { const t = this.welt.kacheln.get(nr(i, j)); return !!t && t.zustand === 'da' && !t.unfertig; } });
 		this.bauMenschen();
 		this.bauRauch();
 		this.setzeStufe(stufe());
@@ -117,15 +119,15 @@ export class Leben {
 		}
 		this.scene.add(this.koerper);
 	}
-	neuerMensch(x, z, yaw, o = {}) {
-		const s = (Math.random() * 1e9) | 0;
-		const hemd = SHIRT[s % SHIRT.length], hose = HOSE[(s >> 4) % HOSE.length], haut = HAUT[(s >> 8) % HAUT.length];
-		const dunkel = this.winter ? 0.8 : 1;
-		return { x, z, yaw, hemd: FARBE.set(hemd).multiplyScalar(dunkel).getHex(), hose, haut, phase: Math.random() * 6.28, tempo: 1.15 + Math.random() * 0.45, groesse: 0.9 + Math.random() * 0.2, ...o };
+	// W = fester Zufall (fussgaenger.js: wuerfel), damit dieselbe Person bei allen gleich aussieht
+	neuerMensch(x, z, yaw, W, o = {}) {
+		const wahl = l => l[(W() * l.length) | 0], dunkel = this.winter ? 0.8 : 1;
+		return { x, z, yaw, hemd: FARBE.set(wahl(SHIRT)).multiplyScalar(dunkel).getHex(), hose: wahl(HOSE), haut: wahl(HAUT), phase: W() * 6.28, groesse: 0.9 + W() * 0.2, gang: 0, ...o };
 	}
 	setzeInstanz(i, p, y) {
 		const T = this.teil, gr = p.groesse, yaw = p.yaw;
-		const gehen = p.steht ? 0 : 1, sw = Math.sin(p.phase) * 0.55 * gehen, wipp = p.steht ? Math.sin(p.phase * 0.35) * 0.04 : Math.abs(Math.sin(p.phase)) * 0.025;
+		// Beinschwung passend zur Schrittlänge (Bein 0,86 m): Der Fuß am Boden bleibt stehen, statt zu rutschen. Oben auf dem Standbein ist der Körper am höchsten.
+		const weit = Math.asin(Math.min(0.9, SCHRITT / (2 * 0.86 * gr))), sw = Math.sin(p.phase) * weit * p.gang, wipp = p.steht ? 0 : (Math.cos(sw) - 1) * 0.86;
 		M1.makeRotationY(yaw).setPosition(p.x, y + wipp * gr, p.z);
 		const teil = (mesh, jx, jy, jz, pitch, ox, oy, oz, farbe) => {
 			M2.makeRotationX(pitch).setPosition(jx * gr, jy * gr, jz * gr); M3.makeScale(gr, gr, gr).setPosition(ox * gr, oy * gr, oz * gr);
@@ -135,7 +137,7 @@ export class Leben {
 		teil(T.rumpf, 0, 0.88, 0, 0, 0, 0.3, 0, p.hemd);
 		teil(T.kopf, 0, 1.52, 0, kopfNick, 0, 0.14, 0, p.haut);
 		teil(T.beinL, -0.1, 0.88, 0, sw, 0, -0.43, 0, p.hose); teil(T.beinR, 0.1, 0.88, 0, -sw, 0, -0.43, 0, p.hose);
-		const arm = p.steht ? (p.gestik ? -0.6 + Math.sin(p.phase * 0.9) * 0.5 : 0.05) : -sw * 0.8;
+		const arm = p.steht ? (p.gestik ? -0.6 + Math.sin(p.phase * 0.9) * 0.5 : 0.05) : -sw * 0.75 - 0.03;
 		teil(T.armL, -0.27, 1.42, 0, arm, 0, -0.29, 0, p.hemd); teil(T.armR, 0.27, 1.42, 0, p.steht && p.gestik ? 0.05 : -arm, 0, -0.29, 0, p.hemd);
 	}
 
@@ -147,35 +149,17 @@ export class Leben {
 		}
 		return aus;
 	}
-	// Linie entlang einer Straße, seitlich auf den Gehweg verschoben (links/rechts)
-	gehweg(w, seite) {
-		const p = w.p, n = p.length / 2, aus = [], ab = (w.b || 5.5) / 2 + 1.35;
-		for (let i = 0; i < n; i++) {
-			const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
-			let dx = p[b * 2] - p[a * 2], dz = p[b * 2 + 1] - p[a * 2 + 1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
-			aus.push([p[i * 2] - dz * ab * seite, p[i * 2 + 1] + dx * ab * seite]);
-		}
-		return aus;
-	}
-	suche(jetzt) {
-		const P = this.P, px = this.ich.pos.x, pz = this.ich.pos.z, nachts = this.tz?.dunkel, ziel = Math.round(P.geher * (nachts ? 0.2 : 1));
-		const aktuell = this.geher.filter(g => !g.steht).length;
-		// weit weg oder zu viele: raus
-		for (let i = this.geher.length - 1; i >= 0; i--) {
-			const g = this.geher[i], d = Math.hypot(g.x - px, g.z - pz);
-			if (d > P.radius + 40 || (!g.steht && aktuell > ziel + 2 && i % 3 === 0 && d > 60)) { this.geher.splice(i, 1); }
-		}
-		if (aktuell >= ziel) return;
-		const ts = this.kachelnUm(px, pz, P.radius);
-		for (let versuch = 0; versuch < 6; versuch++) {
-			const t = ts[(Math.random() * ts.length) | 0]; if (!t) return;
-			const wege = ORTSDATEN.get(t.nr).wege.filter(w => STRASSEN.has(w.k) && w.p.length >= 6).flatMap(w => w.k === 'pedestrian' ? [w, w, w] : [w]); if (!wege.length) continue;   // Fußgängerzonen: dreifaches Gewicht (viel Betrieb)
-			const w = wege[(Math.random() * wege.length) | 0], seite = Math.random() < 0.5 ? 1 : -1, pfad = this.gehweg(w, seite), idx = (Math.random() * pfad.length) | 0, q = pfad[idx];
-			const d = Math.hypot(q[0] - px, q[1] - pz); if (d < 35 || d > P.radius) continue;
-			if (this.welt.blockiert(q[0], q[1], 0.3)) continue;
-			const g = this.neuerMensch(q[0], q[1], 0, { pfad, idx, ri: Math.random() < 0.5 ? 1 : -1, t: Math.random() });
-			this.geher.push(g); return;
-		}
+	// Wer ist gerade zu sehen? Jede Person hat einen festen Rang; kleine Stufen zeigen davon weniger, aber dieselben Leute an derselben Stelle
+	suche() {
+		const P = this.P, px = this.ich.pos.x, pz = this.ich.pos.z, nachts = this.tz?.dunkel, ziel = Math.round(P.geher * (nachts ? 0.2 : 1)), t = Date.now() / 1000;
+		const neuHier = Math.hypot(px - this.letzterOrt[0], pz - this.letzterOrt[1]) > 120; this.letzterOrt = [px, pz]; if (neuHier) this.frischBis = performance.now() + 6000;
+		const frisch = performance.now() < (this.frischBis || 0);        // gerade angekommen: dann dürfen Leute auch in der Nähe auftauchen
+		const da = new Set(), bleibt = []; let n = 0;
+		for (const g of this.geher) { if (g.steht) { bleibt.push(g); continue; } const d = Math.hypot(g.x - px, g.z - pz); if (d < P.radius + 40 && (n < ziel + 2 || d < 60)) { bleibt.push(g); da.add(g.weg); n++; } }
+		this.geher = bleibt; if (n >= ziel) return;
+		const neu = []; for (const L of this.strecken.alle()) { if (da.has(L)) continue; stellung(L, t, O); const d = Math.hypot(O.x - px, O.z - pz); if (d < P.radius && (d > 35 || frisch)) neu.push(L); }
+		neu.sort((a, b) => a.rang - b.rang);
+		for (const L of neu.slice(0, ziel - n)) { L.aussehen ||= this.neuerMensch(0, 0, 0, L.W); this.geher.push({ ...L.aussehen, weg: L, quer: 0 }); }
 	}
 	// Grüppchen an den Treffpunkten in der Nähe
 	treffpunkte() {
@@ -187,28 +171,32 @@ export class Leben {
 			if (!this.kachelnUm(x, z, 5).length) continue; // Kachel noch nicht da: später
 			if (this.geher.filter(g => g.steht).length + n > P.steher) continue;
 			const anzahl = nachts ? Math.max(0, n - 3) : n; this.treffGebaut.set(name, true);
-			let plaetze = 0;
+			let plaetze = 0; const W = wuerfel(Math.round(x), Math.round(z), nachts ? 2 : 1); // gleiche Grüppchen bei allen
 			for (let k = 0; k < 40 && plaetze < anzahl; k++) {
-				const a = Math.random() * 6.283, r = r0 + Math.random() * (r1 - r0), qx = x + Math.cos(a) * r, qz = z + Math.sin(a) * r;
+				const a = W() * 6.283, r = r0 + W() * (r1 - r0), qx = x + Math.cos(a) * r, qz = z + Math.sin(a) * r;
 				if (this.welt.blockiert(qx, qz, 0.7)) continue;
 				const h0 = this.welt.hoehe(qx, qz), h1 = this.welt.hoehe(qx + 1, qz), h2 = this.welt.hoehe(qx, qz + 1); if (Math.abs(h1 - h0) > 0.25 || Math.abs(h2 - h0) > 0.25) continue; // nicht am Hang
-				const mitte = plaetze > 0 && Math.random() < 0.6 ? this.geher.filter(g => g.treff === name).slice(-1)[0] : null; // oft zu zweit im Gespräch
-				if (mitte) { const aa = Math.random() * 6.283; const g = this.neuerMensch(mitte.x + Math.cos(aa) * 0.9, mitte.z + Math.sin(aa) * 0.9, Math.atan2(mitte.x - (mitte.x + Math.cos(aa) * 0.9), mitte.z - (mitte.z + Math.sin(aa) * 0.9)), { steht: true, treff: name, gestik: Math.random() < 0.5 }); if (!this.welt.blockiert(g.x, g.z, 0.5)) { mitte.yaw = Math.atan2(g.x - mitte.x, g.z - mitte.z); this.geher.push(g); plaetze++; } continue; }
-				this.geher.push(this.neuerMensch(qx, qz, Math.atan2(x - qx, z - qz) + (Math.random() - 0.5) * 1.5, { steht: true, treff: name, gestik: Math.random() < 0.3 })); plaetze++;
+				const mitte = plaetze > 0 && W() < 0.6 ? this.geher.filter(g => g.treff === name).slice(-1)[0] : null; // oft zu zweit im Gespräch
+				if (mitte) { const aa = W() * 6.283; const g = this.neuerMensch(mitte.x + Math.cos(aa) * 0.9, mitte.z + Math.sin(aa) * 0.9, Math.atan2(mitte.x - (mitte.x + Math.cos(aa) * 0.9), mitte.z - (mitte.z + Math.sin(aa) * 0.9)), W, { steht: true, treff: name, gestik: W() < 0.5 }); if (!this.welt.blockiert(g.x, g.z, 0.5)) { mitte.yaw = Math.atan2(g.x - mitte.x, g.z - mitte.z); this.geher.push(g); plaetze++; } continue; }
+				this.geher.push(this.neuerMensch(qx, qz, Math.atan2(x - qx, z - qz) + (W() - 0.5) * 1.5, W, { steht: true, treff: name, gestik: W() < 0.3 })); plaetze++;
 			}
 		}
 	}
-	laufe(g, dt) {
+	laufe(g, dt, t) {
 		if (g.steht) { g.phase += dt * 1.2; return; }
-		const pf = g.pfad, ziel = pf[Math.max(0, Math.min(pf.length - 1, g.idx + g.ri))];
-		if (!ziel || (g.idx + g.ri < 0) || (g.idx + g.ri > pf.length - 1)) { g.ri = -g.ri; return; }
-		const dx = ziel[0] - g.x, dz = ziel[1] - g.z, l = Math.hypot(dx, dz);
-		const schritt = g.tempo * dt;
-		if (l < schritt + 0.05) { g.idx += g.ri; if (g.idx < 0 || g.idx > pf.length - 1) { g.idx = Math.max(0, Math.min(pf.length - 1, g.idx)); g.ri = -g.ri; } return; }
-		const nx = g.x + dx / l * schritt, nz = g.z + dz / l * schritt;
-		if (this.welt.blockiert(nx, nz, 0.25)) { g.ri = -g.ri; g.phase += dt * 6; return; }
-		g.x = nx; g.z = nz; const yz = Math.atan2(dx, dz); let dy = yz - g.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); g.yaw += dy * Math.min(1, dt * 6);
-		g.phase += dt * g.tempo * 5.2;
+		stellung(g.weg, t, O); g.gang = O.gang; g.phase = O.s / SCHRITT * Math.PI; g.yaw = O.yaw;
+		// Fahrzeug im Weg: in weichem Bogen seitlich daran vorbei (Fahrzeuge stehen bei allen gleich, also weichen auch die Leute gleich aus)
+		const rx = Math.cos(O.yaw), rz = -Math.sin(O.yaw); let soll = 0;
+		for (const a of this.nahe || []) {
+			const dx = O.x - a.pos.x, dz = O.z - a.pos.z; if (dx * dx + dz * dz > 42) continue;
+			const c = Math.cos(a.richtung), n = Math.sin(a.richtung), lx = dx * c - dz * n, lz = dx * n + dz * c - (a.kasten.vz || 0), hb = a.kasten.hb + 0.45, hl = a.kasten.hl + 1.6; // vor und hinter dem Auto schon ausweichen
+			if (Math.abs(lx) > hb || Math.abs(lz) > hl) continue;
+			// Welche Seite ist näher? Verschiebung quer zur Gehrichtung, bis der Körper neben dem Auto ist
+			const qx = rx * c - rz * n, qz = rx * n + rz * c, wege = []; for (const s of [1, -1]) { const ux = Math.abs(qx) > 0.3 ? (s * hb - lx) / qx : 1e9, uz = Math.abs(qz) > 0.3 ? (s * (a.kasten.hl + 0.45) - lz) / qz : 1e9; wege.push(ux, uz); }
+			for (const w of wege.sort((a, b) => Math.abs(a) - Math.abs(b))) if (Math.abs(w) < 3.2 && !this.welt.blockiert(O.x + rx * w, O.z + rz * w, 0.25)) { if (Math.abs(w) > Math.abs(soll)) soll = w; break; }
+		}
+		const d = soll - g.quer, v = Math.min(Math.abs(d), dt * 1.1); g.quer += Math.sign(d) * v;
+		g.x = O.x + rx * g.quer; g.z = O.z + rz * g.quer; if (v > dt * 0.3) g.yaw += Math.sign(d) * 0.5 * O.gang;
 	}
 
 	// ---------- Rauch aus Schornsteinen (Winter) ----------
@@ -344,13 +332,18 @@ export class Leben {
 	update(dt, jetzt) {
 		this.setzeStufe(this.stufe());
 		if (!this.an || !this.welt?.kacheln || this.P.radius === 0) return;
-		if (jetzt - this.letzteSuche > 900) { this.letzteSuche = jetzt; this.suche(jetzt); }
+		if (this.P.geher > 0) { // Strecken in kleinen Häppchen bauen, nächste Kachel zuerst
+			if (jetzt - (this.letzteKacheln || 0) > 1000) { this.letzteKacheln = jetzt; const K = this.welt.K, x = this.ich.pos.x, z = this.ich.pos.z, d = t => Math.hypot((t.i + 0.5) * K - x, (t.j + 0.5) * K - z); this.umkreis = this.kachelnUm(x, z, this.P.radius).sort((a, b) => d(a) - d(b)).map(t => [t.i, t.j]); this.strecken.vergiss(x, z, this.P.radius + 600); }
+			this.strecken.arbeite(this.umkreis, 0.8);
+		}
+		if (jetzt - this.letzteSuche > 900) { this.letzteSuche = jetzt; this.suche(); }
 		if (jetzt - this.letzteTreff > 2500) { this.letzteTreff = jetzt; this.treffpunkte(); }
 		if (jetzt - this.letzteKamine > 3000) { this.letzteKamine = jetzt; this.pflegeKamine(); }
 		this.pflegeKacheln(jetzt);
 		let n = 0; const T = this.teil, ich = this.ich.pos;
+		const uhr = Date.now() / 1000; this.nahe = (this.fahrzeuge?.() || []).filter(a => a?.kasten && a.gruppe?.visible !== false && Math.hypot(a.pos.x - ich.x, a.pos.z - ich.z) < 90);
 		for (const g of this.geher) {
-			this.laufe(g, dt);
+			this.laufe(g, dt, uhr);
 			if (n >= T.rumpf.instanceMatrix.count) break;
 			this.setzeInstanz(n, g, this.welt.hoehe(g.x, g.z)); n++;
 		}

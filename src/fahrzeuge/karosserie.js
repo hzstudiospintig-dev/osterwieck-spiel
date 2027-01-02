@@ -40,12 +40,23 @@ export function linie(pkt) {
 const sp = p => [-p[0], p[1], p[2]]; // an der Wagenmitte spiegeln
 
 // Sammelt Dreiecke (Ort, Normale, Farbe, auf Wunsch Bildkoordinaten) für ein Gitter = einen Zeichenaufruf.
+const HOCH = [0, 1, 0];
 export class Sammler {
 	constructor() { this.p = []; this.n = []; this.c = []; this.uv = []; this.f = new THREE.Color(1, 1, 1); }
 	farbe(hex) { this.f.set(hex); return this; }
 	ecke(p, n) { this.p.push(p[0], p[1], p[2]); this.n.push(n[0], n[1], n[2]); this.c.push(this.f.r, this.f.g, this.f.b); }
 	quad(a, b, c, d, na, nb, nc, nd) {
-		this.ecke(a, na); this.ecke(b, nb); this.ecke(c, nc); this.ecke(a, na); this.ecke(c, nc); this.ecke(d, nd);
+		this.dreieck(a, b, c, na, nb, nc); this.dreieck(a, c, d, na, nc, nd);
+	}
+	// Ein Dreieck. Zwei Fälle machten weiße Flackerpunkte (02.01.2027): Fallen die Ecken auf eine Linie (Anfang und Ende der Hülle, Unterkante der
+	// Schürzen), hat die Fläche keine Normale, trifft aber je nach Blickwinkel doch einzelne Bildpunkte, und Licht ohne Normale ergibt ungültige Werte.
+	// Solche Dreiecke schrumpfen auf einen Punkt (Anzahl bleibt, damit Bildkoordinaten passen); fehlt nur eine Normale, gilt die der Fläche.
+	dreieck(a, b, c, na, nb, nc) {
+		const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2], wx = vx - ux, wy = vy - uy, wz = vz - uz;
+		const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx, f = Math.hypot(x, y, z), lang = Math.sqrt(Math.max(ux * ux + uy * uy + uz * uz, vx * vx + vy * vy + vz * vz, wx * wx + wy * wy + wz * wz));
+		if (!(f > lang * 2e-6)) { this.ecke(a, HOCH); this.ecke(a, HOCH); this.ecke(a, HOCH); return; } // flacher als 2 Tausendstel Millimeter
+		const heil = n => n[0] * n[0] + n[1] * n[1] + n[2] * n[2] > 1e-6 ? n : [x / f, y / f, z / f];
+		this.ecke(a, heil(na)); this.ecke(b, heil(nb)); this.ecke(c, heil(nc));
 	}
 	// Viereck mit Normalen je Ecke; der Drehsinn wird so gewählt, dass die Fläche in Richtung der Normalen zeigt.
 	flaeche(a, b, c, d, na, nb, nc, nd, spiegeln = false) {
@@ -720,6 +731,13 @@ function umgebungsbild() {
 	return umgebung;
 }
 const SPIEGELUNG = 0.75;
+// Glanzspitzen zähmen (02.01.2027): Glatter Klarlack wirft das Bild einer Punktlampe auf einer Kante mit über 20 000-facher Helligkeit zurück, auf einer
+// Fläche kleiner als ein Bildpunkt. Davon bleibt auch nach der Kantenglättung ein greller Punkt, der mit dem Blickwinkel springt. Deckel = der Wert, ab dem
+// das Bild ohnehin reinweiß ist (das Leuchten im Nachbild deckelt auch bei 14): Glanz über ganze Bildpunkte sieht aus wie vorher.
+export function zaehmeGlanz(m) {
+	m.onBeforeCompile = function (sh) { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n\tgl_FragColor.rgb *= min(1.0, 14.0 / max(14.0, max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b))));'); };
+	return m;
+}
 const gemeinsam = {};
 const alleMaterialien = new Set(); // für die Helligkeit der Spiegelung bei Nacht
 function teile() {
@@ -740,6 +758,7 @@ function teile() {
 		sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vOP;').replace('#include <color_fragment>', '#include <color_fragment>\n\tfloat wv = 0.5 + 0.5 * sin(vOP.x * 1100.0 + vOP.z * 300.0) * sin(vOP.z * 1100.0 - vOP.x * 300.0 + vOP.y * 400.0);\n\tdiffuseColor.rgb *= 1.0 - 0.3 * wv * clamp(1.0 - length(vViewPosition) / 9.0, 0.0, 1.0);');
 	};
 	gemeinsam.stoff.customProgramCacheKey = () => 'karo-stoff';
+	for (const key of ['glas', 'trim', 'chrom', 'klar', 'rad']) zaehmeGlanz(gemeinsam[key]);
 	for (const key in gemeinsam) { gemeinsam[key].userData.spiegel = key === 'chrom' ? 1.2 : key === 'glas' || key === 'klar' ? 1 : key === 'stoff' ? 0 : 0.6; alleMaterialien.add(gemeinsam[key]); }
 	return gemeinsam;
 }
@@ -795,7 +814,7 @@ export function baueKarosserie(M, o) {
 	const lack = o.glanz
 		? new THREE.MeshPhysicalMaterial({ ...lackWerte, roughness: 0.42, metalness: o.metallic ? 0.45 : 0.1, clearcoat: 1, clearcoatRoughness: 0.05 })
 		: new THREE.MeshStandardMaterial({ ...lackWerte, roughness: o.metallic ? 0.26 : 0.2, metalness: o.metallic ? 0.45 : 0.15 });
-	lack.userData.spiegel = o.metallic ? 1 : 0.8; alleMaterialien.add(lack);
+	lack.userData.spiegel = o.metallic ? 1 : 0.8; alleMaterialien.add(zaehmeGlanz(lack));
 	lack.userData.serie = { farbe: o.farbe, rau: lack.roughness, metall: lack.metalness, spiegel: lack.userData.spiegel }; // Werte ab Werk (fürs Tuning)
 	lack.envMapIntensity = SPIEGELUNG * lack.userData.spiegel * (hellAlt < 0 ? 1 : hellAlt);
 	const weiss = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3cc, emissiveIntensity: o.lichtAus.vorn, roughness: 0.2, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -32 });
@@ -1010,7 +1029,7 @@ function baueAuspuff(M, fU, form) {
 	const g = new THREE.Group();
 	auspuffMat ||= Object.assign(new THREE.MeshStandardMaterial({ color: 0xd2d6da, metalness: 1, roughness: 0.16, envMap: umgebungsbild(), side: THREE.DoubleSide }), { userData: { spiegel: 1.2, gemeinsam: true } });
 	auspuffDunkel ||= Object.assign(new THREE.MeshBasicMaterial({ color: 0x050506 }), { userData: { gemeinsam: true } });
-	if (!alleMaterialien.has(auspuffMat)) alleMaterialien.add(auspuffMat);
+	if (!alleMaterialien.has(auspuffMat)) alleMaterialien.add(zaehmeGlanz(auspuffMat));
 	const y = M.rohrY ?? Math.max(0.17, fU(M.L - 0.1) + 0.085), zHeck = -M.L / 2 - (M.rohrVor ?? 0);
 	// Rohr: offenes Ende ragt vor Meter hinter das Heck hinaus, der Rest steckt unter dem Stoßfänger (laenge in Fahrtrichtung nach vorn)
 	const rohr = (x, r, laenge, vor) => {

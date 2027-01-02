@@ -764,7 +764,7 @@ async function starteWelt() {
 			extraBoden: p => p.y < -4 ? (talwiese?.unterwelt?.boden(p.x, p.z, p.y + 0.6)?.y ?? null) : undefined });
 		if (talwiese) talwiese.api.waffen = waffen;
 	} catch (e) { console.warn('Waffen nicht geladen:', e); waffen = null; }
-	try { leben = new Leben({ scene, camera, renderer, welt, ich, stufe: () => STUFEN[stufe].name, wetter: () => wetter, tageszeit: { get dunkel() { return tageszeit?.dunkel; } } }); leben.setzeAn(einst.werte.orteLeben !== 'aus' && PARAM.get('leben') !== 'aus'); } catch (e) { console.warn('Leben nicht geladen:', e); leben = null; } // Leben in den Orten (src/leben.js)
+	try { leben = new Leben({ scene, camera, renderer, welt, ich, fahrzeuge: () => autos, stufe: () => STUFEN[stufe].name, wetter: () => wetter, tageszeit: { get dunkel() { return tageszeit?.dunkel; } } }); leben.setzeAn(einst.werte.orteLeben !== 'aus' && PARAM.get('leben') !== 'aus'); } catch (e) { console.warn('Leben nicht geladen:', e); leben = null; } // Leben in den Orten (src/leben.js)
 	try { wild = new Wild({ scene, welt, ich, camera, lampe: () => waffen?.licht?.intensity > 0 ? waffen.licht : null, dunkel: () => waffen?.dunkelheit() ?? 0 }); } // Wildtiere (src/wild.js)
 	catch (e) { console.warn('Wildtiere nicht geladen:', e); wild = null; }
 	for (let i = 0; i <= HELI_ART; i++) if (!FUHRPARK[i]?.entfallen) baueFahrzeug(i, i); // die festen Fahrzeuge: Kennung = Art (entfallene Autos, z. B. der rote Golf, bleiben weg; ihre Kennung bleibt frei)

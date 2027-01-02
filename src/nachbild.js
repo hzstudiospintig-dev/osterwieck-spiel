@@ -12,6 +12,29 @@ import * as THREE from 'three';
 const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const NOISE = 'float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }';
 
+// Schutz gegen einzelne Ausreißer (02.01.2027, „weiße Flackerpunkte“): hole() liest einen Bildpunkt des HDR-Bilds.
+//   · ungültiger Wert (NaN/unendlich) → Mittel der gültigen Nachbarn
+//   · sehr heller Punkt näher als 30 m, den höchstens EIN Nachbar an Helligkeit begleitet → auf das 1,5-fache des zweithellsten Nachbarn
+// Lampen, Chrom und Sonnenglanz sind dort größer als zwei Punkte und bleiben unverändert; ferne Laternen und Sterne (ab 30 m) auch.
+const HOLE = `
+uniform sampler2D tDepth; uniform float uNear; uniform float uFar; uniform float uSchutz;
+bool kaputt(vec3 c) { return any(equal(floatBitsToUint(c) & uvec3(0x7f800000u), uvec3(0x7f800000u))); } // NaN/unendlich an den Bits erkennen: isnan() kürzt der Übersetzer von Direct3D unter Umständen weg
+float hellste(vec3 c) { return max(c.r, max(c.g, c.b)); }
+vec3 hole(vec2 uv) {
+	vec3 c = texture2D(tColor, uv).rgb; bool k = kaputt(c); float h = k ? 0.0 : hellste(c);
+	if (!k && (h < 2.4 || uSchutz < 0.5)) return c;
+	if (!k) { float d = texture2D(tDepth, uv).x; if ((uNear * uFar) / (uFar - d * (uFar - uNear)) > 30.0) return c; }
+	float m1 = 0.0, m2 = 0.0, n = 0.0; vec3 s = vec3(0.0); vec2 t = 1.0 / vec2(textureSize(tColor, 0));
+	for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+		if (i == 0 && j == 0) continue;
+		vec3 q = texture2D(tColor, uv + t * vec2(float(i), float(j))).rgb; if (kaputt(q)) continue;
+		float b = hellste(q); if (b > m1) { m2 = m1; m1 = b; } else if (b > m2) m2 = b;
+		s += q; n += 1.0;
+	}
+	if (k) return n > 0.0 ? min(s / n, vec3(max(m2, 0.0))) : vec3(0.0);
+	return c * min(1.0, max(m2 * 1.5, 1.2) / h);
+}`;
+
 // Umgebungsverdeckung: 14 Proben in der Halbkugel um die Flächennormale (aus der Tiefe rekonstruiert), je Pixel gedreht (Rauschen), danach geglättet
 const TIEF_FRAG = `
 uniform sampler2D tDepth; uniform float uNear; uniform float uFar;
@@ -117,8 +140,9 @@ void main() {
 const BLOOM_HOCH = `
 uniform sampler2D tColor; uniform vec2 uTexel; uniform float uSchwelle; uniform float uKnie;
 varying vec2 vUv;
+${HOLE}
 void main() {
-	vec3 c = texture2D(tColor, vUv + uTexel * vec2(-0.5, -0.5)).rgb + texture2D(tColor, vUv + uTexel * vec2(0.5, -0.5)).rgb + texture2D(tColor, vUv + uTexel * vec2(-0.5, 0.5)).rgb + texture2D(tColor, vUv + uTexel * vec2(0.5, 0.5)).rgb;
+	vec3 c = hole(vUv + uTexel * vec2(-0.5, -0.5)) + hole(vUv + uTexel * vec2(0.5, -0.5)) + hole(vUv + uTexel * vec2(-0.5, 0.5)) + hole(vUv + uTexel * vec2(0.5, 0.5));
 	c *= 0.25;
 	float br = max(c.r, max(c.g, c.b));
 	float soft = clamp(br - uSchwelle + uKnie, 0.0, 2.0 * uKnie); soft = soft * soft / (4.0 * uKnie + 1e-4);
@@ -147,10 +171,12 @@ uniform sampler2D tColor; uniform sampler2D tAO; uniform sampler2D tBloom; unifo
 uniform float uAO; uniform float uBloom; uniform float uVig; uniform float uSat; uniform float uKontrast; uniform vec3 uLicht; uniform vec3 uSchatten; uniform float uGrad;
 varying vec2 vUv;
 ${NOISE}
+${HOLE}
+vec3 heil(vec2 uv, vec3 c) { vec3 q = texture2D(tColor, uv).rgb; return kaputt(q) ? c : q; }
 void main() {
-	vec3 c = texture2D(tColor, vUv).rgb;
+	vec3 c = hole(vUv);
 	if (uScharf > 0.0) { // Nachschärfen, begrenzt auf die Werte der Nachbarn (keine hellen Säume)
-		vec3 a = texture2D(tColor, vUv + vec2(uTexel.x, 0.0)).rgb, b = texture2D(tColor, vUv - vec2(uTexel.x, 0.0)).rgb, d = texture2D(tColor, vUv + vec2(0.0, uTexel.y)).rgb, e = texture2D(tColor, vUv - vec2(0.0, uTexel.y)).rgb;
+		vec3 a = heil(vUv + vec2(uTexel.x, 0.0), c), b = heil(vUv - vec2(uTexel.x, 0.0), c), d = heil(vUv + vec2(0.0, uTexel.y), c), e = heil(vUv - vec2(0.0, uTexel.y), c);
 		vec3 mn = min(c, min(min(a, b), min(d, e))), mx = max(c, max(max(a, b), max(d, e)));
 		c = clamp(c + (c - (a + b + d + e) * 0.25) * uScharf, mn, mx);
 	}
@@ -188,16 +214,17 @@ export class Nachbild {
 		this.aoMat = mat(AO_FRAG, { tLin: { value: null }, uProjXY: V2(), uTexel: V2(), uRadius: { value: 0.9 }, uStaerke: { value: 1.0 } });
 		this.blurMat = mat(BLUR_FRAG, { tAO: { value: null }, tLin: { value: null }, uRicht: V2() });
 		this.spiegelMat = mat(SPIEGEL_FRAG, { tColor: { value: null }, tLin: { value: null }, uProjXY: V2(), uAnsicht: { value: new THREE.Matrix4() }, uWelt: { value: new THREE.Matrix4() }, uZeit: { value: 0 }, uRegen: { value: 0 } });
-		this.hochMat = mat(BLOOM_HOCH, { tColor: { value: null }, uTexel: V2(), uSchwelle: { value: 3.6 }, uKnie: { value: 0.9 } });
+		const tiefe = { tDepth: { value: null }, uNear: { value: 0.4 }, uFar: { value: 30000 }, uSchutz: { value: 1 } }; this.tiefe = tiefe; // gemeinsam für beide Leser des HDR-Bilds
+		this.hochMat = mat(BLOOM_HOCH, { ...tiefe, tColor: { value: null }, uTexel: V2(), uSchwelle: { value: 3.6 }, uKnie: { value: 0.9 } });
 		this.runterMat = mat(BLOOM_RUNTER, { tColor: { value: null }, uTexel: V2() });
 		this.hinaufMat = mat(BLOOM_HINAUF, { tColor: { value: null }, tNeben: { value: null }, uTexel: V2(), uMisch: { value: 1 } });
-		this.endeMat = mat(ENDE_FRAG, {
+		this.endeMat = mat(ENDE_FRAG, { ...tiefe,
 			tColor: { value: null }, tAO: { value: null }, tBloom: { value: null }, tSpiegel: { value: null }, uSpiegel: { value: 0 }, uScharf: { value: 0 }, uTexel: V2(),
 			uAO: { value: 0 }, uBloom: { value: 0 }, uVig: { value: 0.35 }, uSat: { value: 1.08 }, uKontrast: { value: 1.06 },
 			uLicht: { value: new THREE.Color(1.03, 1.0, 0.95) }, uSchatten: { value: new THREE.Color(0.97, 1.0, 1.05) }, uGrad: { value: 1 },
 		}, { toneMapped: true });
 		// Einstellungen der Kette (optik.js setzt sie je Stufe)
-		this.einst = { ao: 0.85, aoRadius: 0.9, bloom: 0.16, schwelle: 3.6, spiegel: 1, scharf: 0.55 }; this.nass = null; // nass() = Nässe der Straßen (optik.js)
+		this.einst = { ao: 0.85, aoRadius: 0.9, bloom: 0.16, schwelle: 3.6, spiegel: 1, scharf: 0.55, schutz: 1 }; this.nass = null; // nass() = Nässe der Straßen (optik.js)
 	}
 	_ziel(w, h, opt = {}) { return new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, ...opt }); }
 	_baue(w, h) {
@@ -242,7 +269,7 @@ export class Nachbild {
 		const voll = modus === 'voll', E = this.einst;
 		// 1. Welt in den HDR-Puffer
 		r.setRenderTarget(this.szene); r.render(scene, camera);
-		const dt = this.szene.depthTexture;
+		const dt = this.szene.depthTexture, T = this.tiefe; T.tDepth.value = dt; T.uNear.value = camera.near; T.uFar.value = camera.far; T.uSchutz.value = E.schutz;
 		// 2. AO
 		if (voll && E.ao > 0) {
 			const t = this.tiefMat.uniforms; t.tDepth.value = dt; t.uNear.value = camera.near; t.uFar.value = camera.far; this._zeichne(this.tiefMat, this.lin);
